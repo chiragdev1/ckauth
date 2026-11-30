@@ -1,5 +1,5 @@
 ---
-name: ship
+name: ship-pr
 description: Finish a branch for review in a fresh, cheap context: tests, docs, pnpm check:pr, docs artifact, Conventional Commits, then PR and merge text. Use when the user says commit, merge, ship or prepare for PR. Pass a short summary of what was built and any decisions made as the arguments, because this skill can't see the conversation.
 context: fork
 agent: general-purpose
