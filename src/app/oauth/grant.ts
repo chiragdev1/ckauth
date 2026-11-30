@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm'
+import { and, arrayContains, eq, sql } from 'drizzle-orm'
 
 import { db } from '../../db/index.js'
 import { oauthCodesTable, oauthConsentsTable } from '../../db/schema.js'
@@ -69,13 +69,17 @@ export async function needsConsent(userId: string, request: Pick<GrantRequest, '
 }
 
 // the one place a code is made: a random value the app gets once, stored only as its hash with everything /token will
-// check again. returns the app's redirect uri carrying it
+// check again. returns the app's redirect uri carrying it. every caller has just found (or saved) a consent covering the
+// request; the code names that consent's grant id, read in the same statement, so a consent withdrawn in between leaves
+// it null, which the not-null column refuses: no code without a grant
 export async function issueCode(executor: Executor, session: BrowserSession, request: GrantRequest) {
   const {token: code, hashedToken} = createTempToken()
   insertedRow(await executor.insert(oauthCodesTable).values({
     codeHash: hashedToken,
     clientId: request.clientId,
     userId: session.userId,
+    grantId: sql`(${executor.select({grantId: oauthConsentsTable.grantId}).from(oauthConsentsTable)
+      .where(and(eq(oauthConsentsTable.userId, session.userId), eq(oauthConsentsTable.clientId, request.clientId), arrayContains(oauthConsentsTable.scopes, request.scopes)))})`,
     // the uri as requested (a loopback port included), which /token must present again character for character
     redirectUri: request.redirectUri,
     codeChallenge: request.codeChallenge,

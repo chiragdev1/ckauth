@@ -3,6 +3,8 @@ import type {Router} from 'express'
 import { handleAuthorizeFailure, OauthController } from './controller.js'
 import { OauthRequestsController } from './requests-controller.js'
 import { OauthTokenController } from './token-controller.js'
+import { OauthUserinfoController } from './userinfo-controller.js'
+import { authenticateAccessToken, handleBearerFailure } from './bearer.js'
 import { authenticateClient } from './client-auth.js'
 import { handleTokenFailure, tokenBody } from './token-errors.js'
 import { authenticateToken } from '../auth/middleware.js'
@@ -10,13 +12,14 @@ import { rateLimits } from '../middlewares/rate-limit.js'
 import { refuseCrossSite } from '../middlewares/refuse-cross-site.js'
 
 // mounted at /oauth, behind the OIDC_ENABLED switch. the router itself isn't behind refuseCrossSite: /authorize is a GET
-// that other sites send the browser to on purpose, and /token, /userinfo and /revoke (M3, M4) are called by other
+// that other sites send the browser to on purpose, and /token, /userinfo and /revoke (M4) are called by other
 // sites' servers. only the consent api below, which ckauth's own pages call with the session cookie, is
 export const oauthRouter: Router = express.Router()
 
 const oauthController = new OauthController()
 const requestsController = new OauthRequestsController()
 const tokenController = new OauthTokenController()
+const userinfoController = new OauthUserinfoController()
 
 // each request can save a pending row for 10 minutes, so a script can't fill the table from one address. the failure
 // handler sits on this route alone: the rate limit's 429 and any fault become a redirect, like every other /authorize
@@ -35,3 +38,10 @@ oauthRouter.post('/requests/:id/consent', refuseCrossSite, authenticateToken, ra
 // sites call it on purpose) and it reads no cookie, so there's no session to forge a request with. every failure answers
 // in rfc 6749 §5.2's json (handleTokenFailure, on this route only)
 oauthRouter.post('/token', tokenBody, rateLimits.oauthTokenPerIp, authenticateClient, rateLimits.oauthTokenPerClient, tokenController.handleToken.bind(tokenController), handleTokenFailure)
+
+// the person's profile for an app holding an access token (docs/OIDC.md, step 8; oidc core 5.3). get and post, as oidc
+// core 5.3.1 requires, both reading the token from the Authorization header only. not behind refuseCrossSite and reads no
+// cookie, like /token. the token is verified before the per-app limit counts it, and every failure answers in rfc 6750
+// §3's form (handleBearerFailure, on these routes only)
+oauthRouter.get('/userinfo', authenticateAccessToken, rateLimits.oauthUserinfoPerClient, userinfoController.handleUserinfo.bind(userinfoController), handleBearerFailure)
+oauthRouter.post('/userinfo', authenticateAccessToken, rateLimits.oauthUserinfoPerClient, userinfoController.handleUserinfo.bind(userinfoController), handleBearerFailure)

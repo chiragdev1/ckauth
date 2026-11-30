@@ -23,6 +23,8 @@ export type TokenUser = {firstName: string, lastName: string | null, email: stri
 
 export type SignedGrant = {
   clientId: string
+  // the consent the tokens come from (oauth_consents.grant_id)
+  grantId: string
   subject: string
   scopes: OidcScope[]
   authTime: Date
@@ -35,9 +37,9 @@ function unixSeconds(date: Date) {
   return Math.floor(date.getTime() / 1000)
 }
 
-// profile and email are what the consent screen listed; email_verified is always true, since tokens never go to an
-// unverified account (rule 21)
-function scopeClaims(scopes: readonly OidcScope[], user: TokenUser) {
+// profile and email are what the consent screen listed. the id token and /userinfo both build their claims here, so the
+// two never disagree. email_verified is always true, since tokens never go to an unverified account (rule 21)
+export function scopeClaims(scopes: readonly OidcScope[], user: TokenUser) {
   return {
     ...(scopes.includes('profile') ? {name: user.lastName ? `${user.firstName} ${user.lastName}` : user.firstName} : {}),
     ...(scopes.includes('email') ? {email: user.email, email_verified: true} : {}),
@@ -64,8 +66,10 @@ export async function signTokens(key: SigningKey, grant: SignedGrant) {
     .setExpirationTime(now + ID_TOKEN_LIFETIME_SECONDS)
     .sign(key.privateKey)
 
-  // no profile data in it: it says who and what for, and /userinfo answers the rest from the database (rule 19)
-  const accessToken = await new jose.SignJWT({client_id: grant.clientId, scope: grant.scopes.join(' ')})
+  // no profile data in it: it says who and what for, and /userinfo answers the rest from the database (rule 19). gid names
+  // the consent behind it, so /userinfo can tell that consent from one withdrawn and given again: an opaque random id,
+  // which tells the app nothing it doesn't know already (that this person allowed it)
+  const accessToken = await new jose.SignJWT({client_id: grant.clientId, scope: grant.scopes.join(' '), gid: grant.grantId})
     .setProtectedHeader({alg: OIDC_SIGNING_ALG, kid: key.kid, typ: 'at+jwt'})
     .setIssuer(issuer)
     .setSubject(grant.subject)
@@ -81,6 +85,8 @@ export async function signTokens(key: SigningKey, grant: SignedGrant) {
 type RefreshGrant = {
   familyId: string
   clientId: string
+  // the consent the family was issued under; every rotation keeps it
+  grantId: string
   userId: string
   scopes: OidcScope[]
   authTime: Date
@@ -101,6 +107,7 @@ export async function issueRefreshToken(executor: Executor, grant: RefreshGrant)
     tokenHash: hashedToken,
     familyId: grant.familyId,
     clientId: grant.clientId,
+    grantId: grant.grantId,
     userId: grant.userId,
     scopes: grant.scopes,
     authTime: grant.authTime,

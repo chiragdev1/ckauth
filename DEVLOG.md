@@ -511,6 +511,17 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Housekeeping:** an hourly job deletes codes a day past expiry and refresh tokens past their idle expiry. The Privacy Policy (30 Nov) now says what a site you allow receives, and how long codes, refresh tokens and per-site IDs are kept.
 - **Tests:** `test/oauth-token.test.ts` (33), with 16 injected bugs, all caught except one with no visible effect (the `sub` read before the upsert, which only saves a write). OIDC coverage is 19 of 19 files at 100%. No schema change, no new env var.
 
+## 30 Nov 2026 · Sign in with CKAuth: the userinfo endpoint and grant IDs (M3b)
+**In short:** `GET`/`POST /oauth/userinfo`, where an app reads the profile of the person who signed in, is built and tested, but off in production. Every token now names the exact consent it came from.
+
+- **The token:** read from the `Authorization: Bearer` header only; a token in the URL is refused (URLs end up in logs). Verified with ES256 and CKAuth's own key only, `typ: at+jwt` (so an ID token can't pass), CKAuth as both issuer and audience, at most 10 minutes old.
+- **The grant, on every call (rule 19):** the app is still active, the person still verified, and their consent still covers the token's scopes. So a token stops working as soon as its consent, account or app is gone, not when it expires.
+- **Grant IDs:** each consent now has a random `grant_id` (migration `oauth_grant_id`), kept when the consent is widened and new when it's withdrawn and given again. Codes, refresh tokens and access tokens (`gid`) carry it, and `/token` and `/userinfo` match it exactly. The first version compared the consent's time with the token's, which depended on two clocks agreeing; the code review caught it. The same change stops an old refresh token from working after the person withdraws and re-allows an app, a gap left from M3a.
+- **Answer:** `sub` (the same pairwise ID as the ID token), plus `name` and `email` only for the scopes granted, read fresh from the database; errors in RFC 6750's form (a `WWW-Authenticate` header and the same code as JSON), always `no-store`.
+- **Rate limit:** 1,200 calls per 15 minutes per app, counted only after the signature checks out, so a stranger can't use up an app's allowance.
+- **Privacy Policy:** says what the grant ID is for. CORS for browser apps waits for M5.
+- **Tests:** `test/oauth-userinfo.test.ts` (26) plus grant-ID cases in the token, consent and schema tests; every check was broken once on purpose and caught. A security review and a code review ran before shipping.
+
 ---
 
 ## Lessons

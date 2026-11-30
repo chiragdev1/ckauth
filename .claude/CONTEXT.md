@@ -38,6 +38,7 @@ browser ──/api/*──▶ edge Caddy (deploy/ckauth.caddy: strips /api, CSP 
     /oauth   src/app/oauth/routes.ts     same switch, not behind refuseCrossSite (other sites navigate here); oauthAuthorizePerIp → OauthController
              /oauth/requests/*            refuseCrossSite → authenticateToken → oauthConsentPerUser → OauthRequestsController (json)
              /oauth/token                 tokenBody (urlencoded, this route only) → oauthTokenPerIp (failures) → authenticateClient → oauthTokenPerClient (successes) → OauthTokenController → handleTokenFailure (rfc 6749 json)
+             /oauth/userinfo (get+post)   authenticateAccessToken → oauthUserinfoPerClient → OauthUserinfoController → handleBearerFailure (rfc 6750 json + WWW-Authenticate)
     /dev     src/app/dev/routes.ts       only when NODE_ENV !== 'production'
     errorHandler (src/app/middlewares/error-handler.ts) last
 handler: parseOrThrow(model, req.body) → db query → check → db.transaction(tx → write + recordEvent(tx)) → send*Mail().catch → ApiResponse.ok
@@ -87,6 +88,7 @@ Controller line = where `handleX` starts. "Audit" is the `auditActions` key writ
 | POST /oauth/requests/:id/continue | handleContinue (110) | oauthConsentPerUser | none | none | none | pages/sign-in.tsx (continue mode) | oauth-consent | yes |
 | POST /oauth/requests/:id/consent | handleConsent (130) | oauthConsentPerUser | `consentPayloadModel` (oauth/models.ts, strict) | CONSENT_GRANTED tx `{clientId, scopes}` (only when the consent widened) | none | pages/oauth-consent.tsx | oauth-consent | yes |
 | POST /oauth/token | handleToken (token-controller 91) | oauthTokenPerIp (failures only), oauthTokenPerClient (successes only, after `authenticateClient`) | none (form body: `formParam`, `requestedScopes`; client auth in `client-auth.ts`) | TOKEN_REUSE_DETECTED tx `{clientId, grant, revoked}` (reused code/refresh token, or another app's refresh token) | none | none (apps' servers call it) | oauth-token | 843 |
+| GET+POST /oauth/userinfo | handleUserinfo (userinfo-controller) | oauthUserinfoPerClient (after `authenticateAccessToken`, so only tokens ckauth signed count) | none (bearer header only, `bearer.ts`; `?access_token` refused) | none (read-only) | none | none (apps' servers call it) | oauth-userinfo | 921 |
 | GET /dev/emails, /dev/emails/:id, /dev/outbox | inline in dev/routes.ts | none | inline zod | none | none | pages/dev-emails.tsx, e2e/fixtures.ts | emails | n/a |
 
 `ROLE_CHANGED` and a CLI `USER_DELETED` are written only by `src/scripts/manage-users.ts` (lines 31, 53, `source: 'cli'`).
@@ -142,7 +144,7 @@ verified user, `authTime` = later of createdAt and reauthenticatedAt; `sessionOf
 `__Host-oauth_binding` in production, `oauth_binding` on plain http; `PENDING_REQUEST_LIFETIME_SECONDS` 600),
 `grant.ts` (shared by both controllers: `CODE_LIFETIME_SECONDS` 60, `uuidFormat`, `GrantRequest`, `clientRedirectUrl` appends to
 the registered text and always adds `iss`, `needsFreshSignIn(session, request, startedAt?)` (a sign-in after `startedAt`
-counts as fresh), `needsConsent(userId, request)`, `issueCode(executor, session, request)` the one place a code is made),
+counts as fresh), `needsConsent(userId, request)`, `issueCode(executor, session, request)` the one place a code is made; its grantId is a subquery on the covering consent, so none → the not-null column refuses),
 `controller.ts` [120] (`OauthController.handleAuthorize`: client → redirect uri (both to `/authorize/error`, never the app)
 → params → session → prompt/max_age → consent → a code or a pending `oauth_requests` row
 and `/sign-in?continue=` or `/authorize/consent?request=`; `handleAuthorizeFailure`, the `/authorize` route's own error
@@ -161,11 +163,20 @@ confidential, `client_id` in body for public, `client_secret` in body refused, o
 old secret only until `previous_secret_expires_at` (db clock); sets `res.locals.oauthClient`, read by `clientOf(res)`),
 `token-controller.ts` (`OauthTokenController.handleToken` → `exchangeCode` / `refresh`; each is one transaction whose
 conditional UPDATE spends the code/token first; refusals return `{ok: false}` so the spend or revocation commits, only a
-too-wide refresh scope throws to roll back; `revokeFamily` deletes the family + records the event; the key is fetched before
+too-wide refresh scope throws to roll back; `grantHolder` (both grants): verified user + the consent with the code's/family's grantId still covering its scopes; `revokeFamily` deletes the family + records the event; the key is fetched before
 anything is spent), `issue-tokens.ts` (`signTokens`: id token `typ JWT` aud = client 5 min, access token `typ at+jwt` aud =
 issuer 10 min, both ES256 + kid; `issueRefreshToken(executor, {…, rotatedFrom})` the one place a refresh token is made,
 30 d absolute (copied in sql on rotation) / 14 d idle), `subjects.ts` (`subjectFor(executor, userId, sector)`: read, else
-an upsert whose no-op DO UPDATE returns the race winner's sub), `routes.ts`
+an upsert whose no-op DO UPDATE returns the race winner's sub).
+**M3b, `/oauth/userinfo`:** `bearer.ts` (`BearerError(code, description, noCredentials)`; `authenticateAccessToken`: the
+Authorization header only (`?access_token` → invalid_request), jose `jwtVerify` with ES256, our `kid` only (key function, never
+jwk/jku; the key is loaded before the try, so everything caught is a refusal), `typ at+jwt`, iss = aud = issuer, `maxTokenAge`
+10 min, required sub/client_id/gid/scope/iat/exp/jti, `readClaims` (uuid client_id and gid, known scopes with openid); sets `res.locals.accessToken` (`accessTokenOf`) and `res.locals.oauthClient`
+for `clientKey`; `handleBearerFailure`: 401 invalid_token / 400 invalid_request with rfc 6750 §3's challenge (bare
+`Bearer realm="ckauth"` with no credentials), 429/503 temporarily_unavailable, else 500), `userinfo-controller.ts`
+(`OauthUserinfoController.handleUserinfo`: one join clients → subjects (same sector) → users (verified) → consents
+(the token's `gid` = the consent's `grant_id`, so a re-given consent doesn't revive older tokens, and covers the scopes), where
+the client is active and still allowed the scopes; claims from `scopeClaims` (shared with the id token)), `routes.ts`
 (`oauthRouter`, with `requestsRouter` at `/requests`; keep each limited route on one line for check-repo).
 
 **`src/app/middlewares/`**: `rate-limit.ts` [142] (`createRateLimiter({name, windowMs, limit, key, failuresOnly, successesOnly})`,
@@ -205,9 +216,9 @@ test/dev only: MAIL_TRANSPORT, LOG_LEVEL, TEST_DATABASE_URL.
 | `referral_visits` (114) | PK (day, source), visits | no IP/user |
 | `oauth_clients` (139) | id uuid = public client_id, name, type `oauth_client_type`, secretHash + previousSecretHash/ExpiresAt, redirectUris[], postLogoutRedirectUris[], allowedScopes `oauth_scope[]`, allowedOrigins[], sector, status `oauth_client_status`, registeredBy → users set null | checks: secret matches type, sha256 hex, old secret always expires, ≥1 redirect, openid allowed, origins only for public, lowercase sector. `test/oauth-schema.test.ts` pins its exact column list (rule 27) |
 | `oauth_requests` (182) | id (the `continue=` id), clientId → clients cascade, browserBindingHash, redirectUri, scopes, state, nonce, codeChallenge, prompt, maxAge, expiresAt | ≤ 10 min; consumed with DELETE … RETURNING; challenge is S256 format (43 base64url) |
-| `oauth_codes` (214) | PK codeHash, clientId, userId → cascade, familyId, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, usedAt | ≤ 60 s; redeemed with conditional UPDATE … WHERE used_at IS NULL; reuse revokes the family |
-| `oauth_consents` (243) | PK (userId, clientId), scopes | always includes openid |
-| `oauth_refresh_tokens` (258) | id, tokenHash unique, familyId, clientId, userId → cascade, scopes, authTime, expiresAt (abs), idleExpiresAt, usedAt | only with offline_access; ≤ 30 d absolute, ≤ 14 d idle, idle ≤ absolute |
+| `oauth_codes` (214) | PK codeHash, clientId, userId → cascade, familyId, grantId, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, usedAt | ≤ 60 s; redeemed with conditional UPDATE … WHERE used_at IS NULL; reuse revokes the family |
+| `oauth_consents` (243) | PK (userId, clientId), scopes, grantId (random, kept on widening, new on re-grant) | always includes openid; codes, refresh tokens and access tokens (`gid`) name the grantId |
+| `oauth_refresh_tokens` (258) | id, tokenHash unique, familyId, grantId, clientId, userId → cascade, scopes, authTime, expiresAt (abs), idleExpiresAt, usedAt | only with offline_access; ≤ 30 d absolute, ≤ 14 d idle, idle ≤ absolute |
 | `oauth_subjects` (286) | PK (userId, sector), subject unique (43 base64url) | the pairwise sub; kept when an app is deleted |
 
 OIDC tables use `timestamptz` (the account tables don't) and enums from `src/app/oidc/constants.ts` (`oidcScopes`,

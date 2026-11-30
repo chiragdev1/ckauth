@@ -171,6 +171,8 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 
 **Consent.** The screen where the user approves what an app asked for. CKAuth remembers the answer per app.
 
+**Grant ID.** A random ID CKAuth gives each consent. It stays the same when the user allows an app more, and is new if they withdraw and allow it again. Every code and token names it (the access token's `gid`), so withdrawing consent ends everything issued under it, even if the app is allowed again a second later.
+
 **Authorization code.** A one-time, 60-second value the provider gives the browser after sign-in. It's useless alone: the app's server swaps it, with proof, for tokens.
 
 **Pending request / binding cookie.** When `/oauth/authorize` needs the user to sign in or consent first, CKAuth saves the app's request for 10 minutes and sends the browser to the right page with only the request's ID. The `__Host-oauth_binding` cookie (only its hash is stored) ties that saved request to the browser that started it, so a stolen link can't finish someone else's sign-in.

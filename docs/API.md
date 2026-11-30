@@ -146,6 +146,7 @@ Every response from a limited endpoint carries the standard `RateLimit-Policy` a
 | `GET /oauth/requests/:id` and `POST /oauth/requests/:id/continue` and `POST /oauth/requests/:id/consent` | 60 per 15 min, shared | Signed-in user. Each sign-in to an app makes two or three of these calls; an answer can write an activity-log event kept for a year. |
 | `POST /oauth/token` | 50 **failed** requests per 15 min | IP address. An app's server exchanges every user's code from one address, so its successful calls never count; only refusals (a wrong secret, a dead code) do. |
 | `POST /oauth/token` | 600 **successful** requests per 15 min | App (its `client_id`, once it has authenticated). Counts tokens issued, so strangers sending a public app's `client_id` with bad codes can't use up its allowance. Over either limit the answer is `429` with `{"error": "temporarily_unavailable"}`. |
+| `GET /oauth/userinfo` and `POST /oauth/userinfo` | 1200 per 15 min, shared | App (the `client_id` inside the access token, once its signature has been checked). Every call counts; a token CKAuth didn't sign never reaches the counter, so a stranger can't use up an app's allowance. Over it the answer is `429` with `{"error": "temporarily_unavailable"}`. |
 
 - **The per-email limits apply whether or not the account exists,** with the same `429`, so they can't be used to find out who's registered.
 - **While an email is limited, even the right password gets `429`.** Show "too many attempts, try again later" rather than "wrong password".
@@ -714,7 +715,7 @@ The discovery document (OpenID Connect Discovery 1.0): a client library needs on
 }
 ```
 
-> **Not built yet:** of the `/oauth/*` endpoints it lists, [`authorize`](#get-oauthauthorize) and [`token`](#post-oauthtoken) exist so far; `userinfo`, `revoke` and `logout` don't. They're advertised ahead of the code while the feature is built behind the kill switch.
+> **Not built yet:** of the `/oauth/*` endpoints it lists, [`authorize`](#get-oauthauthorize), [`token`](#post-oauthtoken) and [`userinfo`](#get-oauthuserinfo) exist so far; `revoke` and `logout` don't. They're advertised ahead of the code while the feature is built behind the kill switch.
 
 ### `GET /.well-known/jwks.json`
 
@@ -884,7 +885,7 @@ grant_type=refresh_token&refresh_token=…&scope=openid email
 | `refresh_token` | From an earlier answer. Only issued when the person allowed `offline_access`. |
 | `scope` | Optional. Fewer scopes than the token carries, for this answer only (space-separated, must include `openid`). Asking for more, or for an unknown scope, is `invalid_scope`, and the token stays usable. |
 
-Every refresh **rotates** the token: the old one is used up, and the answer carries a new one with the same scopes. The family (every token descended from one code) lives at most 30 days from the sign-in, and each token expires after 14 days unused. **An old refresh token presented again**, or a refresh token sent by an app it wasn't issued to, revokes the whole family and records `token_reuse_detected`. There is no grace period: an app that lost an answer to a network error and retries with the old token has to sign the person in again. A refresh also fails, and the family is deleted, if the account is no longer verified or the person's consent no longer covers the token's scopes.
+Every refresh **rotates** the token: the old one is used up, and the answer carries a new one with the same scopes. The family (every token descended from one code) lives at most 30 days from the sign-in, and each token expires after 14 days unused. **An old refresh token presented again**, or a refresh token sent by an app it wasn't issued to, revokes the whole family and records `token_reuse_detected`. There is no grace period: an app that lost an answer to a network error and retries with the old token has to sign the person in again. A refresh also fails, and the family is deleted, if the account is no longer verified, or the person's consent is no longer the one the family was issued under (withdrawn, even if given again since) or no longer covers the token's scopes. The same goes for a code whose consent changed that way in its 60 seconds.
 
 **Response: `200`**
 
@@ -900,7 +901,7 @@ Every refresh **rotates** the token: the old one is used up, and the answer carr
 ```
 
 - **`id_token`**: a JWT (`typ: JWT`, ES256, the JWKS's `kid`), valid 5 minutes, for this app (`aud` = its `client_id`). Claims: `iss`, `sub` (the pairwise ID: the same for every app on one host, different across hosts, never the internal user ID), `aud`, `iat`, `exp`, `auth_time` (when the person last typed their password), `nonce` (if `/authorize` had one; not on a refresh), plus `name` with `profile`, and `email` and `email_verified: true` with `email`. Check it as [OIDC.md](OIDC.md#the-id-token) describes.
-- **`access_token`**: a JWT in the RFC 9068 format (`typ: at+jwt`), valid 10 minutes, `aud` = the issuer, with `client_id`, `scope` and a unique `jti`. It carries no profile data. The two `typ` headers differ, so neither token passes as the other.
+- **`access_token`**: a JWT in the RFC 9068 format (`typ: at+jwt`), valid 10 minutes, `aud` = the issuer, with `client_id`, `scope`, a unique `jti` and `gid` (the random ID of the consent it came from; an app can ignore it). It carries no profile data. The two `typ` headers differ, so neither token passes as the other.
 - **`refresh_token`**: a random value, stored only as its SHA-256 hash. Only when `offline_access` was granted.
 - **`scope`**: what the tokens cover, space-separated.
 
@@ -910,12 +911,55 @@ Every refresh **rotates** the token: the old one is used up, and the answer carr
 |---|---|---|
 | `400` | `invalid_request` | Not a form body, a repeated, missing or malformed parameter, `client_secret` in the body, a body `client_id` that differs from the header, a body too large |
 | `401` | `invalid_client` | No credentials, an unknown or disabled app, a wrong secret, a public app sending a secret |
-| `400` | `invalid_grant` | The code or refresh token is unknown, expired, already used, another app's, or its verifier or `redirect_uri` doesn't match; the account isn't verified; the consent no longer covers it |
+| `400` | `invalid_grant` | The code or refresh token is unknown, expired, already used, another app's, or its verifier or `redirect_uri` doesn't match; the account isn't verified; the consent it was issued under is gone or no longer covers it |
 | `400` | `unsupported_grant_type` | `grant_type` is anything but `authorization_code` or `refresh_token` |
 | `400` | `invalid_scope` | A refresh asked for more scopes than the token has, an unknown one, or none without `openid` |
 | `429` | `temporarily_unavailable` | See [Rate limits](#rate-limits) |
 | `503` | `temporarily_unavailable` | `OIDC_SIGNING_KEY` isn't set. Nothing is used up. |
 | `500` | `server_error` | CKAuth failed; nothing is half-issued, so trying again with the same code works |
+
+### `GET /oauth/userinfo`
+
+Also `POST /oauth/userinfo`, the same in every way (OpenID Connect Core 5.3.1 requires both). The person's profile, for an app holding an access token from [`/oauth/token`](#post-oauthtoken). Like `/token`, it isn't behind the cross-site guard and reads no cookie, and it answers in its standard's own JSON, never the `{ success, message, data }` envelope. Every answer, refusals included, carries `Cache-Control: no-store` and `Pragma: no-cache`.
+
+**The request.** The access token goes in the `Authorization` header as a **bearer token** (RFC 6750 §2.1); the word `Bearer` may be in any case. A token in the URL (`?access_token=…`) is refused, because URLs end up in logs and browser history, and a token in a form body isn't read.
+
+```
+GET /oauth/userinfo
+Authorization: Bearer eyJ…
+```
+
+**What's checked, on every call:**
+
+1. **The token itself:** an ES256 signature from CKAuth's key (the `kid` must be the current key's; a key the token names or links to, through `jwk` or `jku`, is never used), `typ: at+jwt` (so an ID token is refused), `iss` and `aud` both CKAuth's issuer URL, not expired, signed at most 10 minutes ago, and `sub`, `client_id`, `gid`, `scope`, `iat`, `exp` and `jti` all present.
+2. **The grant behind it, in the database** ([OIDC.md](OIDC.md#security-requirements), rule 19). The app is still active and still allowed the token's scopes, the person is still verified, and their consent to the app still covers the token's scopes **and is the same consent the token came from** (its `gid`, matched exactly). So a token stops working the moment its consent is gone, the account is deleted or the app is disabled, not 10 minutes later, and allowing the app again doesn't bring back tokens issued before. (A way for people to withdraw consent themselves comes with "Connected apps"; until then, deleting the account is the way.)
+
+**Response: `200`**
+
+```json
+{
+  "sub": "k7q2v9…",
+  "name": "Asha Rao",
+  "email": "asha@example.com",
+  "email_verified": true
+}
+```
+
+- **`sub`**: always, the same pairwise ID as the ID token's `sub`. An app must check that they match (OpenID Connect Core 5.3.2).
+- **`name`** only when the token has `profile`; **`email`** and **`email_verified`** (always `true`) only when it has `email`. The claims follow the **token's** scopes, so a token narrowed by a refresh shows less.
+- The profile is read at the time of the call, so a changed name or email shows at once.
+
+**Errors** (RFC 6750 §3): a `WWW-Authenticate: Bearer realm="ckauth", error="…", error_description="…"` header, and the same `{ "error": "…", "error_description": "…" }` in the body. Each description is a fixed English sentence.
+
+| Status | `error` | When |
+|---|---|---|
+| `401` | `invalid_token` | No `Authorization` header (the header is then just `Bearer realm="ckauth"`, as RFC 6750 §3.1 asks); a token that fails any check above, all with the same description, so an app learns only that it must sign the person in again |
+| `400` | `invalid_request` | Another scheme (`Basic …`), a malformed bearer value, or `access_token` in the URL |
+| `429` | `temporarily_unavailable` | See [Rate limits](#rate-limits) |
+| `503` | `temporarily_unavailable` | `OIDC_SIGNING_KEY` isn't set |
+| `500` | `server_error` | CKAuth failed |
+
+**Browser apps:** there's no CORS yet, so a single-page app can't call this endpoint from the browser. It's planned with the other production edges (OIDC rule 25); until then, call it from a server.
 
 ---
 
