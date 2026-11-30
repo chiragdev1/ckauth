@@ -71,7 +71,8 @@ export class Client {
     return copy
   }
 
-  async request(method: string, path: string, body?: unknown): Promise<ApiResult> {
+  // redirect: 'manual' answers a 3xx with its Location instead of following it, like reading a browser's network tab
+  async request(method: string, path: string, body?: unknown, redirect: 'follow' | 'manual' = 'follow'): Promise<ApiResult> {
     const headers: Record<string, string> = {...this.browserHeaders, 'x-forwarded-for': this.ip}
     if(this.userAgent) {
       headers['user-agent'] = this.userAgent
@@ -85,7 +86,7 @@ export class Client {
       headers['content-type'] = 'application/json'
     }
 
-    const response = await fetch(`${this.baseUrl}${path}`, {method, headers, body: body === undefined ? null : isForm ? body : JSON.stringify(body)})
+    const response = await fetch(`${this.baseUrl}${path}`, {method, headers, redirect, body: body === undefined ? null : isForm ? body : JSON.stringify(body)})
 
     const setCookies = response.headers.getSetCookie()
     for(const line of setCookies) {
@@ -105,6 +106,13 @@ export class Client {
 
   get(path: string) {
     return this.request('GET', path)
+  }
+
+  // a top-level navigation that stops at the first redirect: where the browser would go next, as a URL
+  async navigate(path: string) {
+    const response = await this.request('GET', path, undefined, 'manual')
+    const location = response.headers.get('location')
+    return {...response, location: location === null ? null : new URL(location)}
   }
 
   // for tests that need a cookie the api would never set, e.g. a forged or expired token

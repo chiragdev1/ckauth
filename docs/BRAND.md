@@ -114,7 +114,7 @@ The icon is **full-bleed** (the background fills the whole square), because iOS,
 
 `pnpm build` in `frontend/` then checks (`scripts/check-dist.js`) that `og.png` and the app icons were rendered from the current sources. Each PNG stores the **SHA-256** (a fingerprint) of its SVG in a small text chunk inside the file; if the SVG changed and the PNG didn't, the build fails and names the file. File dates can't do this job, because a git checkout resets them.
 
-A new headline on the landing page usually means a new line in `og-image.svg` and `social-header.svg` too (the `/ship` skill reminds you).
+A new headline on the landing page usually means a new line in `og-image.svg` and `social-header.svg` too (the `/ship-pr` skill reminds you).
 
 ## Emails
 

@@ -7,6 +7,7 @@ import { adminRouter } from './admin/routes.js';
 import { metricsRouter } from './metrics/routes.js';
 import { devRouter } from './dev/routes.js';
 import { wellKnownRouter } from './oidc/routes.js';
+import { oauthRouter } from './oauth/routes.js';
 import { isOidcEnabled } from './oidc/enabled.js';
 import { errorHandler } from './middlewares/error-handler.js';
 import { requestLogger } from './middlewares/request-logger.js';
@@ -40,9 +41,10 @@ export function createExpressApplication(): Express {
   app.use('/metrics', refuseCrossSite, metricsRouter)
   // sign in with ckauth (docs/OIDC.md), behind OIDC_ENABLED until the beta launches. unmounted rather than answering 503,
   // so a switched-off server looks like one that never had the feature. also not public yet: deploy/ckauth.caddy
-  // doesn't route /.well-known to the api
+  // doesn't route /.well-known or /oauth to the api (M5)
   if(isOidcEnabled()) {
     app.use('/.well-known', wellKnownRouter)
+    app.use('/oauth', oauthRouter)
   }
   // email previews for the dev-only /dev/emails page; never mounted in production (see dev/routes.ts)
   if(process.env.NODE_ENV !== 'production') {

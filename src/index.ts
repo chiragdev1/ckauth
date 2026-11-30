@@ -3,6 +3,7 @@ import "dotenv/config"
 import { createExpressApplication } from "./app/index.js";
 import { logger } from "./utils/logger.js";
 import { pruneAuditEvents } from "./app/auth/utils/audit.js";
+import { pruneExpiredOauthRequests } from "./app/oauth/prune.js";
 
 async function main() {
   try {
@@ -24,6 +25,14 @@ async function main() {
       .catch((error) => logger.error({err: error}, 'audit event pruning failed'))
     prune()
     setInterval(prune, 24 * 60 * 60 * 1000).unref()
+
+    // abandoned sign in with ckauth requests, hourly: each lives 10 minutes, and the per-ip limit lets one address
+    // leave at most 400 an hour. runs whether or not OIDC_ENABLED is on, since the table exists either way
+    const pruneOauthRequests = () => pruneExpiredOauthRequests()
+      .then((deleted) => logger.info({deleted}, 'expired oauth requests pruned'))
+      .catch((error) => logger.error({err: error}, 'oauth request pruning failed'))
+    pruneOauthRequests()
+    setInterval(pruneOauthRequests, 60 * 60 * 1000).unref()
   } catch (error) {
     logger.fatal({err: error}, 'could not start the http server')
     process.exit(1)
