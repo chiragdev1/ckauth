@@ -7,7 +7,7 @@ import { CONTACT_EMAIL, REPO_URL } from './home-copy.ts'
 // (src/db/schema.ts, rate-limit.ts, auth/utils/constants.ts for cookies, deploy/backup.sh), so change them together.
 // structure follows the usual gdpr / india dpdp act / ccpa checklist; see DEVLOG 27 Oct 2026
 
-const UPDATED = '11 November 2026'
+const UPDATED = '30 November 2026'
 const OPERATOR = 'Chirag Arora'
 
 type Section = { id: string, heading: string, body: ReactNode }
@@ -76,8 +76,8 @@ const privacySections: Section[] = [
           <li><strong>Security records:</strong> hashed copies of your session and email-link tokens, when they expire, whether your email is confirmed, your account's role (an ordinary user, or an admin who helps run CKAuth and can see and delete accounts), when your account was created and last changed, and, while you're changing your email, the new address and a hashed copy of its confirmation link (both cleared once it's confirmed, replaced or expired).</li>
           <li><strong>Your signed-in devices:</strong> for each device you're signed in on, the browser's description of itself (its "user agent", such as Chrome on Windows), the IP address it last used, when it signed in and when it was last active, and for admins when they last confirmed their password on it. You see this list on your dashboard, so you can spot and sign out a device that isn't yours. We don't work out your location from the IP address.</li>
           <li><strong>Server logs:</strong> your IP address, the time, the page or action requested and your browser's name and version, plus your account's ID while you're signed in. Our logs never record the full web address of a request, since some carry one-time links, and they name your account by its ID, never by your email address, even when sending an email to you fails.</li>
-          <li><strong>Activity log:</strong> a record of what happens to your account, so it can be checked later: signing in (and whether from a new browser), a wrong password typed for it, confirming your email, changing or resetting your password, asking to change your email and confirming it (with the previous address), editing your profile (which fields, not what you typed), changing or removing your photo, signing devices out, deleting the account, and an admin inviting or deleting it. Each record keeps the time, the IP address it came from and a reference to the request. Admins can read the activity log in their panel, without the IP addresses. Records can't be edited, and are deleted only once they are older than the periods in "How long we keep it".</li>
-          <li><strong>Rate-limit counters:</strong> to block password guessing, we count recent attempts per IP address, per email address and per account.</li>
+          <li><strong>Activity log:</strong> a record of what happens to your account, so it can be checked later: signing in (and whether from a new browser), a wrong password typed for it, confirming your email, changing or resetting your password, asking to change your email and confirming it (with the previous address), editing your profile (which fields, not what you typed), changing or removing your photo, signing devices out, deleting the account, an admin inviting or deleting it, and allowing an app to see your details through Sign in with CKAuth (which app, and what it may see). Each record keeps the time, the IP address it came from and a reference to the request. Admins can read the activity log in their panel, without the IP addresses. Records can't be edited, and are deleted only once they are older than the periods in "How long we keep it".</li>
+          <li><strong>Rate-limit counters:</strong> to block password guessing and abuse, we count recent attempts per IP address, per email address and per account, including sign-ins an app starts through Sign in with CKAuth (per IP address) and answers to its consent screen (per account).</li>
           <li><strong>Which of our links brought you here:</strong> our own posts link to CKAuth with a tag such as <code>?ref=x</code>. When you arrive through one, we add one to a daily total for that tag, with no IP address, cookie or account attached, so the total can't tell anyone who visited. If you then sign up, your account keeps that tag, so we can see how many sign-ups each place brought.</li>
         </ul>
         <p>We don't collect data about you from other sources, and we don't collect sensitive data such as financial, health or government ID details.</p>
@@ -101,12 +101,13 @@ const privacySections: Section[] = [
     heading: 'Cookies and local storage',
     body: (
       <>
-        <p>We use two cookies, both strictly necessary to keep you signed in. That's why we don't ask for cookie consent, and why they can't be switched off while you use your account:</p>
+        <p>We use two cookies, both strictly necessary to keep you signed in, and a third only while you sign in to another site with CKAuth. That's why we don't ask for cookie consent, and why they can't be switched off while you use your account:</p>
         <ul>
           <li><strong>access_token</strong> proves who you are for about 15 minutes.</li>
           <li><strong>refresh_token</strong> renews it for up to a day, until you sign out. Each device has its own.</li>
+          <li><strong>__Host-oauth_binding</strong> is set only when a site sends you to sign in with CKAuth (in beta). It holds a random value that ties that sign-in to your browser, so nobody can get you to approve a sign-in they started on theirs. It expires after 10 minutes.</li>
         </ul>
-        <p>Both are <code>httpOnly</code> (page scripts can't read them), only sent over HTTPS, and only sent to this site. Your browser's local storage also remembers your light or dark theme, and its session storage (cleared when you close the tab) notes the time of an automatic reload after we release a new version, so it can't repeat in a loop, and the tag of the link you arrived through, so a sign-up in that tab can carry it. Apart from that tag, which goes with your sign-up, all of this stays on your device and is never sent to us. Since we don't track you, there's nothing for a "Do Not Track" or Global Privacy Control signal to switch off.</p>
+        <p>All three are <code>httpOnly</code> (page scripts can't read them), only sent over HTTPS, and only sent to this site. Your browser's local storage also remembers your light or dark theme, and its session storage (cleared when you close the tab) notes the time of an automatic reload after we release a new version, so it can't repeat in a loop, and the tag of the link you arrived through, so a sign-up in that tab can carry it. Apart from that tag, which goes with your sign-up, all of this stays on your device and is never sent to us. Since we don't track you, there's nothing for a "Do Not Track" or Global Privacy Control signal to switch off.</p>
       </>
     ),
   },
@@ -152,6 +153,8 @@ const privacySections: Section[] = [
         <li><strong>Unconfirmed sign-ups:</strong> an account whose email was never confirmed is kept until it's confirmed or you ask us to delete it. It can't be used to sign in.</li>
         <li><strong>Backups:</strong> nightly copies of the database are kept for 14 days, so deleted data disappears from them within 14 days.</li>
         <li><strong>Rate-limit counters:</strong> one hour at most.</li>
+        <li><strong>Sign-ins started by another site</strong> (Sign in with CKAuth): the waiting request, with the site's details and what it asked for, is deleted once you answer it. An unanswered one stops working after 10 minutes and is deleted within the following hour.</li>
+        <li><strong>Sites you've allowed</strong> through Sign in with CKAuth, and what each may see: until you delete your account. A way to disconnect a single site from your dashboard is coming.</li>
         <li><strong>Email links:</strong> expire after 15 minutes and stop working once used.</li>
         <li><strong>Activity log:</strong> sign-ins and wrong passwords for 90 days; everything else, such as password and email changes and deletions, for one year. Older records are deleted automatically every day.</li>
         <li><strong>Server logs:</strong> in rotating files of at most 30 MB per service, so the oldest lines are deleted automatically as new ones are written.</li>

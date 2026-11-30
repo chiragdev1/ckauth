@@ -1,0 +1,36 @@
+import { api } from './api.ts'
+
+// sign in with ckauth's pending request (docs/API.md, "Sign in with CKAuth"): /authorize saves it and sends the browser
+// here with only its id. every answer that leaves ckauth comes back as {redirectTo}, and the page navigates there itself,
+// because a plain form post would be stopped by the csp's form-action 'self' (docs/OIDC.md, rule 11)
+
+export type PendingRequest = { app: { name: string, host: string }, scopes: string[] }
+
+type Redirect = { redirectTo: string }
+
+export async function getPendingRequest(id: string) {
+  return (await api<PendingRequest>(`/oauth/requests/${id}`, { authed: true })).data
+}
+
+// after sign-in: the api decides whether that was enough, whether the consent screen is needed, or whether the app is
+// already allowed
+export async function continuePendingRequest(id: string) {
+  return (await api<Redirect>(`/oauth/requests/${id}/continue`, { method: 'POST', authed: true })).data.redirectTo
+}
+
+export async function answerPendingRequest(id: string, allow: boolean) {
+  return (await api<Redirect>(`/oauth/requests/${id}/consent`, { method: 'POST', body: { allow }, authed: true })).data.redirectTo
+}
+
+// the codes /authorize/error explains; anything else in its url gets the generic text, never shown as it came
+export const oauthErrorCodes = ['invalid_client', 'invalid_redirect_uri', 'temporarily_unavailable', 'server_error', 'request_expired'] as const
+export type OauthErrorCode = typeof oauthErrorCodes[number]
+
+// where a failed call sends the person. the session ended (401: signed out in another tab, or expired): sign in again,
+// and the request, still waiting, carries on. otherwise an error page: the request is gone (404), too many tries (429),
+// or anything else
+export function pageAfterFailure(status: number | undefined, id: string) {
+  if(status === 401) return `/sign-in?continue=${id}`
+  const code: OauthErrorCode = status === 404 ? 'request_expired' : status === 429 ? 'temporarily_unavailable' : 'server_error'
+  return `/authorize/error?error=${code}`
+}

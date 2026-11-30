@@ -25,7 +25,10 @@ const kib = bytes => (bytes / 1024).toFixed(1)
 // 25 Nov 2026: the "How we know it's safe" proof section (home-copy.ts proof, home.tsx Proof), approved by the owner.
 // its words are in both the prerendered html and the js that hydrates it: home JS 123.0 → 123.5, index.html 18.54 → 19.1.
 // a quarter KiB above again: initialJs 123.25 → 123.75, homeHtml 18.75 → 19.35
-const budgets = { initialJs: 123.75, lazyChunk: 30, homeHtml: 19.35 }
+// 30 Nov 2026: sign in with ckauth's /authorize/consent and /authorize/error routes (M2b), approved by the owner. after
+// trimming (no useSearchParams anywhere, which pulled router code into the shared chunk; the request-id check in its own
+// import-free module), home JS 123.5 → 123.8. a quarter KiB above: initialJs 123.75 → 124.0
+const budgets = { initialJs: 124.0, lazyChunk: 30, homeHtml: 19.35 }
 // with tight budgets the warning has to come early: 0.1 KiB is about one new section's worth of classes
 const warnWhenLeft = 0.1
 

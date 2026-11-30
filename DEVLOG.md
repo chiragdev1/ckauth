@@ -489,6 +489,16 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Two changes that do run in production:** the database pool now sets `TimeZone=UTC` (timestamps without a time zone were read back wrongly on a server set to another zone, which would skew `auth_time` and `max_age`), and expired pending requests are pruned hourly.
 - **Tests:** `test/oauth-authorize.test.ts` and a fuzz test of the parameter parser. No schema change; the tables came with the previous OIDC migration.
 
+## 30 Nov 2026 · Sign in with CKAuth: consent and the pending request (M2b)
+**In short:** the consent screen and the endpoints behind it are built and tested, but off in production.
+
+- **Three endpoints:** `GET /oauth/requests/:id` (app name, host, scopes), `POST .../continue` (after sign-in the server decides: sign in again, show consent, or issue the code) and `POST .../consent` (`allow` true or false). Allowing deletes the pending request, saves the consent and issues the code in one transaction, so a request can be used once; a widened consent records a `consent_granted` event. Unknown, expired, other-browser and disabled-app requests all answer the same 404. Limiter: `oauthConsentPerUser`, 60 per 15 minutes per user.
+- **Shared code:** `src/app/oauth/grant.ts` holds what `/authorize` and the new endpoints both need. A sign-in made after the request started counts as fresh, so `prompt=login` and `max_age=0` don't loop.
+- **Pages moved:** `/oauth/error` and `/oauth/consent` are now `/authorize/error` and `/authorize/consent`, because `/oauth/*` will belong to the API once Caddy routes it.
+- **Runs in production:** `POST /auth/sign-in` now deletes the session named by the browser's `refresh_token` cookie in the same transaction as the new one, so signing in as someone else no longer leaves the old session behind (a wrong password changes nothing).
+- **Frontend and policy:** consent page, error page, a "continue" mode on sign-in with the Beta badge; the Privacy Policy (30 Nov) covers the binding cookie, the new counters, the consent record and retention.
+- **Tests:** `test/oauth-consent.test.ts` (30), sign-in replacement tests, and 5 browser tests in `e2e/oauth-consent.spec.ts`. No schema change, no new env var.
+
 ---
 
 ## Lessons

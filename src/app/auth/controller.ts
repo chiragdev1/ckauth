@@ -197,8 +197,14 @@ export class AuthController {
       ))
       .limit(1)
 
-    // a new session for this device; sessions on other devices carry on
+    // a new session for this device; sessions on other devices carry on. a browser that already holds a session (signing
+    // in again for an app's prompt=login, or switching account) has it replaced, not kept beside the new one: only after
+    // the password was right, so a wrong one leaves the old session as it was. found by its token's hash, as logout does
+    const previousRefreshToken: unknown = req.cookies?.refresh_token
     const tokens = await db.transaction(async (tx) => {
+      if(typeof previousRefreshToken === 'string') {
+        await tx.delete(sessionsTable).where(eq(sessionsTable.refreshTokenHash, hashToken(previousRefreshToken)))
+      }
       const started = await startSession(tx, userInDb.id, req)
       await recordEvent(tx, req, {action: auditActions.SIGN_IN, actorId: userInDb.id, targetId: userInDb.id, details: {newDevice: !knownBrowser}})
       return started

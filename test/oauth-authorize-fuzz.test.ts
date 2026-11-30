@@ -165,7 +165,7 @@ describe(`GET /oauth/authorize over http, 400 random requests (FUZZ_SEED=${seed}
     const user = await createUser()
     await db.insert(oauthConsentsTable).values({userId: user.id, clientId: app.id, scopes: ['openid', 'email']})
     const signedIn = await signIn(baseUrl, user)
-    const ckauthPages = new Set(['/oauth/error', '/sign-in', '/oauth/consent'])
+    const ckauthPages = new Set(['/authorize/error', '/sign-in', '/authorize/consent'])
 
     for(let run = 0; run < 400; run++) {
       const query = randomQuery(random)
@@ -193,8 +193,8 @@ describe(`GET /oauth/authorize over http, 400 random requests (FUZZ_SEED=${seed}
         // ckauth's own pages get only an id or a fixed code, never request text
         assert.ok([...location.searchParams.keys()].length === 1, context)
         // the consent screen is for someone signed in; prompt=none shows nothing but the error page (rule 22)
-        assert.ok(withSession || location.pathname !== '/oauth/consent', `signed out, sent to consent: ${context}`)
-        assert.ok(query.prompt !== 'none' || location.pathname === '/oauth/error', `prompt=none showed a page: ${context}`)
+        assert.ok(withSession || location.pathname !== '/authorize/consent', `signed out, sent to consent: ${context}`)
+        assert.ok(query.prompt !== 'none' || location.pathname === '/authorize/error', `prompt=none showed a page: ${context}`)
         continue
       }
       assert.equal(`${location.origin}${location.pathname}`, redirectUri, `${context} → ${location}`)

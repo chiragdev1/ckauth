@@ -121,6 +121,7 @@ export const activityActions = {
   user_invited: 'User invited',
   user_deleted: 'User deleted',
   role_changed: 'Role changed',
+  consent_granted: 'App allowed',
 } as const
 
 export type ActivityAction = keyof typeof activityActions

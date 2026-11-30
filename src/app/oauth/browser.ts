@@ -3,6 +3,7 @@ import type { Request, Response } from 'express'
 import { and, eq, gt } from 'drizzle-orm'
 
 import { db } from '../../db/index.js'
+import { ApiError } from '../../utils/api-error.js'
 import { sessionsTable, usersTable } from '../../db/schema.js'
 import { cookieOptions } from '../auth/utils/constants.js'
 import { verifyRefreshToken } from '../auth/utils/jwt-token.js'
@@ -43,10 +44,26 @@ export async function findBrowserSession(req: Request): Promise<BrowserSession |
   if(!session || session.userId !== tokenUserId) {
     return null
   }
-  // auth_time is when the password was last typed: the sign-in that started this session, or a later sudo-mode check
-  const {reauthenticatedAt, createdAt} = session
-  const authTime = reauthenticatedAt && reauthenticatedAt > createdAt ? reauthenticatedAt : createdAt
-  return {userId: session.userId, sessionId: session.sessionId, authTime}
+  return {userId: session.userId, sessionId: session.sessionId, authTime: authTimeOf(session)}
+}
+
+// auth_time is when the password was last typed: the sign-in that started this session, or a later sudo-mode check
+function authTimeOf({createdAt, reauthenticatedAt}: {createdAt: Date, reauthenticatedAt: Date | null}) {
+  return reauthenticatedAt && reauthenticatedAt > createdAt ? reauthenticatedAt : createdAt
+}
+
+// the same session as findBrowserSession, for an endpoint behind authenticateToken, which has already checked the
+// device's row, its expiry and the verified email. read again here only for the two times auth_time is made of; a row
+// gone in between (signed out that instant) is the same 401 authenticateToken gives
+export async function sessionOf(userId: string, sessionId: string): Promise<BrowserSession> {
+  const [session] = await db.select({createdAt: sessionsTable.createdAt, reauthenticatedAt: sessionsTable.reauthenticatedAt})
+    .from(sessionsTable)
+    .where(and(eq(sessionsTable.id, sessionId), eq(sessionsTable.userId, userId)))
+    .limit(1)
+  if(!session) {
+    throw ApiError.unauthorized('Session has ended')
+  }
+  return {userId, sessionId, authTime: authTimeOf(session)}
 }
 
 // in production the __Host- prefix: the browser then refuses this cookie from any other *.chiragdev.com site, so a sibling
@@ -58,12 +75,23 @@ export function browserBindingCookieName(secure = cookieOptions.secure) {
 export const BROWSER_BINDING_COOKIE = browserBindingCookieName()
 const bindingValue = /^[0-9a-f]{64}$/
 
+// this browser's binding value, or null when it has none (or one ckauth never set)
+function bindingOf(req: Request) {
+  const value: unknown = req.cookies[BROWSER_BINDING_COOKIE]
+  return typeof value === 'string' && bindingValue.test(value) ? value : null
+}
+
+// the hash a pending request of this browser stores, or null: a browser without the cookie owns no pending request
+export function browserBindingHash(req: Request) {
+  const value = bindingOf(req)
+  return value === null ? null : hashToken(value)
+}
+
 // rule 10: a pending request belongs to the browser that started it. the browser keeps one random value, and each
 // request stores its hash. reused while it's valid, so two tabs signing in to two apps don't cancel each other out.
 // the hash goes in the row, and setCookie runs only once the row is saved, so a failed request leaves nothing behind
 export function bindBrowser(req: Request, res: Response) {
-  const existing: unknown = req.cookies[BROWSER_BINDING_COOKIE]
-  const value = typeof existing === 'string' && bindingValue.test(existing) ? existing : crypto.randomBytes(32).toString('hex')
+  const value = bindingOf(req) ?? crypto.randomBytes(32).toString('hex')
   return {
     hash: hashToken(value),
     // path / (the default) is what the __Host- prefix requires
