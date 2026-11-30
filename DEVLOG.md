@@ -480,6 +480,15 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Docs page schedule:** `pnpm docs:artifact` prints when the docs page was last published and when the next republish is due (3-day gap), from a local, ignored `published.json`; `--published` records a publish. The `/ship` skill uses it.
 - **Docs page rule is change-based:** `--published` also saves a copy of every doc (`published-docs.json`, local, ignored). Each build diffs the docs against it and prints "up to date", "republish now" or "republish due <date>", listing each changed doc with lines added and removed. A change to a contract doc (README.md or docs/API.md, what other developers build against) means republish now; anything else waits for the 3-day gap so small edits batch together.
 
+## 30 Nov 2026 · Sign in with CKAuth: the authorize endpoint (M2a)
+**In short:** `GET /oauth/authorize`, the front door of Sign in with CKAuth, is built and tested, but off in production.
+
+- **The endpoint:** checks the client, then the redirect URI (exact match; only `http://127.0.0.1` may vary its port). Those two failures show CKAuth's own error page, because redirecting to an unverified address would be an open redirect. Every other problem (bad `response_type`, scope, missing PKCE `S256`, bad `state`/`nonce`/`prompt`/`max_age`) redirects back to the app with `error` and `iss`. A signed-in, consented user gets a hashed 60-second code; anyone else gets a 10-minute pending request tied to the browser by a `__Host-oauth_binding` cookie, and is sent to sign-in or consent. `prompt=none` answers `login_required` or `consent_required`.
+- **Rate limit:** `oauthAuthorizePerIp`, 100 per 15 minutes; a 429 or any fault becomes a redirect too.
+- **Off by default:** mounted only when `OIDC_ENABLED=true` (false in production), and Caddy doesn't route `/oauth` yet, so nothing user-visible ships.
+- **Two changes that do run in production:** the database pool now sets `TimeZone=UTC` (timestamps without a time zone were read back wrongly on a server set to another zone, which would skew `auth_time` and `max_age`), and expired pending requests are pruned hourly.
+- **Tests:** `test/oauth-authorize.test.ts` and a fuzz test of the parameter parser. No schema change; the tables came with the previous OIDC migration.
+
 ---
 
 ## Lessons

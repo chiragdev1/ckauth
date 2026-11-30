@@ -35,6 +35,7 @@ browser ──/api/*──▶ edge Caddy (deploy/ckauth.caddy: strips /api, CSP 
     /admin   src/app/admin/routes.ts     router.use(authenticateToken, authorizeRoles('admin')) → limiter → requireRecentReauth → AdminController
     /metrics src/app/metrics/routes.ts   metricsVisitPerIp → MetricsController.handleVisit
     /.well-known src/app/oidc/routes.ts  only when isOidcEnabled() (OIDC_ENABLED === 'true'); no auth, no limiter → OidcController
+    /oauth   src/app/oauth/routes.ts     same switch, not behind refuseCrossSite (other sites navigate here); oauthAuthorizePerIp → OauthController
     /dev     src/app/dev/routes.ts       only when NODE_ENV !== 'production'
     errorHandler (src/app/middlewares/error-handler.ts) last
 handler: parseOrThrow(model, req.body) → db query → check → db.transaction(tx → write + recordEvent(tx)) → send*Mail().catch → ApiResponse.ok
@@ -79,6 +80,7 @@ Controller line = where `handleX` starts. "Audit" is the `auditActions` key writ
 | POST /metrics/visit | handleVisit (metrics 11) | metricsVisitPerIp | visitPayloadModel (metrics/models.ts) | none | none | lib/referral.ts captureReferral | metrics | 666 |
 | GET /.well-known/openid-configuration | handleDiscovery (oidc 16) | none (public, no db) | none | none | none | none (client libraries) | oidc | n/a (not yet) |
 | GET /.well-known/jwks.json | handleJwks (oidc 52) | none (public, no db) | none | none | none | none (client libraries) | oidc | n/a (not yet) |
+| GET /oauth/authorize | handleAuthorize (oauth 66) | oauthAuthorizePerIp | none (`authorize-params.ts`, query not body) | none | none | none (apps redirect browsers here) | oauth-authorize, oauth-authorize-fuzz | yes |
 | GET /dev/emails, /dev/emails/:id, /dev/outbox | inline in dev/routes.ts | none | inline zod | none | none | pages/dev-emails.tsx, e2e/fixtures.ts | emails | n/a |
 
 `ROLE_CHANGED` and a CLI `USER_DELETED` are written only by `src/scripts/manage-users.ts` (lines 31, 53, `source: 'cli'`).
@@ -123,7 +125,22 @@ Lines in brackets are file sizes, so you know whether to read the whole file.
 failure (503 without a key), `kid` = RFC 7638 thumbprint, `resetSigningKeyForTests`), `controller.ts` [58]
 (`oidcIssuer()` = `FRONTEND_URL` without trailing slash, never the Host header; `OidcController.handleDiscovery`,
 `handleJwks`, plain JSON, not the `ApiResponse` envelope, `Cache-Control: public, max-age=300`), `routes.ts` [12]
-(`wellKnownRouter`). `/oauth/*` (M2–M4) will be a second router in this area, mounted under the same switch.
+(`wellKnownRouter`).
+
+**`src/app/oauth/`** (the `/oauth/*` endpoints, mounted under the same switch; M2a so far: `/authorize`):
+`redirect-uri.ts` [24] (`isRegisteredRedirectUri`: exact text match, plus any port for a registered `http://127.0.0.1`,
+RFC 8252; no URL parser), `authorize-params.ts` [138] (`parseAuthorizeParams(query, allowedScopes)` → params or
+`{error, description, state}` in a fixed check order; repeated params refused; descriptions name only `knownParams`;
+`singleParam`, `promptValues`), `browser.ts` [69] (`findBrowserSession`: read-only, from the `refresh_token` cookie,
+verified user, `authTime` = later of createdAt and reauthenticatedAt; `bindBrowser` → `{hash, setCookie}`, the cookie set only after the row is saved; `browserBindingCookieName()`,
+`__Host-oauth_binding` in production, `oauth_binding` on plain http; `PENDING_REQUEST_LIFETIME_SECONDS` 600),
+`controller.ts` [140] (`OauthController.handleAuthorize`: client → redirect uri (both to `/oauth/error`, never the app)
+→ params → session → prompt/max_age → consent → a 60 s code (`CODE_LIFETIME_SECONDS`) or a pending `oauth_requests` row
+and `/sign-in?continue=` or `/oauth/consent?request=`; `redirectToClient` appends to the registered text and always adds
+`iss`; `handleAuthorizeFailure`, the router's error middleware: the limiter's 429 → `/oauth/error?error=temporarily_unavailable`,
+a fault → `server_error`, to the app once `res.locals.authorizeAnswer` is set, else the error page; never json),
+`prune.ts` (`pruneExpiredOauthRequests`, hourly from `src/index.ts`), `routes.ts` [16] (`oauthRouter`; keep each limited
+route on one line for check-repo).
 
 **`src/app/middlewares/`**: `rate-limit.ts` [119] (`createRateLimiter({name, windowMs, limit, key, failuresOnly})`,
 keys `ipKey`/`emailKey`/`userKey`, Redis store with `passOnStoreError` + in-memory fallback, `rateLimits` object at 92,
@@ -134,7 +151,8 @@ without it an `Origin` other than `FRONTEND_URL`'s, is a 403; neither header pas
 router is mounted behind it; `/oauth/token`, `/revoke`, `/userinfo` (called by other sites on purpose) are not.
 
 **`src/utils/`**: `api-error.ts` (`ApiError.badRequest/unauthorized/forbidden/notFound/conflict/internal`),
-`api-response.ts` (`ok`, `created`), `validate.ts` (`parseOrThrow`, the one error format), `logger.ts` (pino),
+`api-response.ts` (`ok`, `created`), `inserted-row.ts` (`insertedRow(rows, what)`: the `.returning()` row or
+`ApiError.internal`, so the never-empty check isn't an uncovered branch in each caller), `validate.ts` (`parseOrThrow`, the one error format), `logger.ts` (pino),
 `mail.ts` [93] (Resend client at import; `outbox` + `MAIL_TRANSPORT=memory`; `@mail-fails.test` fails on purpose;
 one `sendXMail` per email, 50–91), `emails.ts` [174] (`emails.<name>(...)` → `{subject, content}`),
 `email-layout.ts` [206] (`EmailContent`, `EmailIcon`, `emailThemes`, `renderEmailHtml` 78, `renderEmailText` 178),
@@ -287,6 +305,7 @@ commit the PNGs (check-dist compares the embedded SHA-256) → `docs/BRAND.md` "
 | admin endpoints | admin; audit log: activity; referrals: metrics |
 | mail failures don't fail requests | mail-failure; email rendering: emails |
 | OIDC tables: every check constraint, enum, cascade, the one-time code redemption race, ckauth_api access | oauth-schema |
+| `/oauth/authorize`: every error path, redirect matching, prompt/max_age, consent, binding cookie, hostile input | oauth-authorize; seeded property tests (replay a failure with `FUZZ_SEED=<n> pnpm test:only oauth-authorize-fuzz`): oauth-authorize-fuzz |
 | OIDC discovery, JWKS, signing key, `OIDC_ENABLED` switched off | oidc (`withSwitchedOffApp` builds a second app; it closes its own server, since `startApp`'s `after` also ends the db pool) |
 | units | models, jwt-token, error-handler, request-logger; `test.todo` gaps: known-gaps |
 
@@ -338,7 +357,7 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
 | When something changed | `DEVLOG.md` (dated entries, history only) |
 | What's next | `ROADMAP.md` ("Next up", then "Future scope") |
 | Setup, scripts, structure for humans | `README.md` |
-| Skills | `.claude/skills/ship/SKILL.md` (commit/PR), `.claude/skills/ui-change/SKILL.md` |
+| Skills | `.claude/skills/ship-pr/SKILL.md` (commit/PR), `.claude/skills/ui-change/SKILL.md` |
 
 ## 9. Traps
 
@@ -349,8 +368,15 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
 - Admin delete mails only verified users; admins can't delete admins or themselves (controller line ~190).
 - `/dev/*` exists only when `NODE_ENV !== 'production'`; `/dev/outbox` also needs `MAIL_TRANSPORT=memory`.
 - Sign in with CKAuth's routes exist only when `OIDC_ENABLED` is exactly `true` (tests set it in `test/env.ts`); unset or
-  anything else is a 404, not a 503. The discovery document already lists `/oauth/*` endpoints that don't exist yet, and
-  `deploy/ckauth.caddy` doesn't route `/.well-known/*` to the api yet (M5).
+  anything else is a 404, not a 503. The discovery document already lists `/oauth/*` endpoints that don't exist yet (only
+  `/authorize` does), and `deploy/ckauth.caddy` doesn't route `/.well-known/*` or `/oauth/*` to the api yet (M5); in dev,
+  Vite proxies only `/api`.
+- `src/db/index.ts` pins `TimeZone=UTC` on every connection: the account tables' timestamps have no zone, and
+  `auth_time` is read from `sessions.created_at`.
+- `/oauth/authorize` answers with redirects, not JSON or `ApiError`s: test it with `Client.navigate()` (`test/helpers.ts`,
+  manual redirects, gives `location`). Express's `res.redirect` runs the URL through `encodeurl`, which rewrites non-ASCII
+  and stray `%` in a registered redirect uri, so M6 registration must accept ASCII-only URIs with valid percent-encoding
+  and no `code`/`state`/`iss`/`error` in their query.
 - `resetDatabase()` (`test/helpers.ts`) truncates without CASCADE on purpose, so a new table with a foreign key to
   `users` or `oauth_clients` must be added to its list, or every test fails with "cannot truncate a table referenced
   in a foreign key constraint".

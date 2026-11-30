@@ -119,4 +119,7 @@ export const rateLimits = {
   adminReauthPerUser: createRateLimiter({name: 'admin-reauth-user', windowMs: 15 * MINUTE, limit: 5, key: userKey, failuresOnly: true}),
   // the page posts once per tab, so a real visitor is far below this; it only caps a script inflating the counts
   metricsVisitPerIp: createRateLimiter({name: 'metrics-visit-ip', windowMs: HOUR, limit: 30}),
+  // sign in with ckauth's front door. a person signs in to a few apps an hour; a pending request is saved for 10 minutes
+  // on each call, so this caps how many one address can leave waiting
+  oauthAuthorizePerIp: createRateLimiter({name: 'oauth-authorize-ip', windowMs: 15 * MINUTE, limit: 100}),
 }

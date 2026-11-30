@@ -173,6 +173,12 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 
 **Authorization code.** A one-time, 60-second value the provider gives the browser after sign-in. It's useless alone: the app's server swaps it, with proof, for tokens.
 
+**Pending request / binding cookie.** When `/oauth/authorize` needs the user to sign in or consent first, CKAuth saves the app's request for 10 minutes and sends the browser to the right page with only the request's ID. The `__Host-oauth_binding` cookie (only its hash is stored) ties that saved request to the browser that started it, so a stolen link can't finish someone else's sign-in.
+
+**Loopback redirect.** Desktop and command-line apps listen on `http://127.0.0.1` and pick a free port each run, so for that one address (and only that) the port may differ from the registered one (RFC 8252). Everything else must match the registered redirect URI exactly.
+
+**`iss` in error redirects (RFC 9207).** CKAuth adds its own address as `iss` to every redirect back to an app, errors included, so an app that uses several providers can tell which one answered (see mix-up attack).
+
 **Front channel / back channel.** The front channel is the browser travelling between sites (redirects), which anything on the device can see. The back channel is a direct server-to-server request, which the browser never sees. Tokens only travel on the back channel.
 
 **`state`.** A random value the app sends with the request and checks when the user comes back, so an attacker can't make the user's browser finish a sign-in the attacker started (a form of CSRF).

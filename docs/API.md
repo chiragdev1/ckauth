@@ -20,7 +20,7 @@ Everything a client needs in order to use the Authentication API. New to some of
   - [List devices](#get-authsessions) · [Sign out a device](#delete-authsessionsid) · [Sign out other devices](#delete-authsessions)
   - [Forgot password](#post-authforgot-password) · [Reset password](#post-authreset-passwordtoken) · [Change password](#post-authchange-password)
 - [Metrics](#post-metricsvisit): count a visit from a tagged link
-- [Sign in with CKAuth (Beta)](#sign-in-with-ckauth-beta): [discovery](#get-well-knownopenid-configuration) · [signing keys](#get-well-knownjwksjson)
+- [Sign in with CKAuth (Beta)](#sign-in-with-ckauth-beta): [discovery](#get-well-knownopenid-configuration) · [signing keys](#get-well-knownjwksjson) · [authorize](#get-oauthauthorize)
 - [Admin endpoints](#admin-endpoints): [stats](#get-adminstats) · [list users](#get-adminusers) · [activity log](#get-adminactivity) · [confirm password](#post-adminreauth) · [invite user](#post-adminusers) · [delete user](#delete-adminusersid)
 - [Typical flows](#typical-flows)
 
@@ -142,6 +142,7 @@ Every response from a limited endpoint carries the standard `RateLimit-Policy` a
 | `POST /admin/users` and `DELETE /admin/users/:id` | 30 per 15 min, shared | Signed-in admin |
 | `POST /admin/reauth` | 5 **wrong passwords** per 15 min | Signed-in admin |
 | `POST /metrics/visit` | 30 per hour | IP address. A real visitor posts once per tab; this only stops a script inflating the counts. |
+| `GET /oauth/authorize` | 100 per 15 min | IP address. A real person passes through once per app sign-in; this stops a script filling the pending-request table. |
 
 - **The per-email limits apply whether or not the account exists,** with the same `429`, so they can't be used to find out who's registered.
 - **While an email is limited, even the right password gets `429`.** Show "too many attempts, try again later" rather than "wrong password".
@@ -688,7 +689,7 @@ Counts one visit that arrived through one of our own tagged links, such as `http
 
 ## Sign in with CKAuth (Beta)
 
-These endpoints are the start of the OpenID Connect provider (OIDC: the standard that lets other sites sign their users in through CKAuth; design in [OIDC.md](OIDC.md)). They exist only when the `OIDC_ENABLED` kill switch is `true`; otherwise they answer `404`. It is off in production until the Beta launches. Their paths are fixed by the standards, so they sit under `/.well-known`, not `/auth`. Both are public: no authentication, no rate limit, and no database read. They answer with the plain JSON their standards define, **not** the `{ success, message, data }` envelope, because client libraries read the fields at the top level. Both send `Cache-Control: public, max-age=300` and `Access-Control-Allow-Origin: *` (CORS, so a browser app on another site can read them).
+These endpoints are the start of the OpenID Connect provider (OIDC: the standard that lets other sites sign their users in through CKAuth; design in [OIDC.md](OIDC.md)). They exist only when the `OIDC_ENABLED` kill switch is `true`; otherwise they answer `404`. It is off in production until the Beta launches. Their paths are fixed by the standards, so they sit under `/.well-known` and `/oauth`, not `/auth`. The two `/.well-known` documents are public: no authentication, no rate limit, and no database read. They answer with the plain JSON their standards define, **not** the `{ success, message, data }` envelope, because client libraries read the fields at the top level. Those two send `Cache-Control: public, max-age=300` and `Access-Control-Allow-Origin: *` (CORS, so a browser app on another site can read them).
 
 ### `GET /.well-known/openid-configuration`
 
@@ -708,7 +709,7 @@ The discovery document (OpenID Connect Discovery 1.0): a client library needs on
 }
 ```
 
-> **Not built yet:** the `/oauth/*` endpoints it lists (`authorize`, `token`, `userinfo`, `revoke`, `logout`) don't exist yet. They're advertised ahead of the code while the feature is built behind the kill switch.
+> **Not built yet:** of the `/oauth/*` endpoints it lists, only [`authorize`](#get-oauthauthorize) exists so far; `token`, `userinfo`, `revoke` and `logout` don't. They're advertised ahead of the code while the feature is built behind the kill switch.
 
 ### `GET /.well-known/jwks.json`
 
@@ -726,6 +727,57 @@ The JWKS (JSON Web Key Set, RFC 7517): the public half of every key a valid CKAu
 |---|---|
 | `503` | `OIDC_SIGNING_KEY` isn't set (`Sign in with CKAuth is not configured`). Set it in `/opt/ckauth/api.env` and run `docker compose up -d api`; the key is read once per process. |
 | `500` | `OIDC_SIGNING_KEY` isn't a valid P-256 (ES256) private key in PKCS #8 PEM format. |
+
+### `GET /oauth/authorize`
+
+The authorization endpoint (RFC 6749 §4.1, OpenID Connect Core 3.1.2): where an app sends a person's browser to sign in with CKAuth. It's a browser navigation, not an API call, so every answer is a **`302` redirect** with `Cache-Control: no-store`, never JSON. It isn't behind the cross-site guard, because it's meant to be reached from other sites. Limited to 100 per 15 minutes per IP ([Rate limits](#rate-limits)); over the limit, the browser goes to `/oauth/error?error=temporarily_unavailable` rather than getting a `429`.
+
+**Query parameters.** Each may appear once; a repeated one is an error (RFC 6749 §3.1).
+
+| Parameter | Required | Rule |
+|---|---|---|
+| `client_id` | yes | The app's ID, from its registration. The app must be active. |
+| `redirect_uri` | yes | Exactly one of the app's registered addresses, character for character, at most 2,048 characters. The one exception (RFC 8252 §7.3): a registered `http://127.0.0.1…` address (a native app's loopback) matches on any port. |
+| `response_type` | yes | `code`, the only flow supported (no implicit or hybrid). |
+| `scope` | yes | Space-separated. Must include `openid`; every other scope must be one the app is registered for, or the request is refused with `invalid_scope`. |
+| `code_challenge` | yes | PKCE (Proof Key for Code Exchange): the base64url SHA-256 of a secret the app keeps, 43 characters. Required of every app, confidential ones too. |
+| `code_challenge_method` | yes | `S256`. `plain` and an absent method are refused. |
+| `state` | recommended | Up to 512 printable ASCII characters, returned unchanged. An empty value counts as absent. |
+| `nonce` | no | Up to 512 printable ASCII characters; will be copied into the ID token. |
+| `prompt` | no | Space-separated `login`, `consent`, `select_account` (treated as `login`), or `none` on its own. |
+| `max_age` | no | Seconds since the person last typed their password; older than this means sign in again. `0` always asks. |
+| `response_mode` | no | Only `query`. |
+| `request`, `request_uri`, `registration` | no | Not supported: answered with `request_not_supported`, `request_uri_not_supported` or `registration_not_supported`. |
+
+Other parameters are ignored, unless repeated.
+
+**What it answers.** The checks run in a fixed order, so one request always gets one answer:
+
+1. **Unknown or inactive app, or a `redirect_uri` it didn't register** → CKAuth's own error page, `/oauth/error?error=invalid_client` or `?error=invalid_redirect_uri`. Never back to the app: until both checks pass, there's no address it's safe to send the browser to.
+2. **Any other invalid parameter** → back to the app: `redirect_uri?error=…&error_description=…&state=…&iss=…`. `state` comes back only if it was valid; `iss` (the issuer, RFC 9207) is on every answer so the app can tell which provider replied.
+3. **Signed in, and the person already allowed this app every scope asked for** (single sign-on) → back to the app with `?code=…&state=…&iss=…`. The code works once, for 60 seconds, only with the same `redirect_uri` and the PKCE secret.
+4. **Not signed in, or `prompt=login`, `select_account` or an exceeded `max_age`** → `/sign-in?continue=<request id>`.
+5. **Signed in but not yet allowed** (no stored consent, a new scope, or `prompt=consent`) → `/oauth/consent?request=<request id>`.
+6. **`prompt=none`** → never a page: a code as in 3, or back to the app with `error=login_required` or `error=consent_required`.
+
+If CKAuth itself fails (a database fault), the browser still gets a redirect: back to the app with `error=server_error` once steps 1's checks have passed, or to `/oauth/error?error=server_error` before. So CKAuth's error page shows one of four fixed codes: `invalid_client`, `invalid_redirect_uri`, `temporarily_unavailable`, `server_error`.
+
+"Signed in" means the browser's `refresh_token` cookie names a session that hasn't expired, of a verified user. Nothing about the session is changed or extended.
+
+In 4 and 5 the validated request is saved for 10 minutes (an hourly job deletes expired ones) and tied to this browser by the `oauth_binding` cookie (`__Host-oauth_binding` in production): a random value, `httpOnly`, `SameSite=Lax`, 10 minutes, of which only the hash is stored. Only the browser that started a request can finish it, and the pages receive just its ID, never an address to redirect to.
+
+| `error` | When |
+|---|---|
+| `invalid_request` | A parameter is repeated (any parameter, even one CKAuth ignores), missing or malformed (`response_type`, `code_challenge`, `code_challenge_method`, `state`, `nonce`, `prompt`, `max_age`, `response_mode`) |
+| `unsupported_response_type` | `response_type` isn't `code` |
+| `invalid_scope` | No `openid`, or a scope the app isn't registered for |
+| `request_not_supported` · `request_uri_not_supported` · `registration_not_supported` | The parameter of that name was sent |
+| `login_required` · `consent_required` | `prompt=none` and the person would have to sign in or allow the app |
+| `server_error` | CKAuth failed while answering; try again |
+
+`error_description` is a fixed English sentence from CKAuth, never text from the request.
+
+> **Not built yet:** the sign-in step (`/sign-in?continue=`) and the consent and error pages come next; until then, steps 4 and 5 lead to pages that don't finish the request. A form `POST` to this endpoint, which OpenID Connect Core also requires, comes before the Beta.
 
 ---
 
