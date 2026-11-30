@@ -1,4 +1,4 @@
-import type { Request } from 'express'
+import type { Request, Response } from 'express'
 import { ipKeyGenerator, rateLimit, type Options, type Store } from 'express-rate-limit'
 import { RedisStore } from 'rate-limit-redis'
 import { createClient } from 'redis'
@@ -44,12 +44,14 @@ type LimiterOptions = {
   name: string
   windowMs: number
   limit: number
-  key?: (req: Request) => string
+  key?: (req: Request, res: Response) => string
   // count only failed requests, so a user who gets their password right isn't slowed down by earlier typos
   failuresOnly?: boolean
+  // count only successful requests, for a key a stranger can name (a public app's client_id): their failures can't use it up
+  successesOnly?: boolean
 }
 
-function createRateLimiter({name, windowMs, limit, key, failuresOnly = false}: LimiterOptions) {
+function createRateLimiter({name, windowMs, limit, key, failuresOnly = false, successesOnly = false}: LimiterOptions) {
   const store = createStore(name)
   const options: Partial<Options> = {
     windowMs,
@@ -57,6 +59,7 @@ function createRateLimiter({name, windowMs, limit, key, failuresOnly = false}: L
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     skipSuccessfulRequests: failuresOnly,
+    skipFailedRequests: successesOnly,
     // if Redis is down, let requests through rather than take sign in down with it; the error is still logged
     passOnStoreError: true,
     // the same 429 for every key, so a per-email limit doesn't reveal whether the email has an account
@@ -86,6 +89,11 @@ function emailKey(req: Request) {
 function userKey(req: Request) {
   const userId = (req.user as any)?.id
   return userId ? `user:${userId}` : ipKey(req)
+}
+
+// runs after authenticateClient (oauth/client-auth.ts), so the app at /oauth/token has proved who it is
+function clientKey(_req: Request, res: Response) {
+  return `client:${(res.locals.oauthClient as {id: string}).id}`
 }
 
 // a rejected request costs a redis round trip instead of a bcrypt hash, which is what keeps a flood from starving real users
@@ -125,4 +133,10 @@ export const rateLimits = {
   // the consent screen's three calls (read, continue, answer) per pending request, which /authorize already caps per ip.
   // an answer can write an activity-log row kept for a year, so one session can't flood it either
   oauthConsentPerUser: createRateLimiter({name: 'oauth-consent-user', windowMs: 15 * MINUTE, limit: 60, key: userKey}),
+  // an app's server exchanges every user's codes from one address, so successes from an ip are never capped; only failures
+  // (wrong secrets, dead codes), which also caps how often one address can write a token_reuse_detected event
+  oauthTokenPerIp: createRateLimiter({name: 'oauth-token-ip', windowMs: 15 * MINUTE, limit: 50, failuresOnly: true}),
+  // tokens issued to one app: a backstop for a runaway refresh loop or a stolen app secret. successes only, because a public
+  // app's client_id is public, and a stranger's failed calls mustn't use up its allowance
+  oauthTokenPerClient: createRateLimiter({name: 'oauth-token-client', windowMs: 15 * MINUTE, limit: 600, key: clientKey, successesOnly: true}),
 }

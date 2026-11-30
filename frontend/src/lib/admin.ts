@@ -122,6 +122,7 @@ export const activityActions = {
   user_deleted: 'User deleted',
   role_changed: 'Role changed',
   consent_granted: 'App allowed',
+  token_reuse_detected: 'Copied app token blocked',
 } as const
 
 export type ActivityAction = keyof typeof activityActions

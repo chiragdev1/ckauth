@@ -28,7 +28,7 @@ section you need (the index below), then open the files it names.
 
 ```
 browser ──/api/*──▶ edge Caddy (deploy/ckauth.caddy: strips /api, CSP + headers) ──▶ ckauth-api :8080
-  src/index.ts                       http server, keepAlive 125s, pruneAuditEvents daily
+  src/index.ts                       http server, keepAlive 125s, pruneAuditEvents daily, oauth requests + grants hourly
   src/app/index.ts                   createExpressApplication(): trust proxy 1 → requestLogger → json(50kb) (no form parser) → cookieParser
     /auth, /admin, /metrics are mounted behind refuseCrossSite (writes from the web app's own origin only)
     /auth    src/app/auth/routes.ts      rateLimits.* → authenticateToken → [uploadAvatar] → AuthController.handleX
@@ -37,6 +37,7 @@ browser ──/api/*──▶ edge Caddy (deploy/ckauth.caddy: strips /api, CSP 
     /.well-known src/app/oidc/routes.ts  only when isOidcEnabled() (OIDC_ENABLED === 'true'); no auth, no limiter → OidcController
     /oauth   src/app/oauth/routes.ts     same switch, not behind refuseCrossSite (other sites navigate here); oauthAuthorizePerIp → OauthController
              /oauth/requests/*            refuseCrossSite → authenticateToken → oauthConsentPerUser → OauthRequestsController (json)
+             /oauth/token                 tokenBody (urlencoded, this route only) → oauthTokenPerIp (failures) → authenticateClient → oauthTokenPerClient (successes) → OauthTokenController → handleTokenFailure (rfc 6749 json)
     /dev     src/app/dev/routes.ts       only when NODE_ENV !== 'production'
     errorHandler (src/app/middlewares/error-handler.ts) last
 handler: parseOrThrow(model, req.body) → db query → check → db.transaction(tx → write + recordEvent(tx)) → send*Mail().catch → ApiResponse.ok
@@ -85,6 +86,7 @@ Controller line = where `handleX` starts. "Audit" is the `auditActions` key writ
 | GET /oauth/requests/:id | handleShow (requests-controller 101) | oauthConsentPerUser (+ refuseCrossSite, authenticateToken) | none (id + binding cookie) | none | none | pages/oauth-consent.tsx | oauth-consent | yes |
 | POST /oauth/requests/:id/continue | handleContinue (110) | oauthConsentPerUser | none | none | none | pages/sign-in.tsx (continue mode) | oauth-consent | yes |
 | POST /oauth/requests/:id/consent | handleConsent (130) | oauthConsentPerUser | `consentPayloadModel` (oauth/models.ts, strict) | CONSENT_GRANTED tx `{clientId, scopes}` (only when the consent widened) | none | pages/oauth-consent.tsx | oauth-consent | yes |
+| POST /oauth/token | handleToken (token-controller 91) | oauthTokenPerIp (failures only), oauthTokenPerClient (successes only, after `authenticateClient`) | none (form body: `formParam`, `requestedScopes`; client auth in `client-auth.ts`) | TOKEN_REUSE_DETECTED tx `{clientId, grant, revoked}` (reused code/refresh token, or another app's refresh token) | none | none (apps' servers call it) | oauth-token | 843 |
 | GET /dev/emails, /dev/emails/:id, /dev/outbox | inline in dev/routes.ts | none | inline zod | none | none | pages/dev-emails.tsx, e2e/fixtures.ts | emails | n/a |
 
 `ROLE_CHANGED` and a CLI `USER_DELETED` are written only by `src/scripts/manage-users.ts` (lines 31, 53, `source: 'cli'`).
@@ -149,11 +151,25 @@ a fault → `server_error`, to the app once `res.locals.authorizeAnswer` is set,
 `requests-controller.ts` (`OauthRequestsController`: `handleShow`, `handleContinue`, `handleConsent`; one 404 for unknown,
 expired, other browser's and disabled app's; `takePending` is DELETE … RETURNING inside the transaction; the consent upsert
 is one INSERT … ON CONFLICT DO UPDATE … WHERE NOT (scopes @> excluded) RETURNING, so no row back = nothing changed = no event),
-`models.ts` (`consentPayloadModel`), `prune.ts` (`pruneExpiredOauthRequests`, hourly from `src/index.ts`), `routes.ts`
+`models.ts` (`consentPayloadModel`), `prune.ts` (`pruneExpiredOauthRequests`; `pruneExpiredOauthGrants`: codes 24 h past expiry
+(`SPENT_CODE_RETENTION_HOURS`, the reuse-detection window), refresh tokens past idle expiry; both hourly from `src/index.ts`),
+**M3a, `/oauth/token`:** `token-errors.ts` (`TokenError(code, description)`, `tokenBody` = urlencoded 8 KB/20 params +
+`requireForm` (content type, repeated params, `no-store`), `formParam` (empty = absent), `handleTokenFailure`: rfc 6749 §5.2
+json, 401 + `WWW-Authenticate` for `invalid_client`, 429/503 → `temporarily_unavailable`, body-parser errors →
+`invalid_request`, else 500 `server_error`), `client-auth.ts` (`authenticateClient`: `client_secret_basic` (form-decoded) for
+confidential, `client_id` in body for public, `client_secret` in body refused, one `invalid_client` for every failure,
+old secret only until `previous_secret_expires_at` (db clock); sets `res.locals.oauthClient`, read by `clientOf(res)`),
+`token-controller.ts` (`OauthTokenController.handleToken` → `exchangeCode` / `refresh`; each is one transaction whose
+conditional UPDATE spends the code/token first; refusals return `{ok: false}` so the spend or revocation commits, only a
+too-wide refresh scope throws to roll back; `revokeFamily` deletes the family + records the event; the key is fetched before
+anything is spent), `issue-tokens.ts` (`signTokens`: id token `typ JWT` aud = client 5 min, access token `typ at+jwt` aud =
+issuer 10 min, both ES256 + kid; `issueRefreshToken(executor, {…, rotatedFrom})` the one place a refresh token is made,
+30 d absolute (copied in sql on rotation) / 14 d idle), `subjects.ts` (`subjectFor(executor, userId, sector)`: read, else
+an upsert whose no-op DO UPDATE returns the race winner's sub), `routes.ts`
 (`oauthRouter`, with `requestsRouter` at `/requests`; keep each limited route on one line for check-repo).
 
-**`src/app/middlewares/`**: `rate-limit.ts` [119] (`createRateLimiter({name, windowMs, limit, key, failuresOnly})`,
-keys `ipKey`/`emailKey`/`userKey`, Redis store with `passOnStoreError` + in-memory fallback, `rateLimits` object at 92,
+**`src/app/middlewares/`**: `rate-limit.ts` [142] (`createRateLimiter({name, windowMs, limit, key, failuresOnly, successesOnly})`,
+keys `ipKey`/`emailKey`/`userKey`/`clientKey` (`res.locals.oauthClient`, after `authenticateClient`), Redis store with `passOnStoreError` + in-memory fallback, `rateLimits` object at 92,
 `closeRateLimitStore`), `request-logger.ts` [72] (`routeOf`, `requestFields` allow-list, `logLevelFor`, `requestLogger`),
 `upload-multer.ts` [87] (`AVATAR_MAX_FILE_SIZE` 2 MB, memory storage, magic-byte sniff), `error-handler.ts` [21],
 `refuse-cross-site.ts` [25] (`refuseCrossSite`: a non-GET/HEAD/OPTIONS request with `Sec-Fetch-Site` other than `same-origin`, or
@@ -318,6 +334,7 @@ commit the PNGs (check-dist compares the embedded SHA-256) → `docs/BRAND.md` "
 | OIDC tables: every check constraint, enum, cascade, the one-time code redemption race, ckauth_api access | oauth-schema |
 | `/oauth/authorize`: every error path, redirect matching, prompt/max_age, consent, binding cookie, hostile input | oauth-authorize; seeded property tests (replay a failure with `FUZZ_SEED=<n> pnpm test:only oauth-authorize-fuzz`): oauth-authorize-fuzz |
 | `/oauth/requests/*`: binding, expiry, disabled app, cross-site, strict body, single use and races, consent widening + event, freshness after sign-in, switch account, rate limit | oauth-consent |
+| `/oauth/token`: client auth (basic, public, rotation), form rules, code exchange (one try, reuse → family revoked + event, races), refresh rotation, narrowing, theft by another app, grant re-check, pairwise sub, both limits, 503/500, prune | oauth-token |
 | OIDC discovery, JWKS, signing key, `OIDC_ENABLED` switched off | oidc (`withSwitchedOffApp` builds a second app; it closes its own server, since `startApp`'s `after` also ends the db pool) |
 | units | models, jwt-token, error-handler, request-logger; `test.todo` gaps: known-gaps |
 

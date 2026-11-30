@@ -51,6 +51,9 @@ export const auditActions = {
   ROLE_CHANGED: 'role_changed',
   // sign in with ckauth: a person allowed an app to see more than it could before (a first consent, or a wider one)
   CONSENT_GRANTED: 'consent_granted',
+  // a used authorization code or refresh token came back to /oauth/token (or another app sent a refresh token): someone
+  // copied it, and its refresh tokens were revoked
+  TOKEN_REUSE_DETECTED: 'token_reuse_detected',
 } as const
 
 export type AuditAction = typeof auditActions[keyof typeof auditActions]

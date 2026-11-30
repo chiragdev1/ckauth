@@ -499,6 +499,18 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Frontend and policy:** consent page, error page, a "continue" mode on sign-in with the Beta badge; the Privacy Policy (30 Nov) covers the binding cookie, the new counters, the consent record and retention.
 - **Tests:** `test/oauth-consent.test.ts` (30), sign-in replacement tests, and 5 browser tests in `e2e/oauth-consent.spec.ts`. No schema change, no new env var.
 
+## 30 Nov 2026 · Sign in with CKAuth: the token endpoint (M3a)
+**In short:** `POST /oauth/token`, where an app's server swaps a sign-in code or a refresh token for tokens, is built and tested, but off in production.
+
+- **Code exchange:** the app proves who it is (`client_secret_basic` for apps with a server, `client_id` alone for public apps), then presents the code, the same `redirect_uri` and its PKCE verifier. One conditional `UPDATE` spends the code before anything is checked, so a code gets one try. A code sent a second time revokes every refresh token issued from it and records `token_reuse_detected`.
+- **Tokens:** an ES256 ID token (5 minutes; `name` and `email` only for the scopes allowed), an RFC 9068 access token (`typ: at+jwt`, 10 minutes, no profile data), and, with `offline_access`, a refresh token stored only as its hash.
+- **Refresh:** every use rotates the token inside its family, keeping the 30-day absolute expiry (14 days idle). An old token sent again, or one sent by another app, deletes the whole family. A refresh can narrow the scopes but never widen them, and it fails if the account is no longer verified or the consent no longer covers it.
+- **Pairwise `sub`:** one random ID per person and host (`oauth_subjects`), made on the first token and shared by apps on the same host.
+- **Rate limits:** `oauthTokenPerIp` counts only failures (50 per 15 minutes), so an app's busy server is never capped; `oauthTokenPerClient` counts only tokens issued (600 per 15 minutes per app), so strangers can't use up a public app's allowance. `rate-limit.ts` gained `successesOnly` and a per-app key, and check-repo reads both.
+- **Errors:** RFC 6749's `{error, error_description}` JSON with `no-store`, never the usual envelope; a form body on this route only.
+- **Housekeeping:** an hourly job deletes codes a day past expiry and refresh tokens past their idle expiry. The Privacy Policy (30 Nov) now says what a site you allow receives, and how long codes, refresh tokens and per-site IDs are kept.
+- **Tests:** `test/oauth-token.test.ts` (33), with 16 injected bugs, all caught except one with no visible effect (the `sub` read before the upsert, which only saves a write). OIDC coverage is 19 of 19 files at 100%. No schema change, no new env var.
+
 ---
 
 ## Lessons
