@@ -144,6 +144,8 @@ Every response from a limited endpoint carries the standard `RateLimit-Policy` a
 | `POST /metrics/visit` | 30 per hour | IP address. A real visitor posts once per tab; this only stops a script inflating the counts. |
 | `GET /oauth/authorize` | 100 per 15 min | IP address. A real person passes through once per app sign-in; this stops a script filling the pending-request table. |
 | `GET /oauth/requests/:id` and `POST /oauth/requests/:id/continue` and `POST /oauth/requests/:id/consent` | 60 per 15 min, shared | Signed-in user. Each sign-in to an app makes two or three of these calls; an answer can write an activity-log event kept for a year. |
+| `POST /oauth/token` | 50 **failed** requests per 15 min | IP address. An app's server exchanges every user's code from one address, so its successful calls never count; only refusals (a wrong secret, a dead code) do. |
+| `POST /oauth/token` | 600 **successful** requests per 15 min | App (its `client_id`, once it has authenticated). Counts tokens issued, so strangers sending a public app's `client_id` with bad codes can't use up its allowance. Over either limit the answer is `429` with `{"error": "temporarily_unavailable"}`. |
 
 - **The per-email limits apply whether or not the account exists,** with the same `429`, so they can't be used to find out who's registered.
 - **While an email is limited, even the right password gets `429`.** Show "too many attempts, try again later" rather than "wrong password".
@@ -712,7 +714,7 @@ The discovery document (OpenID Connect Discovery 1.0): a client library needs on
 }
 ```
 
-> **Not built yet:** of the `/oauth/*` endpoints it lists, only [`authorize`](#get-oauthauthorize) exists so far; `token`, `userinfo`, `revoke` and `logout` don't. They're advertised ahead of the code while the feature is built behind the kill switch.
+> **Not built yet:** of the `/oauth/*` endpoints it lists, [`authorize`](#get-oauthauthorize) and [`token`](#post-oauthtoken) exist so far; `userinfo`, `revoke` and `logout` don't. They're advertised ahead of the code while the feature is built behind the kill switch.
 
 ### `GET /.well-known/jwks.json`
 
@@ -837,6 +839,83 @@ Exactly that field, a boolean; anything else is `400`. Both answers use the requ
 | `401` / `403` | Not signed in, or unverified (as for [`GET /auth/me`](#get-authme)); `403` also for a cross-site write |
 | `404` | See above |
 | `429` | See [Rate limits](#rate-limits) |
+
+### `POST /oauth/token`
+
+The token endpoint (RFC 6749 §3.2, OpenID Connect Core 3.1.3): the **back channel**. The app's *server* (never the browser) swaps an authorization code, or later a refresh token, for tokens. It isn't behind the cross-site guard, because other sites call it on purpose, and it reads no cookie. Like the `/.well-known` documents it answers in its standard's own JSON, **not** the `{ success, message, data }` envelope, and every answer, refusals included, carries `Cache-Control: no-store` and `Pragma: no-cache`.
+
+**The request** is a form (`Content-Type: application/x-www-form-urlencoded`, at most 8 KB and 20 parameters). A JSON body is refused. Each parameter may appear once, and one sent with an empty value counts as missing (RFC 6749 §3.1).
+
+**Client authentication.** The app proves who it is before anything else is read:
+
+| App type | How | Example |
+|---|---|---|
+| Confidential (has a server) | `client_secret_basic`: `Authorization: Basic base64(client_id:client_secret)`, each part form-urlencoded first (RFC 6749 §2.3.1). A `client_id` in the body is allowed only if it's the same. | `Authorization: Basic c2hvcF8xMjM6czNjcjN0` |
+| Public (single-page or native app) | `none`: `client_id` in the body, no secret. It relies on PKCE alone. | `client_id=…` |
+
+`client_secret` in the body (`client_secret_post`) is refused, and so is a public app that sends a secret. During a secret rotation the old secret works until its end date. An unknown, disabled or wrongly authenticated app always gets the same `401 invalid_client`, with `WWW-Authenticate: Basic realm="ckauth"`.
+
+#### `grant_type=authorization_code`
+
+```
+POST /oauth/token
+Authorization: Basic base64(client_id:client_secret)
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=authorization_code&code=…&redirect_uri=https://shop.example/callback&code_verifier=…
+```
+
+| Parameter | Rule |
+|---|---|
+| `code` | The code from the redirect. It works **once**, for 60 seconds. |
+| `redirect_uri` | Character for character the one sent to `/authorize` (a loopback port included). |
+| `code_verifier` | The PKCE secret behind the `code_challenge`: 43 to 128 characters of `A–Z a–z 0–9 - . _ ~` (RFC 7636). Required: every code has a challenge. |
+
+A missing or malformed parameter is refused **without** using the code up. Once the request is well formed, the code is spent before it's checked, so it gets **one try**: a wrong verifier, a different `redirect_uri` or another app's code uses it up, and the app has to start again at `/authorize`. **A code presented a second time** (after a success or a failed try) is treated as stolen: CKAuth refuses it, revokes every refresh token issued from it, and records `token_reuse_detected` in the activity log. Two racing requests count too, so of two, both end up without a working refresh token.
+
+#### `grant_type=refresh_token`
+
+```
+grant_type=refresh_token&refresh_token=…&scope=openid email
+```
+
+| Parameter | Rule |
+|---|---|
+| `refresh_token` | From an earlier answer. Only issued when the person allowed `offline_access`. |
+| `scope` | Optional. Fewer scopes than the token carries, for this answer only (space-separated, must include `openid`). Asking for more, or for an unknown scope, is `invalid_scope`, and the token stays usable. |
+
+Every refresh **rotates** the token: the old one is used up, and the answer carries a new one with the same scopes. The family (every token descended from one code) lives at most 30 days from the sign-in, and each token expires after 14 days unused. **An old refresh token presented again**, or a refresh token sent by an app it wasn't issued to, revokes the whole family and records `token_reuse_detected`. There is no grace period: an app that lost an answer to a network error and retries with the old token has to sign the person in again. A refresh also fails, and the family is deleted, if the account is no longer verified or the person's consent no longer covers the token's scopes.
+
+**Response: `200`**
+
+```json
+{
+  "access_token": "eyJ…",
+  "token_type": "Bearer",
+  "expires_in": 600,
+  "id_token": "eyJ…",
+  "scope": "openid profile email offline_access",
+  "refresh_token": "9f2c…"
+}
+```
+
+- **`id_token`**: a JWT (`typ: JWT`, ES256, the JWKS's `kid`), valid 5 minutes, for this app (`aud` = its `client_id`). Claims: `iss`, `sub` (the pairwise ID: the same for every app on one host, different across hosts, never the internal user ID), `aud`, `iat`, `exp`, `auth_time` (when the person last typed their password), `nonce` (if `/authorize` had one; not on a refresh), plus `name` with `profile`, and `email` and `email_verified: true` with `email`. Check it as [OIDC.md](OIDC.md#the-id-token) describes.
+- **`access_token`**: a JWT in the RFC 9068 format (`typ: at+jwt`), valid 10 minutes, `aud` = the issuer, with `client_id`, `scope` and a unique `jti`. It carries no profile data. The two `typ` headers differ, so neither token passes as the other.
+- **`refresh_token`**: a random value, stored only as its SHA-256 hash. Only when `offline_access` was granted.
+- **`scope`**: what the tokens cover, space-separated.
+
+**Errors** (RFC 6749 §5.2): `{ "error": "…", "error_description": "…" }`, where the description is a fixed English sentence, never text from the request.
+
+| Status | `error` | When |
+|---|---|---|
+| `400` | `invalid_request` | Not a form body, a repeated, missing or malformed parameter, `client_secret` in the body, a body `client_id` that differs from the header, a body too large |
+| `401` | `invalid_client` | No credentials, an unknown or disabled app, a wrong secret, a public app sending a secret |
+| `400` | `invalid_grant` | The code or refresh token is unknown, expired, already used, another app's, or its verifier or `redirect_uri` doesn't match; the account isn't verified; the consent no longer covers it |
+| `400` | `unsupported_grant_type` | `grant_type` is anything but `authorization_code` or `refresh_token` |
+| `400` | `invalid_scope` | A refresh asked for more scopes than the token has, an unknown one, or none without `openid` |
+| `429` | `temporarily_unavailable` | See [Rate limits](#rate-limits) |
+| `503` | `temporarily_unavailable` | `OIDC_SIGNING_KEY` isn't set. Nothing is used up. |
+| `500` | `server_error` | CKAuth failed; nothing is half-issued, so trying again with the same code works |
 
 ---
 
@@ -963,6 +1042,7 @@ The log is **append-only**: the database refuses to edit any event, and refuses 
 | `user_deleted` | `DELETE /admin/users/:id`, or `manage-users delete` on the server | the admin (none from the server) → the account | `email`, kept since the account is gone |
 | `role_changed` | `manage-users role` on the server | none → the account | `role` |
 | `consent_granted` | `POST /oauth/requests/:id/consent` with `allow: true` that let an app see more than before (a first consent, or new scopes). Allowing scopes already allowed records nothing | the user → themselves | `clientId`: the app; `scopes`: everything the app may now see, space-separated |
+| `token_reuse_detected` | `POST /oauth/token` was sent an authorization code or refresh token that was already used, or a refresh token by an app it wasn't issued to: someone copied it, and its refresh tokens were revoked | none → the user | `clientId`: the app the token was issued to; `grant`: `authorization_code` or `refresh_token`; `revoked`: refresh tokens deleted |
 
 **Response: `200`**
 

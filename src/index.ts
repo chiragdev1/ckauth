@@ -3,7 +3,7 @@ import "dotenv/config"
 import { createExpressApplication } from "./app/index.js";
 import { logger } from "./utils/logger.js";
 import { pruneAuditEvents } from "./app/auth/utils/audit.js";
-import { pruneExpiredOauthRequests } from "./app/oauth/prune.js";
+import { pruneExpiredOauthGrants, pruneExpiredOauthRequests } from "./app/oauth/prune.js";
 
 async function main() {
   try {
@@ -33,6 +33,13 @@ async function main() {
       .catch((error) => logger.error({err: error}, 'oauth request pruning failed'))
     pruneOauthRequests()
     setInterval(pruneOauthRequests, 60 * 60 * 1000).unref()
+
+    // codes a day past their expiry and refresh tokens past their idle expiry, hourly beside the requests
+    const pruneOauthGrants = () => pruneExpiredOauthGrants()
+      .then((deleted) => logger.info(deleted, 'expired oauth grants pruned'))
+      .catch((error) => logger.error({err: error}, 'oauth grant pruning failed'))
+    pruneOauthGrants()
+    setInterval(pruneOauthGrants, 60 * 60 * 1000).unref()
   } catch (error) {
     logger.fatal({err: error}, 'could not start the http server')
     process.exit(1)

@@ -211,6 +211,16 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 
 **Discovery document.** A JSON file at `/.well-known/openid-configuration` listing a provider's endpoints and options, so a client library can set itself up from the issuer's address alone.
 
+**Token endpoint.** `POST /oauth/token`, where an app's server swaps an authorization code, or later a refresh token, for tokens. It's back channel only: the browser never calls it, and its answers are never cached (`Cache-Control: no-store`).
+
+**Grant type.** What the app hands the token endpoint in exchange for tokens, named in `grant_type`. CKAuth accepts two: `authorization_code` (the code from sign-in) and `refresh_token` (to renew later).
+
+**Form-urlencoded body.** The format an HTML form sends: `name=value&other=value`, with special characters escaped. OAuth requires it at the token endpoint, so that endpoint parses it; the rest of CKAuth accepts only JSON.
+
+**Client authentication / `client_secret_basic`.** How an app proves who it is at the token endpoint. A confidential app sends its `client_id` and `client_secret` in the `Authorization: Basic …` header (`client_secret_basic`); a public app sends only its `client_id` (`none`) and relies on PKCE. CKAuth doesn't accept the secret in the body (`client_secret_post`), so there's one way per kind of app.
+
+**Token family / reuse detection.** Every refresh token descended from one sign-in shares a family ID. Refresh tokens rotate, so an old one should never come back. If one does, or a used authorization code is sent again, someone copied it, and CKAuth deletes the whole family at once: the thief's copy and the real app's newest token both stop working. Recorded as `token_reuse_detected` in the activity log.
+
 **Userinfo endpoint.** An endpoint that returns the user's profile when called with an access token.
 
 **Mix-up attack.** An attack on apps that use several providers: a malicious provider tricks the app into sending it a code issued by another provider. Prevented by the provider adding `iss` to its redirect back to the app.

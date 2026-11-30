@@ -1,0 +1,111 @@
+import crypto from 'crypto'
+import * as jose from 'jose'
+import { sql } from 'drizzle-orm'
+
+import { oauthRefreshTokensTable } from '../../db/schema.js'
+import { insertedRow } from '../../utils/inserted-row.js'
+import { createTempToken } from '../auth/utils/tokens.js'
+import type { Executor } from '../auth/utils/sessions.js'
+import { oidcIssuer } from '../oidc/controller.js'
+import { OIDC_SIGNING_ALG, type SigningKey } from '../oidc/keys.js'
+import type { OidcScope } from './authorize-params.js'
+
+// docs/OIDC.md, "Tokens and their fields". the id token is read once, at sign-in; the access token is a bearer token,
+// so it's short-lived; the refresh token lives longest and so is a random value checked against the database
+export const ID_TOKEN_LIFETIME_SECONDS = 5 * 60
+export const ACCESS_TOKEN_LIFETIME_SECONDS = 10 * 60
+// the oauth_refresh_tokens lifetime checks allow at most these
+export const REFRESH_TOKEN_LIFETIME_DAYS = 30
+export const REFRESH_TOKEN_IDLE_DAYS = 14
+
+// what the tokens say about the person: only the fields their granted scopes cover (rule 20)
+export type TokenUser = {firstName: string, lastName: string | null, email: string}
+
+export type SignedGrant = {
+  clientId: string
+  subject: string
+  scopes: OidcScope[]
+  authTime: Date
+  // only on the code exchange: oidc core 12.2 says a refreshed id token shouldn't repeat it
+  nonce: string | null
+  user: TokenUser
+}
+
+function unixSeconds(date: Date) {
+  return Math.floor(date.getTime() / 1000)
+}
+
+// profile and email are what the consent screen listed; email_verified is always true, since tokens never go to an
+// unverified account (rule 21)
+function scopeClaims(scopes: readonly OidcScope[], user: TokenUser) {
+  return {
+    ...(scopes.includes('profile') ? {name: user.lastName ? `${user.firstName} ${user.lastName}` : user.firstName} : {}),
+    ...(scopes.includes('email') ? {email: user.email, email_verified: true} : {}),
+  }
+}
+
+// the id token (oidc core 2) and the access token (rfc 9068), both es256 with the key's kid. their typ headers differ
+// (JWT and at+jwt), and so do their audiences (the app, and ckauth itself, the only api that reads them today: docs/OIDC.md,
+// "Open decisions"), so neither can pass as the other (rule 14)
+export async function signTokens(key: SigningKey, grant: SignedGrant) {
+  const issuer = oidcIssuer()
+  const now = Math.floor(Date.now() / 1000)
+
+  const idToken = await new jose.SignJWT({
+    auth_time: unixSeconds(grant.authTime),
+    ...(grant.nonce !== null ? {nonce: grant.nonce} : {}),
+    ...scopeClaims(grant.scopes, grant.user),
+  })
+    .setProtectedHeader({alg: OIDC_SIGNING_ALG, kid: key.kid, typ: 'JWT'})
+    .setIssuer(issuer)
+    .setSubject(grant.subject)
+    .setAudience(grant.clientId)
+    .setIssuedAt(now)
+    .setExpirationTime(now + ID_TOKEN_LIFETIME_SECONDS)
+    .sign(key.privateKey)
+
+  // no profile data in it: it says who and what for, and /userinfo answers the rest from the database (rule 19)
+  const accessToken = await new jose.SignJWT({client_id: grant.clientId, scope: grant.scopes.join(' ')})
+    .setProtectedHeader({alg: OIDC_SIGNING_ALG, kid: key.kid, typ: 'at+jwt'})
+    .setIssuer(issuer)
+    .setSubject(grant.subject)
+    .setAudience(issuer)
+    .setIssuedAt(now)
+    .setExpirationTime(now + ACCESS_TOKEN_LIFETIME_SECONDS)
+    .setJti(crypto.randomUUID())
+    .sign(key.privateKey)
+
+  return {idToken, accessToken}
+}
+
+type RefreshGrant = {
+  familyId: string
+  clientId: string
+  userId: string
+  scopes: OidcScope[]
+  authTime: Date
+  // the token this one replaces, or null for a new family. a rotation keeps the family's absolute expiry, so refreshing
+  // never stretches 30 days into more
+  rotatedFrom: string | null
+}
+
+// the one place a refresh token is made (rule 17): a random value the app gets once, stored only as its hash. the
+// database clock sets both expiries, as the lifetime checks require; the idle one never passes the absolute one. a
+// rotated expiry is copied in sql, not through a js Date, which would drop postgres's microseconds
+export async function issueRefreshToken(executor: Executor, grant: RefreshGrant) {
+  const {token, hashedToken} = createTempToken()
+  const expiresAt = grant.rotatedFrom !== null
+    ? sql`(select expires_at from oauth_refresh_tokens where id = ${grant.rotatedFrom})`
+    : sql`now() + make_interval(days => ${REFRESH_TOKEN_LIFETIME_DAYS})`
+  insertedRow(await executor.insert(oauthRefreshTokensTable).values({
+    tokenHash: hashedToken,
+    familyId: grant.familyId,
+    clientId: grant.clientId,
+    userId: grant.userId,
+    scopes: grant.scopes,
+    authTime: grant.authTime,
+    expiresAt,
+    idleExpiresAt: sql`least(now() + make_interval(days => ${REFRESH_TOKEN_IDLE_DAYS}), (${expiresAt})::timestamptz)`,
+  }).returning({id: oauthRefreshTokensTable.id}), 'the refresh token')
+  return token
+}
