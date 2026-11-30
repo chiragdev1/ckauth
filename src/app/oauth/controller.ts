@@ -2,25 +2,18 @@ import type { NextFunction, Request, Response } from 'express'
 import { and, eq, sql } from 'drizzle-orm'
 
 import { db } from '../../db/index.js'
-import { oauthClientsTable, oauthCodesTable, oauthConsentsTable, oauthRequestsTable } from '../../db/schema.js'
+import { oauthClientsTable, oauthRequestsTable } from '../../db/schema.js'
 import { ApiError } from '../../utils/api-error.js'
 import { insertedRow } from '../../utils/inserted-row.js'
-import { createTempToken } from '../auth/utils/tokens.js'
 import { oidcIssuer } from '../oidc/controller.js'
-import { parseAuthorizeParams, singleParam, type AuthorizeParams } from './authorize-params.js'
-import { bindBrowser, findBrowserSession, PENDING_REQUEST_LIFETIME_SECONDS, type BrowserSession } from './browser.js'
+import { parseAuthorizeParams, singleParam } from './authorize-params.js'
+import { bindBrowser, findBrowserSession, PENDING_REQUEST_LIFETIME_SECONDS } from './browser.js'
+import { clientRedirectUrl, issueCode, needsConsent, needsFreshSignIn, uuidFormat, type GrantRequest } from './grant.js'
 import { isRegisteredRedirectUri } from './redirect-uri.js'
-
-// how long an authorization code works; the oauth_codes lifetime check allows at most this
-export const CODE_LIFETIME_SECONDS = 60
 
 // the longest redirect uri oauth_requests and oauth_codes store (their redirect_uri checks in schema.ts). the test that
 // saves a 2048-character one fails if the two ever differ
 const MAX_URI_LENGTH = 2048
-
-// a client_id is the oauth_clients row's uuid, in the lowercase form the database prints. anything else is unknown, and
-// never reaches postgres, which would answer an invalid uuid with an error
-const clientIdFormat = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 // the errors shown on ckauth's own page, because until the client and redirect uri checks pass there is no address it's
 // safe to send the browser back to (rule 5): those two checks failing, the rate limit (which runs before either), and a
@@ -31,41 +24,11 @@ type ErrorPageCode = 'invalid_client' | 'invalid_redirect_uri' | 'temporarily_un
 type ClientAnswer = {redirectUri: string, state: string | undefined}
 
 function showErrorPage(res: Response, error: ErrorPageCode) {
-  return res.redirect(`${oidcIssuer()}/oauth/error?error=${error}`)
+  return res.redirect(`${oidcIssuer()}/authorize/error?error=${error}`)
 }
 
-// back to the app's redirect uri with the answer in the query string. appended to the registered text as it is, never
-// rebuilt through a url parser, which could normalise it into an address the app didn't register. iss rides on every
-// answer (rule 4, rfc 9207), and state whenever the app sent one
 function redirectToClient(res: Response, redirectUri: string, answer: Record<string, string>, state: string | undefined) {
-  const query = new URLSearchParams(answer)
-  if(state !== undefined) {
-    query.set('state', state)
-  }
-  query.set('iss', oidcIssuer())
-  return res.redirect(`${redirectUri}${redirectUri.includes('?') ? '&' : '?'}${query}`)
-}
-
-// prompt=login, prompt=select_account and an exceeded max_age all mean the person has to sign in again (rule 22), even
-// with a session
-function needsFreshSignIn(session: BrowserSession, params: AuthorizeParams) {
-  if(params.prompt.includes('login') || params.prompt.includes('select_account')) {
-    return true
-  }
-  // max_age=0 always asks, which is what oidc core says it means (the same as prompt=login)
-  return params.maxAge !== undefined && Date.now() - session.authTime.getTime() >= params.maxAge * 1000
-}
-
-// a stored consent covers this request only if it includes every scope asked for: an app asking for more than the person
-// allowed shows the screen again (rule 29). prompt=consent always shows it
-async function needsConsent(session: BrowserSession, clientId: string, params: AuthorizeParams) {
-  if(params.prompt.includes('consent')) {
-    return true
-  }
-  const [consent] = await db.select({scopes: oauthConsentsTable.scopes}).from(oauthConsentsTable)
-    .where(and(eq(oauthConsentsTable.userId, session.userId), eq(oauthConsentsTable.clientId, clientId)))
-    .limit(1)
-  return !consent || params.scopes.some((scope) => !consent.scopes.includes(scope))
+  return res.redirect(clientRedirectUrl(redirectUri, answer, state))
 }
 
 export class OauthController {
@@ -77,7 +40,7 @@ export class OauthController {
     res.set('Cache-Control', 'no-store')
 
     const clientId = singleParam(req.query, 'client_id')
-    const [client] = clientId !== undefined && clientIdFormat.test(clientId)
+    const [client] = clientId !== undefined && uuidFormat.test(clientId)
       ? await db.select({id: oauthClientsTable.id, redirectUris: oauthClientsTable.redirectUris, allowedScopes: oauthClientsTable.allowedScopes})
         .from(oauthClientsTable)
         .where(and(eq(oauthClientsTable.id, clientId), eq(oauthClientsTable.status, 'active')))
@@ -102,8 +65,9 @@ export class OauthController {
     res.locals.authorizeAnswer = {redirectUri, state: params.state} satisfies ClientAnswer
 
     const session = await findBrowserSession(req)
-    const signInNeeded = !session || needsFreshSignIn(session, params)
-    const consentNeeded = session !== null && !signInNeeded && await needsConsent(session, client.id, params)
+    const request: GrantRequest = {clientId: client.id, redirectUri, ...params}
+    const signInNeeded = !session || needsFreshSignIn(session, request)
+    const consentNeeded = session !== null && !signInNeeded && await needsConsent(session.userId, request)
 
     // prompt=none: the app asks to know without showing anything, so the answer is a code or an error, never a page
     if(params.prompt.includes('none') && (signInNeeded || consentNeeded)) {
@@ -115,21 +79,7 @@ export class OauthController {
 
     // signed in and already allowed: single sign-on, straight back to the app with a code
     if(session && !signInNeeded && !consentNeeded) {
-      const {token: code, hashedToken} = createTempToken()
-      insertedRow(await db.insert(oauthCodesTable).values({
-        codeHash: hashedToken,
-        clientId: client.id,
-        userId: session.userId,
-        // the uri as requested (a loopback port included), which /token must present again character for character
-        redirectUri,
-        codeChallenge: params.codeChallenge,
-        nonce: params.nonce,
-        scopes: params.scopes,
-        authTime: session.authTime,
-        // the database clock, which the lifetime check compares against created_at
-        expiresAt: sql`now() + make_interval(secs => ${CODE_LIFETIME_SECONDS})`,
-      }).returning({codeHash: oauthCodesTable.codeHash}), 'the authorization code')
-      return redirectToClient(res, redirectUri, {code}, params.state)
+      return res.redirect(await issueCode(db, session, request))
     }
 
     // the person has to sign in or answer the consent screen first. the validated request waits for them, tied to this
@@ -148,7 +98,7 @@ export class OauthController {
       expiresAt: sql`now() + make_interval(secs => ${PENDING_REQUEST_LIFETIME_SECONDS})`,
     }).returning({id: oauthRequestsTable.id}), 'the authorization request')
     binding.setCookie()
-    const next = signInNeeded ? `/sign-in?continue=${pending.id}` : `/oauth/consent?request=${pending.id}`
+    const next = signInNeeded ? `/sign-in?continue=${pending.id}` : `/authorize/consent?request=${pending.id}`
     return res.redirect(`${oidcIssuer()}${next}`)
   }
 }

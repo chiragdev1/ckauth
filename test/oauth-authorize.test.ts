@@ -68,7 +68,7 @@ type Navigation = Awaited<ReturnType<Client['navigate']>>
 async function assertErrorPage(result: Navigation, error: string) {
   assert.equal(result.status, 302)
   assert.equal(result.location?.origin, ISSUER)
-  assert.equal(result.location?.pathname, '/oauth/error')
+  assert.equal(result.location?.pathname, '/authorize/error')
   assert.deepEqual([...result.location!.searchParams], [['error', error]])
   assert.equal(result.headers.get('cache-control'), 'no-store')
   await assertNothingSaved(result)
@@ -377,7 +377,7 @@ describe('GET /oauth/authorize: signed in', () => {
     const {browser} = await signedInUser()
     const result = await browser.navigate(authorizePath(clientId))
     assert.equal(result.location?.origin, ISSUER)
-    assert.equal(result.location?.pathname, '/oauth/consent')
+    assert.equal(result.location?.pathname, '/authorize/consent')
     const [saved] = (await savedRows()).requests
     assert.deepEqual([...result.location!.searchParams], [['request', saved?.id]])
     assert.equal((await savedRows()).codes.length, 0)
@@ -387,7 +387,7 @@ describe('GET /oauth/authorize: signed in', () => {
     const clientId = await registerApp()
     const {user, browser} = await signedInUser()
     await consent(user.id, clientId, ['openid'])
-    assert.equal((await browser.navigate(authorizePath(clientId))).location?.pathname, '/oauth/consent')
+    assert.equal((await browser.navigate(authorizePath(clientId))).location?.pathname, '/authorize/consent')
   })
 
   test('another user\'s or another app\'s consent does not count', async () => {
@@ -397,7 +397,7 @@ describe('GET /oauth/authorize: signed in', () => {
     const {user, browser} = await signedInUser()
     await consent(user.id, otherApp, ['openid', 'email'])
     await consent(someoneElse.id, clientId, ['openid', 'email'])
-    assert.equal((await browser.navigate(authorizePath(clientId))).location?.pathname, '/oauth/consent')
+    assert.equal((await browser.navigate(authorizePath(clientId))).location?.pathname, '/authorize/consent')
   })
 
   test('with a consent that covers the request, it sends a one-time code straight back (single sign-on)', async () => {
@@ -471,7 +471,7 @@ describe('GET /oauth/authorize: signed in', () => {
     const clientId = await registerApp()
     const {user, browser} = await signedInUser()
     await consent(user.id, clientId, ['openid', 'email'])
-    assert.equal((await browser.navigate(authorizePath(clientId, {prompt: 'consent'}))).location?.pathname, '/oauth/consent')
+    assert.equal((await browser.navigate(authorizePath(clientId, {prompt: 'consent'}))).location?.pathname, '/authorize/consent')
   })
 
   test('prompt=login, prompt=select_account and max_age=0 ask for the password again (rule 22)', async () => {
@@ -608,7 +608,7 @@ describe('GET /oauth/authorize: hostile and edge-case input', () => {
     const {user, browser} = await signedInUser()
     // asked, never allowed: the consent screen
     await consent(user.id, clientId, ['openid', 'email'])
-    assert.equal((await browser.navigate(authorizePath(clientId, {scope: 'openid email offline_access'}))).location?.pathname, '/oauth/consent')
+    assert.equal((await browser.navigate(authorizePath(clientId, {scope: 'openid email offline_access'}))).location?.pathname, '/authorize/consent')
     await db.update(oauthConsentsTable).set({scopes: ['openid', 'email', 'offline_access']})
     const result = await browser.navigate(authorizePath(clientId, {scope: 'openid offline_access email'}))
     assert.ok(result.location?.searchParams.get('code'))
@@ -708,7 +708,7 @@ describe('GET /oauth/authorize: review fixes (26 nov 2026)', () => {
       set err(error: Error) { sent.err = error },
     }
     handleAuthorizeFailure('not an Error', {} as any, res as any, () => {})
-    assert.equal(sent.location, `${ISSUER}/oauth/error?error=server_error`)
+    assert.equal(sent.location, `${ISSUER}/authorize/error?error=server_error`)
     assert.equal(sent.headers['Cache-Control'], 'no-store')
     assert.equal(sent.err?.message, 'not an Error')
   })

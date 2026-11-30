@@ -77,6 +77,39 @@ describe('POST /auth/sign-in', () => {
   })
 })
 
+describe('signing in again on a browser that already has a session', () => {
+  test('replaces that session instead of keeping two for one browser', async () => {
+    const user = await createUser()
+    const browser = await signIn(baseUrl, user)
+    const [first] = await sessionsOf(user.id)
+    assert.equal((await browser.post('/auth/sign-in', {email: user.email, password: user.password})).status, 200)
+    const sessions = await sessionsOf(user.id)
+    assert.equal(sessions.length, 1)
+    assert.notEqual(sessions[0]?.id, first?.id)
+    assert.equal((await browser.get('/auth/me')).status, 200)
+  })
+
+  test('a wrong password leaves the session as it was', async () => {
+    const user = await createUser()
+    const browser = await signIn(baseUrl, user)
+    const before = await sessionsOf(user.id)
+    assert.equal((await browser.post('/auth/sign-in', {email: user.email, password: 'wrong-password'})).status, 401)
+    assert.deepEqual((await sessionsOf(user.id)).map((session) => session.id), before.map((session) => session.id))
+    assert.equal((await browser.get('/auth/me')).status, 200)
+  })
+
+  test('switching account ends the first account\'s session on this browser only', async () => {
+    const first = await createUser()
+    const second = await createUser()
+    const browser = await signIn(baseUrl, first)
+    const otherDevice = await signIn(baseUrl, first)
+    await browser.post('/auth/sign-in', {email: second.email, password: second.password})
+    assert.equal((await sessionsOf(first.id)).length, 1)
+    assert.equal((await otherDevice.get('/auth/me')).status, 200)
+    assert.equal((await browser.get('/auth/me')).body.data.email, second.email)
+  })
+})
+
 describe('signing in before the email is verified', () => {
   test('gives no session, and sends a link only when there is no valid one', async () => {
     const user = await createUser({verified: false})

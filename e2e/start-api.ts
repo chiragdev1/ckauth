@@ -3,19 +3,9 @@
 // ckauth_test is touched, and both suites can run at once.
 // .ts imports with the extension: node runs this file itself and only strips the types
 import 'dotenv/config'
+import { generateKeyPairSync } from 'node:crypto'
 import { prepareDatabase } from '../test/global-setup.ts'
-
-function e2eDatabaseUrl() {
-  if(process.env.E2E_DATABASE_URL) {
-    return process.env.E2E_DATABASE_URL
-  }
-  if(!process.env.DATABASE_URL) {
-    throw new Error('Set DATABASE_URL (or E2E_DATABASE_URL) in .env so the e2e tests know which Postgres server to use')
-  }
-  const url = new URL(process.env.DATABASE_URL)
-  url.pathname = '/ckauth_e2e'
-  return url.toString()
-}
+import { e2eDatabaseUrl } from './database-url.ts'
 
 // set before the app is imported, so these win over .env (dotenv never overrides a variable that is already set)
 process.env.NODE_ENV = 'test'
@@ -37,6 +27,10 @@ process.env.ACCESS_TOKEN_SECRET_KEY = 'e2e-access-secret'
 process.env.REFRESH_TOKEN_SECRET_KEY = 'e2e-refresh-secret'
 process.env.ACCESS_TOKEN_EXPIRY = '15m'
 process.env.REFRESH_TOKEN_EXPIRY = '1d'
+
+// sign in with ckauth (behind its kill switch in production), with a throwaway signing key for this run
+process.env.OIDC_ENABLED = 'true'
+process.env.OIDC_SIGNING_KEY = generateKeyPairSync('ec', {namedCurve: 'P-256'}).privateKey.export({type: 'pkcs8', format: 'pem'}) as string
 
 await prepareDatabase(process.env.DATABASE_URL)
 await import('../dist/index.js')

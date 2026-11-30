@@ -122,4 +122,7 @@ export const rateLimits = {
   // sign in with ckauth's front door. a person signs in to a few apps an hour; a pending request is saved for 10 minutes
   // on each call, so this caps how many one address can leave waiting
   oauthAuthorizePerIp: createRateLimiter({name: 'oauth-authorize-ip', windowMs: 15 * MINUTE, limit: 100}),
+  // the consent screen's three calls (read, continue, answer) per pending request, which /authorize already caps per ip.
+  // an answer can write an activity-log row kept for a year, so one session can't flood it either
+  oauthConsentPerUser: createRateLimiter({name: 'oauth-consent-user', windowMs: 15 * MINUTE, limit: 60, key: userKey}),
 }

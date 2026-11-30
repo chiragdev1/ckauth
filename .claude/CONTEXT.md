@@ -36,6 +36,7 @@ browser ──/api/*──▶ edge Caddy (deploy/ckauth.caddy: strips /api, CSP 
     /metrics src/app/metrics/routes.ts   metricsVisitPerIp → MetricsController.handleVisit
     /.well-known src/app/oidc/routes.ts  only when isOidcEnabled() (OIDC_ENABLED === 'true'); no auth, no limiter → OidcController
     /oauth   src/app/oauth/routes.ts     same switch, not behind refuseCrossSite (other sites navigate here); oauthAuthorizePerIp → OauthController
+             /oauth/requests/*            refuseCrossSite → authenticateToken → oauthConsentPerUser → OauthRequestsController (json)
     /dev     src/app/dev/routes.ts       only when NODE_ENV !== 'production'
     errorHandler (src/app/middlewares/error-handler.ts) last
 handler: parseOrThrow(model, req.body) → db query → check → db.transaction(tx → write + recordEvent(tx)) → send*Mail().catch → ApiResponse.ok
@@ -80,7 +81,10 @@ Controller line = where `handleX` starts. "Audit" is the `auditActions` key writ
 | POST /metrics/visit | handleVisit (metrics 11) | metricsVisitPerIp | visitPayloadModel (metrics/models.ts) | none | none | lib/referral.ts captureReferral | metrics | 666 |
 | GET /.well-known/openid-configuration | handleDiscovery (oidc 16) | none (public, no db) | none | none | none | none (client libraries) | oidc | n/a (not yet) |
 | GET /.well-known/jwks.json | handleJwks (oidc 52) | none (public, no db) | none | none | none | none (client libraries) | oidc | n/a (not yet) |
-| GET /oauth/authorize | handleAuthorize (oauth 66) | oauthAuthorizePerIp | none (`authorize-params.ts`, query not body) | none | none | none (apps redirect browsers here) | oauth-authorize, oauth-authorize-fuzz | yes |
+| GET /oauth/authorize | handleAuthorize (oauth 38) | oauthAuthorizePerIp | none (`authorize-params.ts`, query not body) | none | none | none (apps redirect browsers here) | oauth-authorize, oauth-authorize-fuzz | yes |
+| GET /oauth/requests/:id | handleShow (requests-controller 101) | oauthConsentPerUser (+ refuseCrossSite, authenticateToken) | none (id + binding cookie) | none | none | pages/oauth-consent.tsx | oauth-consent | yes |
+| POST /oauth/requests/:id/continue | handleContinue (110) | oauthConsentPerUser | none | none | none | pages/sign-in.tsx (continue mode) | oauth-consent | yes |
+| POST /oauth/requests/:id/consent | handleConsent (130) | oauthConsentPerUser | `consentPayloadModel` (oauth/models.ts, strict) | CONSENT_GRANTED tx `{clientId, scopes}` (only when the consent widened) | none | pages/oauth-consent.tsx | oauth-consent | yes |
 | GET /dev/emails, /dev/emails/:id, /dev/outbox | inline in dev/routes.ts | none | inline zod | none | none | pages/dev-emails.tsx, e2e/fixtures.ts | emails | n/a |
 
 `ROLE_CHANGED` and a CLI `USER_DELETED` are written only by `src/scripts/manage-users.ts` (lines 31, 53, `source: 'cli'`).
@@ -127,20 +131,26 @@ failure (503 without a key), `kid` = RFC 7638 thumbprint, `resetSigningKeyForTes
 `handleJwks`, plain JSON, not the `ApiResponse` envelope, `Cache-Control: public, max-age=300`), `routes.ts` [12]
 (`wellKnownRouter`).
 
-**`src/app/oauth/`** (the `/oauth/*` endpoints, mounted under the same switch; M2a so far: `/authorize`):
+**`src/app/oauth/`** (the `/oauth/*` endpoints, mounted under the same switch; M2: `/authorize` and the pending-request api):
 `redirect-uri.ts` [24] (`isRegisteredRedirectUri`: exact text match, plus any port for a registered `http://127.0.0.1`,
 RFC 8252; no URL parser), `authorize-params.ts` [138] (`parseAuthorizeParams(query, allowedScopes)` → params or
 `{error, description, state}` in a fixed check order; repeated params refused; descriptions name only `knownParams`;
 `singleParam`, `promptValues`), `browser.ts` [69] (`findBrowserSession`: read-only, from the `refresh_token` cookie,
-verified user, `authTime` = later of createdAt and reauthenticatedAt; `bindBrowser` → `{hash, setCookie}`, the cookie set only after the row is saved; `browserBindingCookieName()`,
+verified user, `authTime` = later of createdAt and reauthenticatedAt; `sessionOf(userId, sessionId)`, the same for a route behind authenticateToken; `bindBrowser` → `{hash, setCookie}`, the cookie set only after the row is saved; `browserBindingHash(req)`; `browserBindingCookieName()`,
 `__Host-oauth_binding` in production, `oauth_binding` on plain http; `PENDING_REQUEST_LIFETIME_SECONDS` 600),
-`controller.ts` [140] (`OauthController.handleAuthorize`: client → redirect uri (both to `/oauth/error`, never the app)
-→ params → session → prompt/max_age → consent → a 60 s code (`CODE_LIFETIME_SECONDS`) or a pending `oauth_requests` row
-and `/sign-in?continue=` or `/oauth/consent?request=`; `redirectToClient` appends to the registered text and always adds
-`iss`; `handleAuthorizeFailure`, the router's error middleware: the limiter's 429 → `/oauth/error?error=temporarily_unavailable`,
+`grant.ts` (shared by both controllers: `CODE_LIFETIME_SECONDS` 60, `uuidFormat`, `GrantRequest`, `clientRedirectUrl` appends to
+the registered text and always adds `iss`, `needsFreshSignIn(session, request, startedAt?)` (a sign-in after `startedAt`
+counts as fresh), `needsConsent(userId, request)`, `issueCode(executor, session, request)` the one place a code is made),
+`controller.ts` [120] (`OauthController.handleAuthorize`: client → redirect uri (both to `/authorize/error`, never the app)
+→ params → session → prompt/max_age → consent → a code or a pending `oauth_requests` row
+and `/sign-in?continue=` or `/authorize/consent?request=`; `handleAuthorizeFailure`, the `/authorize` route's own error
+middleware (so the requests api keeps json errors): the limiter's 429 → `/authorize/error?error=temporarily_unavailable`,
 a fault → `server_error`, to the app once `res.locals.authorizeAnswer` is set, else the error page; never json),
-`prune.ts` (`pruneExpiredOauthRequests`, hourly from `src/index.ts`), `routes.ts` [16] (`oauthRouter`; keep each limited
-route on one line for check-repo).
+`requests-controller.ts` (`OauthRequestsController`: `handleShow`, `handleContinue`, `handleConsent`; one 404 for unknown,
+expired, other browser's and disabled app's; `takePending` is DELETE … RETURNING inside the transaction; the consent upsert
+is one INSERT … ON CONFLICT DO UPDATE … WHERE NOT (scopes @> excluded) RETURNING, so no row back = nothing changed = no event),
+`models.ts` (`consentPayloadModel`), `prune.ts` (`pruneExpiredOauthRequests`, hourly from `src/index.ts`), `routes.ts`
+(`oauthRouter`, with `requestsRouter` at `/requests`; keep each limited route on one line for check-repo).
 
 **`src/app/middlewares/`**: `rate-limit.ts` [119] (`createRateLimiter({name, windowMs, limit, key, failuresOnly})`,
 keys `ipKey`/`emailKey`/`userKey`, Redis store with `passOnStoreError` + in-memory fallback, `rateLimits` object at 92,
@@ -203,7 +213,8 @@ Migrations: `drizzle/<timestamp>_<name>/migration.sql` (+ snapshot.json), 18 so 
 | Path | Page file | Guard |
 |---|---|---|
 | `/` | pages/home.tsx (+ home-copy.ts) | none, prerendered, eager |
-| `/sign-up`, `/sign-in` | pages/sign-up.tsx, sign-in.tsx | `GuestOnly` |
+| `/sign-up`, `/sign-in` | pages/sign-up.tsx, sign-in.tsx | `GuestOnly` (lets a signed-in person through when `?continue=` is set) |
+| `/authorize/consent`, `/authorize/error` | pages/oauth-consent.tsx, oauth-error.tsx (+ `lib/oauth.ts`) | none (the consent page sends a signed-out person to `/sign-in?continue=`) |
 | `/verify-email`, `/forgot-password`, `/reset-password`, `/confirm-email` | pages/<same>.tsx | none (email-link targets, `useUrlToken`) |
 | `/privacy`, `/terms` | pages/legal.tsx (`PrivacyPolicy` 208, `Terms` 348) | none |
 | `/dashboard` | pages/dashboard.tsx | `RequireAuth` |
@@ -306,6 +317,7 @@ commit the PNGs (check-dist compares the embedded SHA-256) → `docs/BRAND.md` "
 | mail failures don't fail requests | mail-failure; email rendering: emails |
 | OIDC tables: every check constraint, enum, cascade, the one-time code redemption race, ckauth_api access | oauth-schema |
 | `/oauth/authorize`: every error path, redirect matching, prompt/max_age, consent, binding cookie, hostile input | oauth-authorize; seeded property tests (replay a failure with `FUZZ_SEED=<n> pnpm test:only oauth-authorize-fuzz`): oauth-authorize-fuzz |
+| `/oauth/requests/*`: binding, expiry, disabled app, cross-site, strict body, single use and races, consent widening + event, freshness after sign-in, switch account, rate limit | oauth-consent |
 | OIDC discovery, JWKS, signing key, `OIDC_ENABLED` switched off | oidc (`withSwitchedOffApp` builds a second app; it closes its own server, since `startApp`'s `after` also ends the db pool) |
 | units | models, jwt-token, error-handler, request-logger; `test.todo` gaps: known-gaps |
 

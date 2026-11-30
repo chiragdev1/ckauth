@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, Outlet, ScrollRestoration, useLocation, useNavigate } from 'react-router'
 import { CheckCircle2, X } from 'lucide-react'
 import { useAuth } from '@/lib/auth.tsx'
+import { pendingRequestId } from '@/lib/oauth-request-id.ts'
 import { cn } from '@/lib/utils.ts'
 import { CONTACT_EMAIL, homeCopy } from '@/pages/home-copy.ts'
 import { Logo, Spinner } from '@/components/brand.tsx'
@@ -161,7 +162,13 @@ export function RequireAdmin() {
 // the form shows straight away instead of waiting on the session check (two round trips for a signed-out visitor)
 export function GuestOnly() {
   const { user } = useAuth()
+  const location = useLocation()
+  // except a sign-in that's a step of sign in with ckauth: an app can ask a signed-in person to sign in again (prompt=login,
+  // max_age), and the api sends them to /sign-in?continue=<request id> for it. only there, and only with a real id.
+  // URLSearchParams, not react-router's useSearchParams: this guard is in the home page's first-load bundle, and the
+  // hook would pull ~0.3 KiB gzip of router code into it
+  const signingInAgain = location.pathname === '/sign-in' && pendingRequestId(new URLSearchParams(location.search).get('continue')) !== null
 
-  if(user) return <Navigate to="/dashboard" replace />
+  if(user && !signingInAgain) return <Navigate to="/dashboard" replace />
   return <Outlet />
 }

@@ -20,7 +20,7 @@ Everything a client needs in order to use the Authentication API. New to some of
   - [List devices](#get-authsessions) · [Sign out a device](#delete-authsessionsid) · [Sign out other devices](#delete-authsessions)
   - [Forgot password](#post-authforgot-password) · [Reset password](#post-authreset-passwordtoken) · [Change password](#post-authchange-password)
 - [Metrics](#post-metricsvisit): count a visit from a tagged link
-- [Sign in with CKAuth (Beta)](#sign-in-with-ckauth-beta): [discovery](#get-well-knownopenid-configuration) · [signing keys](#get-well-knownjwksjson) · [authorize](#get-oauthauthorize)
+- [Sign in with CKAuth (Beta)](#sign-in-with-ckauth-beta): [discovery](#get-well-knownopenid-configuration) · [signing keys](#get-well-knownjwksjson) · [authorize](#get-oauthauthorize) · [the pending request: consent](#the-pending-request-consent-and-sign-in)
 - [Admin endpoints](#admin-endpoints): [stats](#get-adminstats) · [list users](#get-adminusers) · [activity log](#get-adminactivity) · [confirm password](#post-adminreauth) · [invite user](#post-adminusers) · [delete user](#delete-adminusersid)
 - [Typical flows](#typical-flows)
 
@@ -143,6 +143,7 @@ Every response from a limited endpoint carries the standard `RateLimit-Policy` a
 | `POST /admin/reauth` | 5 **wrong passwords** per 15 min | Signed-in admin |
 | `POST /metrics/visit` | 30 per hour | IP address. A real visitor posts once per tab; this only stops a script inflating the counts. |
 | `GET /oauth/authorize` | 100 per 15 min | IP address. A real person passes through once per app sign-in; this stops a script filling the pending-request table. |
+| `GET /oauth/requests/:id` and `POST /oauth/requests/:id/continue` and `POST /oauth/requests/:id/consent` | 60 per 15 min, shared | Signed-in user. Each sign-in to an app makes two or three of these calls; an answer can write an activity-log event kept for a year. |
 
 - **The per-email limits apply whether or not the account exists,** with the same `429`, so they can't be used to find out who's registered.
 - **While an email is limited, even the right password gets `429`.** Show "too many attempts, try again later" rather than "wrong password".
@@ -259,6 +260,8 @@ Signs the user in and sets the session cookies.
 | `403` | `Please verify your email before signing in, check your inbox for the verification link` | The email isn't verified. If the last link had expired, a new one has just been sent. Offer [Resend verification email](#post-authresend-verification) too. |
 
 > **New-device email.** When the browser signing in has no other live session on this account (judged by its user agent), the owner is emailed "New sign-in to your account", naming the browser and IP with a link to the device list. Signing in again on the same browser sends nothing.
+
+> **Signing in again on a signed-in browser** (an app asked for a fresh sign-in, or switching account) replaces that browser's session: the session its `refresh_token` cookie names is deleted in the same transaction that starts the new one, so the device list never shows the same browser twice. Only a right password does this; a wrong one leaves the old session working.
 
 ---
 
@@ -730,7 +733,7 @@ The JWKS (JSON Web Key Set, RFC 7517): the public half of every key a valid CKAu
 
 ### `GET /oauth/authorize`
 
-The authorization endpoint (RFC 6749 §4.1, OpenID Connect Core 3.1.2): where an app sends a person's browser to sign in with CKAuth. It's a browser navigation, not an API call, so every answer is a **`302` redirect** with `Cache-Control: no-store`, never JSON. It isn't behind the cross-site guard, because it's meant to be reached from other sites. Limited to 100 per 15 minutes per IP ([Rate limits](#rate-limits)); over the limit, the browser goes to `/oauth/error?error=temporarily_unavailable` rather than getting a `429`.
+The authorization endpoint (RFC 6749 §4.1, OpenID Connect Core 3.1.2): where an app sends a person's browser to sign in with CKAuth. It's a browser navigation, not an API call, so every answer is a **`302` redirect** with `Cache-Control: no-store`, never JSON. It isn't behind the cross-site guard, because it's meant to be reached from other sites. Limited to 100 per 15 minutes per IP ([Rate limits](#rate-limits)); over the limit, the browser goes to `/authorize/error?error=temporarily_unavailable` rather than getting a `429`.
 
 **Query parameters.** Each may appear once; a repeated one is an error (RFC 6749 §3.1).
 
@@ -753,14 +756,14 @@ Other parameters are ignored, unless repeated.
 
 **What it answers.** The checks run in a fixed order, so one request always gets one answer:
 
-1. **Unknown or inactive app, or a `redirect_uri` it didn't register** → CKAuth's own error page, `/oauth/error?error=invalid_client` or `?error=invalid_redirect_uri`. Never back to the app: until both checks pass, there's no address it's safe to send the browser to.
+1. **Unknown or inactive app, or a `redirect_uri` it didn't register** → CKAuth's own error page, `/authorize/error?error=invalid_client` or `?error=invalid_redirect_uri`. Never back to the app: until both checks pass, there's no address it's safe to send the browser to.
 2. **Any other invalid parameter** → back to the app: `redirect_uri?error=…&error_description=…&state=…&iss=…`. `state` comes back only if it was valid; `iss` (the issuer, RFC 9207) is on every answer so the app can tell which provider replied.
 3. **Signed in, and the person already allowed this app every scope asked for** (single sign-on) → back to the app with `?code=…&state=…&iss=…`. The code works once, for 60 seconds, only with the same `redirect_uri` and the PKCE secret.
 4. **Not signed in, or `prompt=login`, `select_account` or an exceeded `max_age`** → `/sign-in?continue=<request id>`.
-5. **Signed in but not yet allowed** (no stored consent, a new scope, or `prompt=consent`) → `/oauth/consent?request=<request id>`.
+5. **Signed in but not yet allowed** (no stored consent, a new scope, or `prompt=consent`) → `/authorize/consent?request=<request id>`.
 6. **`prompt=none`** → never a page: a code as in 3, or back to the app with `error=login_required` or `error=consent_required`.
 
-If CKAuth itself fails (a database fault), the browser still gets a redirect: back to the app with `error=server_error` once steps 1's checks have passed, or to `/oauth/error?error=server_error` before. So CKAuth's error page shows one of four fixed codes: `invalid_client`, `invalid_redirect_uri`, `temporarily_unavailable`, `server_error`.
+If CKAuth itself fails (a database fault), the browser still gets a redirect: back to the app with `error=server_error` once steps 1's checks have passed, or to `/authorize/error?error=server_error` before. So CKAuth's error page shows one of four fixed codes: `invalid_client`, `invalid_redirect_uri`, `temporarily_unavailable`, `server_error`.
 
 "Signed in" means the browser's `refresh_token` cookie names a session that hasn't expired, of a verified user. Nothing about the session is changed or extended.
 
@@ -777,7 +780,63 @@ In 4 and 5 the validated request is saved for 10 minutes (an hourly job deletes 
 
 `error_description` is a fixed English sentence from CKAuth, never text from the request.
 
-> **Not built yet:** the sign-in step (`/sign-in?continue=`) and the consent and error pages come next; until then, steps 4 and 5 lead to pages that don't finish the request. A form `POST` to this endpoint, which OpenID Connect Core also requires, comes before the Beta.
+> **Not built yet:** a form `POST` to this endpoint, which OpenID Connect Core also requires, comes before the Beta.
+
+### The pending request: consent and sign-in
+
+What happens between `/authorize` saving a request (steps 4 and 5 above) and the app getting its answer. CKAuth's own pages call these; an app never does.
+
+| Page | Reached from | Does |
+|---|---|---|
+| `/sign-in?continue=<request id>` | step 4 | The usual sign-in form, with the Beta label, also shown to a person who is already signed in when the app asked for `prompt=login`, `select_account` or `max_age` (the sign-in then replaces their session, see [sign-in](#post-authsign-in)). After signing in it calls `POST …/continue` and goes wherever that says. |
+| `/authorize/consent?request=<request id>` | step 5, or `…/continue` | The consent screen: the app's name and host, and what it will see. **Allow** and **Cancel** post to `…/consent`; **Switch account** signs out and goes to `/sign-in?continue=<request id>`. |
+| `/authorize/error?error=<code>` | `/authorize`, or a failed call below | Fixed text for `invalid_client`, `invalid_redirect_uri`, `temporarily_unavailable`, `server_error` and `request_expired`; any other value gets a generic line. Nothing from the URL is shown. |
+
+The pages live under `/authorize/`, not `/oauth/`, because `/oauth/*` belongs to the API once Caddy routes it there.
+
+All three endpoints are 🔒 **Auth required** (like [`GET /auth/me`](#get-authme), so the page refreshes the session on a `401`), behind the cross-site guard (a write from any origin but CKAuth's own gets `403`), limited to 60 per 15 minutes per user ([Rate limits](#rate-limits)), and sent with `Cache-Control: no-store`. A request belongs to the browser that started it: the `oauth_binding` cookie must match. **An unknown or malformed id, an expired request, another browser's request and a request for an app disabled since all answer the same `404`**, `"This sign-in request has expired or was started in another browser"`, so nobody can learn which it was. The page sends the person to `/authorize/error?error=request_expired`.
+
+If a call answers `401` (the session ended meanwhile, for example signed out in another tab), the page goes to `/sign-in?continue=<id>`: the request is still waiting.
+
+Every answer that leaves CKAuth's pages is `{ "redirectTo": "<absolute URL>" }`, and the page navigates there itself (`window.location`), because a browser applies the CSP's `form-action 'self'` to a form's redirect.
+
+#### `GET /oauth/requests/:id`
+
+What the consent screen shows. Reading it uses nothing up.
+
+```json
+{ "success": true, "message": "Sign-in request found", "data": { "app": { "name": "Shop", "host": "shop.example" }, "scopes": ["openid", "profile", "email"] } }
+```
+
+`host` is the app's registered host (its redirect URIs all share it), shown in full on the screen. `scopes` are in a fixed order: `openid`, `profile`, `email`, `offline_access`.
+
+#### `POST /oauth/requests/:id/continue`
+
+No body. Called right after sign-in; the API decides what comes next:
+
+| `redirectTo` | When |
+|---|---|
+| `/sign-in?continue=<id>` | The app asked for a fresh sign-in (`prompt=login`, `select_account` or `max_age`) and this session's last password entry is older than the request. A sign-in made **after** the request started always counts, so `max_age=0` doesn't loop. The code's `auth_time` is that sign-in, so it may be older than `max_age` by however long the person took on the consent screen (at most the request's 10 minutes); an app that checks `auth_time` against `max_age` should allow for that, as OIDC Core leaves the check to the app. |
+| `/authorize/consent?request=<id>` | The person hasn't allowed every scope asked for, or the app sent `prompt=consent`. The request still waits. |
+| `redirect_uri?code=…&state=…&iss=…` | Already allowed: a code as in step 3 of `/authorize`, and the request is used up. |
+
+#### `POST /oauth/requests/:id/consent`
+
+```json
+{ "allow": true }
+```
+
+Exactly that field, a boolean; anything else is `400`. Both answers use the request up, so a second one gets `404`, and of two racing, exactly one wins.
+
+- **`allow: true`** saves the consent (added to any scopes allowed before, never replacing them), records `consent_granted` when that let the app see more, and answers `redirect_uri?code=…&state=…&iss=…`, all in one transaction. If the app asked for a fresh sign-in and the screen sat open past it, the answer is `/sign-in?continue=<id>` instead and nothing is used up.
+- **`allow: false`** (Cancel on the screen) answers `redirect_uri?error=access_denied&error_description=…&state=…&iss=…`. Nothing is stored.
+
+| Status | When |
+|---|---|
+| `400` | The body isn't exactly `{ "allow": <boolean> }` |
+| `401` / `403` | Not signed in, or unverified (as for [`GET /auth/me`](#get-authme)); `403` also for a cross-site write |
+| `404` | See above |
+| `429` | See [Rate limits](#rate-limits) |
 
 ---
 
@@ -903,6 +962,7 @@ The log is **append-only**: the database refuses to edit any event, and refuses 
 | `user_invited` | `POST /admin/users` | the admin → the new account | |
 | `user_deleted` | `DELETE /admin/users/:id`, or `manage-users delete` on the server | the admin (none from the server) → the account | `email`, kept since the account is gone |
 | `role_changed` | `manage-users role` on the server | none → the account | `role` |
+| `consent_granted` | `POST /oauth/requests/:id/consent` with `allow: true` that let an app see more than before (a first consent, or new scopes). Allowing scopes already allowed records nothing | the user → themselves | `clientId`: the app; `scopes`: everything the app may now see, space-separated |
 
 **Response: `200`**
 

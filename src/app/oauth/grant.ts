@@ -1,0 +1,89 @@
+import { and, eq, sql } from 'drizzle-orm'
+
+import { db } from '../../db/index.js'
+import { oauthCodesTable, oauthConsentsTable } from '../../db/schema.js'
+import { insertedRow } from '../../utils/inserted-row.js'
+import { createTempToken } from '../auth/utils/tokens.js'
+import type { Executor } from '../auth/utils/sessions.js'
+import { oidcIssuer } from '../oidc/controller.js'
+import type { OidcScope, PromptValue } from './authorize-params.js'
+import type { BrowserSession } from './browser.js'
+
+// the pieces /authorize and the pending-request endpoints share: when to ask again, and how a request becomes a code
+
+// how long an authorization code works; the oauth_codes lifetime check allows at most this
+export const CODE_LIFETIME_SECONDS = 60
+
+// a client_id or a pending request's id is a uuid, in the lowercase form the database prints. anything else is unknown,
+// and never reaches postgres, which would answer an invalid uuid with an error
+export const uuidFormat = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+// what a grant needs from a validated request, whether it arrived just now (/authorize) or waited (oauth_requests)
+export type GrantRequest = {
+  clientId: string
+  redirectUri: string
+  scopes: OidcScope[]
+  state: string | undefined
+  nonce: string | undefined
+  codeChallenge: string
+  prompt: PromptValue[]
+  maxAge: number | undefined
+}
+
+// back to the app's redirect uri with the answer in the query string. appended to the registered text as it is, never
+// rebuilt through a url parser, which could normalise it into an address the app didn't register. iss rides on every
+// answer (rule 4, rfc 9207), and state whenever the app sent one
+export function clientRedirectUrl(redirectUri: string, answer: Record<string, string>, state: string | undefined) {
+  const query = new URLSearchParams(answer)
+  if(state !== undefined) {
+    query.set('state', state)
+  }
+  query.set('iss', oidcIssuer())
+  return `${redirectUri}${redirectUri.includes('?') ? '&' : '?'}${query}`
+}
+
+// prompt=login, prompt=select_account and an exceeded max_age all mean the person has to sign in again (rule 22), even
+// with a session. a request that waited counts any sign-in after it started (startedAt) as that fresh sign-in: without
+// it, max_age=0 and prompt=login would send the person back to sign in forever
+export function needsFreshSignIn(session: BrowserSession, request: Pick<GrantRequest, 'prompt' | 'maxAge'>, startedAt?: Date) {
+  if(startedAt !== undefined && session.authTime >= startedAt) {
+    return false
+  }
+  if(request.prompt.includes('login') || request.prompt.includes('select_account')) {
+    return true
+  }
+  // max_age=0 always asks, which is what oidc core says it means (the same as prompt=login)
+  return request.maxAge !== undefined && Date.now() - session.authTime.getTime() >= request.maxAge * 1000
+}
+
+// a stored consent covers this request only if it includes every scope asked for: an app asking for more than the person
+// allowed shows the screen again (rule 29). prompt=consent always shows it
+export async function needsConsent(userId: string, request: Pick<GrantRequest, 'clientId' | 'scopes' | 'prompt'>) {
+  if(request.prompt.includes('consent')) {
+    return true
+  }
+  const [consent] = await db.select({scopes: oauthConsentsTable.scopes}).from(oauthConsentsTable)
+    .where(and(eq(oauthConsentsTable.userId, userId), eq(oauthConsentsTable.clientId, request.clientId)))
+    .limit(1)
+  return !consent || request.scopes.some((scope) => !consent.scopes.includes(scope))
+}
+
+// the one place a code is made: a random value the app gets once, stored only as its hash with everything /token will
+// check again. returns the app's redirect uri carrying it
+export async function issueCode(executor: Executor, session: BrowserSession, request: GrantRequest) {
+  const {token: code, hashedToken} = createTempToken()
+  insertedRow(await executor.insert(oauthCodesTable).values({
+    codeHash: hashedToken,
+    clientId: request.clientId,
+    userId: session.userId,
+    // the uri as requested (a loopback port included), which /token must present again character for character
+    redirectUri: request.redirectUri,
+    codeChallenge: request.codeChallenge,
+    nonce: request.nonce,
+    scopes: request.scopes,
+    authTime: session.authTime,
+    // the database clock, which the lifetime check compares against created_at
+    expiresAt: sql`now() + make_interval(secs => ${CODE_LIFETIME_SECONDS})`,
+  }).returning({codeHash: oauthCodesTable.codeHash}), 'the authorization code')
+  return clientRedirectUrl(request.redirectUri, {code}, request.state)
+}

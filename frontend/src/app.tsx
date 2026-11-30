@@ -27,6 +27,8 @@ const Admin = lazy(() => import('./pages/admin.tsx').then(module => ({ default: 
 const Dashboard = lazy(() => import('./pages/dashboard.tsx').then(module => ({ default: module.Dashboard })))
 const PrivacyPolicy = lazy(() => import('./pages/legal.tsx').then(module => ({ default: module.PrivacyPolicy })))
 const Terms = lazy(() => import('./pages/legal.tsx').then(module => ({ default: module.Terms })))
+const OauthConsent = lazy(() => import('./pages/oauth-consent.tsx').then(module => ({ default: module.OauthConsent })))
+const OauthError = lazy(() => import('./pages/oauth-error.tsx').then(module => ({ default: module.OauthError })))
 
 // these paths are fixed by the links the api puts in emails (docs/API.md, "Frontend pages the emails link to").
 // the web Caddyfile lists them too (@app), so a new route must be added there as well
@@ -52,6 +54,10 @@ export const routes: RouteObject[] = [
           { path: '/confirm-email', element: <ConfirmEmail /> },
           { path: '/privacy', element: <PrivacyPolicy /> },
           { path: '/terms', element: <Terms /> },
+          // sign in with ckauth (docs/OIDC.md). /authorize/*, not /oauth/*: once caddy sends /oauth/* to the api (M5),
+          // pages there would never reach the web app. /authorize/error is fixed by the api's redirects
+          { path: '/authorize/consent', element: <OauthConsent /> },
+          { path: '/authorize/error', element: <OauthError /> },
           {
             element: <RequireAuth />,
             children: [
