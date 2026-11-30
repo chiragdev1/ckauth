@@ -285,6 +285,11 @@ describe('the code exchange (docs/OIDC.md, step 6)', () => {
     assert.equal(access.exp! - access.iat!, 600)
     assert.match(String(access.jti), /^[0-9a-f-]{36}$/)
     assert.equal(access.email, undefined, 'the access token carries profile data')
+    // gid names the consent the tokens came from, and the refresh token's family keeps it
+    const [consent] = await db.select({grantId: oauthConsentsTable.grantId}).from(oauthConsentsTable).where(eq(oauthConsentsTable.userId, got.user.id))
+    assert.equal(access.gid, consent?.grantId)
+    const [family] = await db.select({grantId: oauthRefreshTokensTable.grantId}).from(oauthRefreshTokensTable).where(eq(oauthRefreshTokensTable.userId, got.user.id))
+    assert.equal(family?.grantId, consent?.grantId)
 
     // rule 14: neither passes as the other
     await assert.rejects(verifyAccessToken(result.body.id_token))
@@ -360,6 +365,19 @@ describe('the code exchange (docs/OIDC.md, step 6)', () => {
     assertTokenError(await exchange(got), 400, 'invalid_grant')
     assert.equal((await codeRow(got.code))?.usedAt, null)
     assert.equal((await reuseEvents()).length, 0)
+  })
+
+  test('a code whose consent was withdrawn, or withdrawn and given again, in its 60 seconds issues nothing (rule 19)', async () => {
+    for(const regrant of [false, true]) {
+      const got = await codeFor()
+      await db.delete(oauthConsentsTable).where(eq(oauthConsentsTable.userId, got.user.id))
+      if(regrant) {
+        await db.insert(oauthConsentsTable).values({userId: got.user.id, clientId: got.clientId, scopes: [...ALL_SCOPES]})
+      }
+      assertTokenError(await exchange(got), 400, 'invalid_grant')
+      assert.ok((await codeRow(got.code))?.usedAt, 'the code was left usable')
+      assert.equal((await db.select().from(oauthRefreshTokensTable)).length, 0)
+    }
   })
 
   test('a code whose account is no longer verified issues nothing (rule 21)', async () => {
@@ -556,6 +574,11 @@ describe('refresh tokens rotate, and a reused one revokes its family (rule 17)',
   test('a withdrawn or narrowed consent, or an unverified account, ends the family (rules 18, 21)', async () => {
     const breakers: [string, (got: Awaited<ReturnType<typeof refreshable>>) => Promise<unknown>][] = [
       ['consent deleted', (got) => db.delete(oauthConsentsTable).where(eq(oauthConsentsTable.userId, got.user.id))],
+      // withdrawn and given again straight away: a new grant, so the old family is no longer covered by it
+      ['consent withdrawn and given again', async (got) => {
+        await db.delete(oauthConsentsTable).where(eq(oauthConsentsTable.userId, got.user.id))
+        await db.insert(oauthConsentsTable).values({userId: got.user.id, clientId: got.clientId, scopes: [...ALL_SCOPES]})
+      }],
       ['consent narrowed', (got) => db.update(oauthConsentsTable).set({scopes: ['openid', 'email']}).where(eq(oauthConsentsTable.userId, got.user.id))],
       ['unverified', (got) => db.update(usersTable).set({emailVerified: false}).where(eq(usersTable.id, got.user.id))],
     ]

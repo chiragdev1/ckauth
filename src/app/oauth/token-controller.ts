@@ -1,6 +1,6 @@
 import crypto from 'crypto'
 import type { Request, Response } from 'express'
-import { and, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, arrayContains, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm'
 
 import { db } from '../../db/index.js'
 import { oauthCodesTable, oauthConsentsTable, oauthRefreshTokensTable, usersTable } from '../../db/schema.js'
@@ -54,11 +54,21 @@ function requestedScopes(value: string | undefined): OidcScope[] | undefined {
   return oidcScopes.filter((scope) => names.includes(scope))
 }
 
-// tokens only for an account that still exists and is verified (rule 21)
-async function verifiedUser(executor: Executor, userId: string): Promise<TokenUser | undefined> {
+type GrantCheck = {userId: string, clientId: string, grantId: string, scopes: OidcScope[]}
+
+// tokens only while the grant they come from still stands: the account still exists and is verified (rule 21), and the
+// person's consent to this app is still the one the code or family was issued under (its grant id) and still covers
+// their scopes. a consent withdrawn and given again is a new grant, so what came from the old one stays dead (rule 19)
+async function grantHolder(executor: Executor, grant: GrantCheck): Promise<TokenUser | undefined> {
   const [user] = await executor.select({firstName: usersTable.firstName, lastName: usersTable.lastName, email: usersTable.email})
     .from(usersTable)
-    .where(and(eq(usersTable.id, userId), eq(usersTable.emailVerified, true)))
+    .innerJoin(oauthConsentsTable, and(
+      eq(oauthConsentsTable.userId, usersTable.id),
+      eq(oauthConsentsTable.clientId, grant.clientId),
+      eq(oauthConsentsTable.grantId, grant.grantId),
+      arrayContains(oauthConsentsTable.scopes, grant.scopes),
+    ))
+    .where(and(eq(usersTable.id, grant.userId), eq(usersTable.emailVerified, true)))
     .limit(1)
   return user
 }
@@ -131,6 +141,7 @@ export class OauthTokenController {
           clientId: oauthCodesTable.clientId,
           userId: oauthCodesTable.userId,
           familyId: oauthCodesTable.familyId,
+          grantId: oauthCodesTable.grantId,
           redirectUri: oauthCodesTable.redirectUri,
           codeChallenge: oauthCodesTable.codeChallenge,
           nonce: oauthCodesTable.nonce,
@@ -151,7 +162,8 @@ export class OauthTokenController {
       if(redeemed.clientId !== client.id || redeemed.redirectUri !== redirectUri || !pkceMatches(verifier, redeemed.codeChallenge)) {
         return {ok: false, reuse: null}
       }
-      const user = await verifiedUser(tx, redeemed.userId)
+      // the consent may have been withdrawn in the code's 60 seconds; the code is spent either way
+      const user = await grantHolder(tx, {userId: redeemed.userId, clientId: client.id, grantId: redeemed.grantId, scopes: redeemed.scopes})
       if(!user) {
         return {ok: false, reuse: null}
       }
@@ -159,11 +171,11 @@ export class OauthTokenController {
       const subject = await subjectFor(tx, redeemed.userId, client.sector)
       // only when the person allowed offline access (rule 17); a new family, which the code's family id names
       const refreshToken = redeemed.scopes.includes('offline_access')
-        ? await issueRefreshToken(tx, {familyId: redeemed.familyId, clientId: client.id, userId: redeemed.userId, scopes: redeemed.scopes, authTime: redeemed.authTime, rotatedFrom: null})
+        ? await issueRefreshToken(tx, {familyId: redeemed.familyId, clientId: client.id, grantId: redeemed.grantId, userId: redeemed.userId, scopes: redeemed.scopes, authTime: redeemed.authTime, rotatedFrom: null})
         : undefined
       return {
         ok: true,
-        grant: {clientId: client.id, subject, scopes: redeemed.scopes, authTime: redeemed.authTime, nonce: redeemed.nonce, user},
+        grant: {clientId: client.id, grantId: redeemed.grantId, subject, scopes: redeemed.scopes, authTime: redeemed.authTime, nonce: redeemed.nonce, user},
         refreshToken,
       }
     })
@@ -198,6 +210,7 @@ export class OauthTokenController {
           id: oauthRefreshTokensTable.id,
           familyId: oauthRefreshTokensTable.familyId,
           clientId: oauthRefreshTokensTable.clientId,
+          grantId: oauthRefreshTokensTable.grantId,
           userId: oauthRefreshTokensTable.userId,
           scopes: oauthRefreshTokensTable.scopes,
           authTime: oauthRefreshTokensTable.authTime,
@@ -221,23 +234,18 @@ export class OauthTokenController {
         throw new TokenError('invalid_scope', 'A refresh can narrow the scopes, never widen them')
       }
 
-      // the grant still stands: the account is verified and its consent still covers the family's scopes. revoking an
-      // app deletes its tokens, so this is the backstop if a future path forgets to
-      const [holder] = await tx.select({firstName: usersTable.firstName, lastName: usersTable.lastName, email: usersTable.email, consented: oauthConsentsTable.scopes})
-        .from(usersTable)
-        .innerJoin(oauthConsentsTable, and(eq(oauthConsentsTable.userId, usersTable.id), eq(oauthConsentsTable.clientId, client.id)))
-        .where(and(eq(usersTable.id, current.userId), eq(usersTable.emailVerified, true)))
-        .limit(1)
-      if(!holder || current.scopes.some((scope) => !holder.consented.includes(scope))) {
+      // the grant still stands: the same consent the family was issued under, still covering its scopes, on a verified
+      // account. revoking an app deletes its tokens, so this is the backstop if a future path forgets to
+      const holder = await grantHolder(tx, {userId: current.userId, clientId: client.id, grantId: current.grantId, scopes: current.scopes})
+      if(!holder) {
         // the family can never be used again, so it goes now rather than waiting for the prune
         await tx.delete(oauthRefreshTokensTable).where(eq(oauthRefreshTokensTable.familyId, current.familyId))
         return {ok: false, reuse: null}
       }
 
       const subject = await subjectFor(tx, current.userId, client.sector)
-      const refreshToken = await issueRefreshToken(tx, {familyId: current.familyId, clientId: client.id, userId: current.userId, scopes: current.scopes, authTime: current.authTime, rotatedFrom: current.id})
-      const user = {firstName: holder.firstName, lastName: holder.lastName, email: holder.email}
-      return {ok: true, grant: {clientId: client.id, subject, scopes, authTime: current.authTime, nonce: null, user}, refreshToken}
+      const refreshToken = await issueRefreshToken(tx, {familyId: current.familyId, clientId: client.id, grantId: current.grantId, userId: current.userId, scopes: current.scopes, authTime: current.authTime, rotatedFrom: current.id})
+      return {ok: true, grant: {clientId: client.id, grantId: current.grantId, subject, scopes, authTime: current.authTime, nonce: null, user: holder}, refreshToken}
     })
 
     if(!outcome.ok) {

@@ -35,6 +35,9 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **One refresh token per user meant one device.** `users.refresh_token` held a single session, so every sign-in silently ended the last one, and logout couldn't stop an access token that was already issued.
   → A `sessions` table, and the access token carries its session ID, which `authenticateToken` checks on every request.
   **Rule:** model sessions as rows, not a column on the user. If the access token names its session, ending the session ends the token.
+- **"Is this the same consent?" answered with a time.** `/userinfo` first checked `consent.created_at <= token.iat`, rounded to seconds. The consent's time came from Postgres and the token's from Node, so a database clock running ahead refused fresh tokens, and withdrawing and re-allowing in the same second let that second's old tokens back in.
+  → A random `grant_id` on each consent, carried by every code, refresh token and access token (`gid`), matched exactly.
+  **Rule:** to ask "is this the same thing?", compare an identity, not a time. When times must be compared, take both from one clock.
 
 ## Account enumeration (revealing who has an account)
 
@@ -176,6 +179,9 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
   **Rule:** when two limiters guard one route, test each with input only it counts, and remember what a key falls back to.
 - **A check that can't fail proves nothing.** → Every new test and check here was proven by breaking the code once on purpose: deleting the admin-role condition, removing `/admin` from the Caddyfile.
   **Rule:** before trusting a new test or check, make it fail once.
+- **A test that waited past the boundary it was meant to test.** The re-allow test slept 1.1 s before allowing the app again, which is exactly what hid the same-second bug above. A second test ("signed 11 minutes ago is refused") passed for the wrong reason: the consent check refused the token before the age check could.
+  → The re-allow test runs with no pause, and each check was broken on purpose until a test failed for *its* reason.
+  **Rule:** test the edge itself, never a comfortable distance from it; when a test passes against broken code, find which other check is covering for it.
 
 - **A "break it once" check that didn't break anything.** To prove the audit row commits with its action, the event was written with `db` instead of `tx`, and the test still passed: the failing insert threw inside the transaction callback, so the transaction rolled back anyway. The way the guarantee really breaks is writing the record after the commit, and that version failed the test.
   → The proof now moves the write after the commit.

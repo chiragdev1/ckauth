@@ -91,7 +91,8 @@ function userKey(req: Request) {
   return userId ? `user:${userId}` : ipKey(req)
 }
 
-// runs after authenticateClient (oauth/client-auth.ts), so the app at /oauth/token has proved who it is
+// runs after authenticateClient (oauth/client-auth.ts) or authenticateAccessToken (oauth/bearer.ts), so the app has
+// proved who it is
 function clientKey(_req: Request, res: Response) {
   return `client:${(res.locals.oauthClient as {id: string}).id}`
 }
@@ -139,4 +140,8 @@ export const rateLimits = {
   // tokens issued to one app: a backstop for a runaway refresh loop or a stolen app secret. successes only, because a public
   // app's client_id is public, and a stranger's failed calls mustn't use up its allowance
   oauthTokenPerClient: createRateLimiter({name: 'oauth-token-client', windowMs: 15 * MINUTE, limit: 600, key: clientKey, successesOnly: true}),
+  // profile reads by one app, after its access token's signature checks out (rule 23). twice the token limit: an access
+  // token works for 10 minutes, and an app may read the profile more than once with it. every call counts, since only the
+  // app or someone holding its token can be counted here
+  oauthUserinfoPerClient: createRateLimiter({name: 'oauth-userinfo-client', windowMs: 15 * MINUTE, limit: 1200, key: clientKey}),
 }

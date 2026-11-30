@@ -133,7 +133,7 @@ describe('oauth_codes', () => {
   async function insertCode(values: Partial<typeof oauthCodesTable.$inferInsert> = {}) {
     const [client, user] = await Promise.all([createClient(), createUser()])
     return db.insert(oauthCodesTable).values({
-      codeHash: hash(), clientId: client.id, userId: user.id, redirectUri: 'https://shop.example/callback',
+      codeHash: hash(), grantId: crypto.randomUUID(), clientId: client.id, userId: user.id, redirectUri: 'https://shop.example/callback',
       codeChallenge: challenge(), scopes: ['openid'], authTime: new Date(), expiresAt: inSeconds(60) as any, ...values,
     }).returning({codeHash: oauthCodesTable.codeHash})
   }
@@ -176,7 +176,7 @@ describe('oauth_refresh_tokens', () => {
   async function insertToken(values: Partial<typeof oauthRefreshTokensTable.$inferInsert> = {}) {
     const [client, user] = await Promise.all([createClient(), createUser()])
     return db.insert(oauthRefreshTokensTable).values({
-      tokenHash: hash(), familyId: crypto.randomUUID(), clientId: client.id, userId: user.id, scopes: ['openid', 'offline_access'],
+      tokenHash: hash(), familyId: crypto.randomUUID(), grantId: crypto.randomUUID(), clientId: client.id, userId: user.id, scopes: ['openid', 'offline_access'],
       authTime: new Date(), expiresAt: inSeconds(30 * 86400) as any, idleExpiresAt: inSeconds(14 * 86400) as any, ...values,
     })
   }
@@ -214,9 +214,9 @@ describe('deleting', () => {
   test('an account takes its codes, consents, refresh tokens and pairwise subs with it; its apps stay, unowned', async () => {
     const admin = await createUser({role: 'admin'})
     const client = await createClient({registeredBy: admin.id})
-    await db.insert(oauthCodesTable).values({codeHash: hash(), clientId: client.id, userId: admin.id, redirectUri: 'https://shop.example/callback', codeChallenge: challenge(), scopes: ['openid'], authTime: new Date(), expiresAt: inSeconds(60) as any})
+    await db.insert(oauthCodesTable).values({codeHash: hash(), grantId: crypto.randomUUID(), clientId: client.id, userId: admin.id, redirectUri: 'https://shop.example/callback', codeChallenge: challenge(), scopes: ['openid'], authTime: new Date(), expiresAt: inSeconds(60) as any})
     await db.insert(oauthConsentsTable).values({userId: admin.id, clientId: client.id, scopes: ['openid']})
-    await db.insert(oauthRefreshTokensTable).values({tokenHash: hash(), familyId: crypto.randomUUID(), clientId: client.id, userId: admin.id, scopes: ['openid', 'offline_access'], authTime: new Date(), expiresAt: inSeconds(86400) as any, idleExpiresAt: inSeconds(3600) as any})
+    await db.insert(oauthRefreshTokensTable).values({tokenHash: hash(), familyId: crypto.randomUUID(), grantId: crypto.randomUUID(), clientId: client.id, userId: admin.id, scopes: ['openid', 'offline_access'], authTime: new Date(), expiresAt: inSeconds(86400) as any, idleExpiresAt: inSeconds(3600) as any})
     await db.insert(oauthSubjectsTable).values({userId: admin.id, sector: 'shop.example', subject: challenge()})
 
     await db.delete(usersTable).where(eq(usersTable.id, admin.id))

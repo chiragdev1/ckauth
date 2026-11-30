@@ -6,6 +6,7 @@ import { eq, sql } from 'drizzle-orm'
 import { db } from '../src/db/index.js'
 import { auditEventsTable, oauthClientsTable, oauthCodesTable, oauthConsentsTable, oauthRequestsTable, sessionsTable } from '../src/db/schema.js'
 import { sessionOf } from '../src/app/oauth/browser.js'
+import { issueCode } from '../src/app/oauth/grant.js'
 import { Client, createUser, resetDatabase, sha256, signIn, startApp } from './helpers.js'
 
 // the pending /authorize request after sign-in: GET /oauth/requests/:id, POST …/continue and POST …/consent
@@ -304,11 +305,13 @@ describe('POST /oauth/requests/:id/consent', () => {
   test('a wider request adds to the stored consent (rule 29), recorded once', async () => {
     const clientId = await registerApp()
     const {browser, id, user} = await consentStart({scope: 'openid email'}, clientId)
-    await db.insert(oauthConsentsTable).values({userId: user.id, clientId, scopes: ['openid', 'profile']})
+    const [stored] = await db.insert(oauthConsentsTable).values({userId: user.id, clientId, scopes: ['openid', 'profile']}).returning()
     await browser.post(`/oauth/requests/${id}/consent`, {allow: true})
     const {consents, events} = await rows()
     assert.deepEqual(consents[0]?.scopes, ['openid', 'profile', 'email'])
     assert.ok(consents[0]?.updatedAt)
+    // the same grant, only wider: tokens issued under the narrower consent keep working (rule 19)
+    assert.equal(consents[0]?.grantId, stored?.grantId)
     assert.deepEqual(events.map((event) => event.details), [{clientId, scopes: 'openid profile email'}])
   })
 
@@ -427,5 +430,28 @@ describe('rate limit', () => {
     assert.equal(over.status, 429)
     assert.ok(over.headers.get('ratelimit-policy'))
     assert.equal((await rows()).codes.length, 0)
+  })
+})
+
+describe('a code always names a consent that covers it (rule 19)', () => {
+  // every caller checks the consent first; this is the guard for one withdrawn or narrowed in between, which no request
+  // can time on purpose, so issueCode is called directly
+  test('no consent, or one narrower than the request: no code is made', async () => {
+    const clientId = await registerApp()
+    const user = await createUser()
+    const session = {userId: user.id, sessionId: crypto.randomUUID(), authTime: new Date()}
+    const request = {
+      clientId, redirectUri: 'https://shop.example/callback', scopes: ['openid', 'email'] as ('openid' | 'email')[], state: undefined,
+      nonce: undefined, codeChallenge: createHash('sha256').update(randomBytes(32).toString('base64url')).digest('base64url'), prompt: [], maxAge: undefined,
+    }
+    await assert.rejects(issueCode(db, session, request), (error: any) => /null value in column "grant_id"/.test(String(error?.cause?.message)))
+    await db.insert(oauthConsentsTable).values({userId: user.id, clientId, scopes: ['openid', 'profile']})
+    await assert.rejects(issueCode(db, session, request), (error: any) => /null value in column "grant_id"/.test(String(error?.cause?.message)))
+    assert.equal((await db.select().from(oauthCodesTable)).length, 0)
+    // and once the consent covers it, the code names that consent
+    await db.update(oauthConsentsTable).set({scopes: ['openid', 'profile', 'email']}).where(eq(oauthConsentsTable.userId, user.id))
+    assert.match(await issueCode(db, session, request), /[?&]code=/)
+    const [[code], [consent]] = await Promise.all([db.select().from(oauthCodesTable), db.select().from(oauthConsentsTable)])
+    assert.equal(code?.grantId, consent?.grantId)
   })
 })

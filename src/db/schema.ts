@@ -247,6 +247,8 @@ export const oauthCodesTable = pgTable('oauth_codes', {
   userId: uuid('user_id').notNull().references(() => usersTable.id, {onDelete: 'cascade'}),
   // every refresh token issued from this code carries it, so a reused code can revoke them all
   familyId: uuid('family_id').defaultRandom().notNull(),
+  // the consent this code was issued under (oauth_consents.grant_id), carried into every token made from it
+  grantId: uuid('grant_id').notNull(),
 
   // /token must present the same one (rule 6) and the verifier for this challenge (rules 2–3)
   redirectUri: text('redirect_uri').notNull(),
@@ -275,6 +277,10 @@ export const oauthConsentsTable = pgTable('oauth_consents', {
   userId: uuid('user_id').notNull().references(() => usersTable.id, {onDelete: 'cascade'}),
   clientId: uuid('client_id').notNull().references(() => oauthClientsTable.id, {onDelete: 'cascade'}),
   scopes: oauthScopeEnum('scopes').array().notNull(),
+  // which consent this is: random, made when the row is inserted and kept when it's widened, so withdrawing and allowing
+  // again is a new grant. every code, refresh token and access token names it, and stops working once it's gone (rule 19).
+  // an identity, not a time: comparing times would need the api's and the database's clocks to agree
+  grantId: uuid('grant_id').defaultRandom().notNull(),
   createdAt: tstz('created_at').defaultNow().notNull(),
   updatedAt: tstz('updated_at').$onUpdate(() => new Date()),
 }, (table) => [
@@ -292,6 +298,8 @@ export const oauthRefreshTokensTable = pgTable('oauth_refresh_tokens', {
   familyId: uuid('family_id').notNull(),
   clientId: uuid('client_id').notNull().references(() => oauthClientsTable.id, {onDelete: 'cascade'}),
   userId: uuid('user_id').notNull().references(() => usersTable.id, {onDelete: 'cascade'}),
+  // the consent the family was issued under; a refresh needs it to still be the person's consent
+  grantId: uuid('grant_id').notNull(),
   // a refresh can narrow these, never widen them (rule 20)
   scopes: oauthScopeEnum('scopes').array().notNull(),
   authTime: tstz('auth_time').notNull(),
