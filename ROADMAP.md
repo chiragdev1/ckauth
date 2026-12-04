@@ -12,7 +12,7 @@ Short-term work, roughly in order. Bracketed IDs such as [B01] point to tests in
 - **Re-run the load test on today's code.** The published capacity figures (21 Oct) are older than sessions and the activity log (2 Nov); until it's re-run, [DEPLOYMENT.md](docs/DEPLOYMENT.md#capacity-what-ckauth-can-handle) carries estimates. Use real accounts (LEARNINGS, Performance), on the VPS in a quiet hour if possible, then replace the estimates with measured figures.
 - Watch the first CI run with the Postgres service. (~~Delete the old `tests` branch and the 23 Oct stash~~: both gone.)
 - **SEO phase 1:**
-  - Deploy the general landing page and its search copy (27 Oct) [O01, O02]. Re-run the SEO audit against it: the page now targets "secure sign-in and user accounts for your website" [O03].
+  - ~~Deploy the general landing page and re-run the SEO audit~~: re-run 4 Dec 2026, 14 → 49/100 [O01, O02 pass]. Name the topic (sign-in, accounts) in the h1 or the line under it [O03].
   - Have a lawyer review the Privacy Policy and Terms, and confirm the operator and Grievance Officer name, the ₹1,000 liability cap, and a city for "Governing law" (it says only "the courts of India").
   - Make the last open retention promise concrete: delete unconfirmed sign-ups after a fixed period (e.g. 30 days). Logs and the activity log now have stated periods.
   - Check that open and click tracking is off for the sending domain in Resend; then the policy can say emails aren't tracked.
@@ -26,17 +26,17 @@ Short-term work, roughly in order. Bracketed IDs such as [B01] point to tests in
   - ~~Pick the email theme~~: Midnight, 6 Nov 2026. Still to do: send a real email to a Gmail inbox on a phone in dark mode to check it.
   - ~~Translate the app into Hindi~~: Hindi was removed on 7 Nov 2026. Any future translation loads on demand, not in the home page's first-load bundle (LEARNINGS, Languages).
   - Verify `chiragdev.com` in Google Search Console and Bing Webmaster Tools (DNS TXT records cover every subdomain), submit `sitemap.xml`, request indexing, and check with Google's Rich Results Test [C10, C11]. Add an IndexNow ping to `deploy.sh` [C12].
-  - Replace the Hostinger parked page on `chiragdev.com` with a portfolio that links to CKAuth [D02].
-  - LCP is still ~2.2 s in the mobile lab [P02]: next steps are a smaller first-screen font load and a CDN [P09].
+  - ~~Replace the Hostinger parked page on `chiragdev.com` with a portfolio that links to CKAuth~~ (live by 4 Dec) [D02].
+  - ~~LCP is still ~2.2 s in the mobile lab~~: 1.3 s on 4 Dec [P02, P03 pass]. TBT measured 56 ms (limit 50) though the JavaScript is flat since 7 Nov: re-measure before chasing a cause [P04].
   - Stop the `/auth/me` + `/auth/refresh` 401 errors on every visit by a signed-out user [B01].
   - Add a CAA record, an AAAA (IPv6) record, COOP/CORP headers and a `/index.html` → `/` redirect [B06, P12, B07, C07].
-  - Set the GitHub repo's homepage, description and topics; link the repo and API docs from the footer; add Person JSON-LD with `sameAs`; ~~add PNG icons and a web manifest~~ (done: `public/manifest.json`, `icon-192/512.png`) [D05, O11, O08, O09].
-  - Self-host Umami analytics, add an external uptime check, count the sign-up funnel, and extend the domain registration to 2+ years with auto-renew [M01–M03, D08].
+  - ~~Set the GitHub repo's homepage and description~~; add topics and align the description with the site's wording; ~~link the repo~~ and link the API docs from the page; add Person JSON-LD with `sameAs`; ~~add PNG icons and a web manifest~~ (done: `public/manifest.json`, `icon-192/512.png`) [D05, O11, O08, O09].
+  - Self-host Umami analytics, add an external uptime check (on `/` and `/api/`; there's no `/api/health`), count the sign-up funnel, and extend the domain registration to 2+ years with auto-renew [M01–M03, D08].
   - Add a DMARC report address (`rua`) now and move to `p=quarantine` after 2–4 clean weeks; register `mail.chiragdev.com` in Google Postmaster Tools [D07].
   - Before any launch post, move to Resend Pro (or confirm a higher daily limit): the free plan stops at 100 emails a day, about 50 sign-ups.
   - Launch posts: Show HN, r/node, r/webdev, dev.to, LinkedIn [M05].
 - **SEO phase 2 (months 1–3):** two articles a month on `chiragdev.com/blog` based on LEARNINGS, cross-posted with canonical links, to earn the first links from other sites [O06, D03].
-- **SEO phase 3 (months 3–12):** API docs as site pages [O06]; landing-page JavaScript under 100 kB gzipped (critical CSS is inlined since 7 Nov 2026) [P03, P06–P08]; listings on curated "awesome" lists; a monthly Search Console review [M04]; HSTS `includeSubDomains` + preload once every subdomain is HTTPS-only [B03].
+- **SEO phase 3 (months 3–12):** API docs as site pages [O06]; landing-page JavaScript under 100 kB gzipped, 123.8 KiB on 4 Dec (critical CSS is inlined since 7 Nov 2026) [P04, P06, P07]; listings on curated "awesome" lists; a monthly Search Console review [M04]; HSTS `includeSubDomains` + preload once every subdomain is HTTPS-only [B03].
 - Move the sender to a CKAuth-branded domain (only `EMAIL_FROM` changes; see "Changing the email domain" in the deployment guide).
 - Investigate why `drizzle-orm`'s release candidate costs about 200 MB of memory to load (upgrade when a fixed release ships).
 - Put Cloudflare (WAF/Turnstile) in front, against botnet-scale credential stuffing; it would also cut response times for distant visitors [P09].

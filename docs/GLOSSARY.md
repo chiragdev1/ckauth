@@ -61,6 +61,8 @@ Plain definitions of the terms used across CKAuth's docs ([README](../README.md)
 
 **HTTPS / TLS.** Encrypted HTTP. TLS is the encryption protocol, and a certificate proves the server owns its domain.
 
+**Post-quantum key exchange (X25519MLKEM768).** The way a TLS connection agrees its secret key, combining today's method (X25519) with one designed to resist future quantum computers (ML-KEM). Caddy and modern browsers turn it on by themselves, so traffic recorded today can't be decrypted later by a quantum computer.
+
 **Proxy / reverse proxy.** A server that sits in front of other servers and forwards requests to them. CKAuth uses Caddy as its reverse proxy.
 
 **Upstream.** From a proxy's point of view, the app it forwards requests to. Caddy's *upstream sockets* are its connections to the API.
@@ -403,6 +405,8 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 | TXT | Free text, used for verification and email rules |
 | MX | Where to deliver email |
 | CAA | Which certificate authorities may issue certificates for the domain |
+
+**RDAP.** The registries' public lookup service for who holds a domain and when it was registered and expires; the modern, machine-readable replacement for WHOIS. The SEO audit uses it to check domain age (D01) and expiry (D08).
 
 **Let's Encrypt / ACME.** A free certificate authority, and the protocol Caddy uses to get certificates from it.
 

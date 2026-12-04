@@ -528,6 +528,15 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Why:** GHSA-2rq8-3rm6-2w8f and GHSA-qhgm-jj2j-75wj describe prototype pollution (an attacker-controlled input changing the base properties every object inherits) in the copy of `turbo-stream`, a data decoder, bundled inside the router. Both are fixed from 8.5.1, and `pnpm audit --prod` now reports nothing.
 - **Scope:** `frontend/package.json`, its lockfile and one budget line. The new router adds about 0.6 KiB to the home page's JavaScript (123.8 to 124.4 KiB; even 8.5.1, the lowest patched version, measured 123.94), so the owner approved raising the first-load budget in `frontend/scripts/check-dist.js` from 124.0 to 124.65 KiB, with a dated comment. Everything else is unchanged.
 
+## 4 Dec 2026 · SEO audit re-run
+**In short:** the SEO audit was re-run against the live site: score 14 → 49/100 (D); 81 (B) once phase 1 is done.
+
+- **Method:** curl, dig, RDAP (the registry lookup for domain data), Lighthouse 12.8.2 (median of 3 runs) and web search. The columns are now "21 Oct" and "4 Dec", both measured on the live site.
+- **Now passing:** the search title and description [O01, O02], the PNG icons and web manifest [O09], the `chiragdev.com` portfolio linking to CKAuth [D02], every accessibility test, the crawl basics (robots.txt, sitemap, real 404s, noindex, canonical) [C01–C06, C09], and mobile LCP/FCP at 1.3 s [P02, P03].
+- **Regressed:** total blocking time is 56 ms (limit 50) [P04]. The JavaScript is flat since 7 Nov, so the cause is unproven.
+- **Measuring fixes:** the page weight [P06] is now measured as `check-dist.js` does (gzip's default level): 123.8 KiB on main, 124.4 after the router update above; the server sends about 129 KiB because Caddy compresses lighter. The uptime-check fix says `/api/`, since there is no `/api/health`. The name-clash tests name CrossKnowledge CKAuth and ContentKeeper CK-Auth [D04, D09].
+- **Docs:** the plan's phase 1 lists only what is left; ROADMAP items struck to match; glossary gained RDAP and post-quantum key exchange; CONTEXT.md's docs index line numbers fixed; OIDC is described as "being built, Beta".
+
 ---
 
 ## Lessons
