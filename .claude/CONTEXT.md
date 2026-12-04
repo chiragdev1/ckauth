@@ -386,14 +386,14 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
 
 | Question | Doc (line) |
 |---|---|
-| Endpoint contract, response format, errors, rate-limit table | `docs/API.md`: Basics 28, rate limits 112, email-link pages 150, endpoints 165, metrics 664, admin 687, flows 915 |
-| Production, VPS, deploy, rollback, secrets, backups | `docs/DEPLOYMENT.md`: how it works 52, first-time setup 114, everyday ops 453 (deploy 457, rollback 472, settings 487, migrations 540, admins 550, logs 586, restore 612), troubleshooting 718, reference 774 |
+| Endpoint contract, response format, errors, rate-limit table | `docs/API.md`: Basics 29, rate limits 113, email-link pages 157, endpoints 172, metrics 673, Sign in with CKAuth 696, admin 966, flows 1202 |
+| Production, VPS, deploy, rollback, secrets, backups | `docs/DEPLOYMENT.md`: how it works 52, first-time setup 114, everyday ops 459 (deploy 463, rollback 478, settings 493, migrations 548, admins 558, logs 596, restore 622), troubleshooting 762, reference 818 |
 | SSH, GitHub deploy keys | `docs/VPS-ACCESS.md` |
-| OIDC design (unbuilt) | `docs/OIDC.md`: decisions 24, flow 56, tokens 167, endpoints 217, storage 233, the 33 security rules 245, code impact 305 |
-| A term | `docs/GLOSSARY.md` (sections: web 21, security 70, OIDC 146, database 216, server 258, frontend 312, hosting 352, logs 405, email 435, SEO 449, legal 534) |
-| SEO scores, tests, plan | `docs/SEO-AUDIT.md` (tests 49, plan 166) |
+| OIDC design (being built, Beta) | `docs/OIDC.md`: decisions 24, flow 56, tokens 167, endpoints 217, storage 233, the 33 security rules 247, code impact 307 |
+| A term | `docs/GLOSSARY.md` (sections: web 21, security 74, OIDC 152, database 242, server 288, frontend 346, hosting 386, logs 443, email 473, SEO 487, legal 572) |
+| SEO scores, tests, plan | `docs/SEO-AUDIT.md` (tests 51, plan 168) |
 | Name, colours, voice, brand files | `docs/BRAND.md` (colours 40, files 87, emails 120) |
-| Why something is the way it is | `LEARNINGS.md` (passwords 13, tokens 22, enumeration 39, concurrency 65, uploads 76, tooling 84, testing 127, performance 176, logging 206, SEO 215, frontend UX 237, process 265) |
+| Why something is the way it is | `LEARNINGS.md` (passwords 13, tokens 22, enumeration 42, email verification 51, concurrency 68, uploads 79, tooling 87, testing 134, performance 190, logging 220, SEO 229, languages 244, frontend UX 254, process 282) |
 | When something changed | `DEVLOG.md` (dated entries, history only) |
 | What's next | `ROADMAP.md` ("Next up", then "Future scope") |
 | Setup, scripts, structure for humans | `README.md` |
