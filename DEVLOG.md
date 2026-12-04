@@ -522,6 +522,12 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Privacy Policy:** says what the grant ID is for. CORS for browser apps waits for M5.
 - **Tests:** `test/oauth-userinfo.test.ts` (26) plus grant-ID cases in the token, consent and schema tests; every check was broken once on purpose and caught. A security review and a code review ran before shipping.
 
+## 4 Dec 2026 · Frontend router security update
+**In short:** `react-router` moved from 8.5.0 to 8.5.3 to clear two high-severity advisories, with no behaviour change.
+
+- **Why:** GHSA-2rq8-3rm6-2w8f and GHSA-qhgm-jj2j-75wj describe prototype pollution (an attacker-controlled input changing the base properties every object inherits) in the copy of `turbo-stream`, a data decoder, bundled inside the router. Both are fixed from 8.5.1, and `pnpm audit --prod` now reports nothing.
+- **Scope:** `frontend/package.json`, its lockfile and one budget line. The new router adds about 0.6 KiB to the home page's JavaScript (123.8 to 124.4 KiB; even 8.5.1, the lowest patched version, measured 123.94), so the owner approved raising the first-load budget in `frontend/scripts/check-dist.js` from 124.0 to 124.65 KiB, with a dated comment. Everything else is unchanged.
+
 ---
 
 ## Lessons

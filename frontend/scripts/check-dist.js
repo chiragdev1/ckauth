@@ -28,7 +28,10 @@ const kib = bytes => (bytes / 1024).toFixed(1)
 // 30 Nov 2026: sign in with ckauth's /authorize/consent and /authorize/error routes (M2b), approved by the owner. after
 // trimming (no useSearchParams anywhere, which pulled router code into the shared chunk; the request-id check in its own
 // import-free module), home JS 123.5 → 123.8. a quarter KiB above: initialJs 123.75 → 124.0
-const budgets = { initialJs: 124.0, lazyChunk: 30, homeHtml: 19.35 }
+// 4 Dec 2026: react-router 8.5.0 → 8.5.3 for two high-severity advisories (prototype pollution), approved by the owner.
+// home JS 123.8 → 124.4 (8.5.1, the lowest patched version, was 123.94: inside the warning, and the next update would
+// hit the same wall). a quarter KiB above: initialJs 124.0 → 124.65
+const budgets = { initialJs: 124.65, lazyChunk: 30, homeHtml: 19.35 }
 // with tight budgets the warning has to come early: 0.1 KiB is about one new section's worth of classes
 const warnWhenLeft = 0.1
 
