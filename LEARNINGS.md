@@ -240,6 +240,9 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **"Unused JavaScript" was mostly a menu nobody signed-out could open.** The account dropdown pulled Radix and Floating UI (the library that positions popups) into the bundle every visitor downloads.
   → Lazy-load it (`React.lazy`), so only signed-in users fetch it.
   **Rule:** UI only some users see (signed-in menus, dialogs, editors) goes in a lazy chunk if it brings a library with it.
+- **A blanket CORP header would have broken the emails.** `Cross-Origin-Resource-Policy: same-origin` on every response stops other sites loading our files, and mail apps load the email icons (`/email/*.png`) from their own pages, so every icon would have shown as broken.
+  → `cross-origin` on `/email/*` and `/og.png`, `same-origin` elsewhere, with a static check that fails if the email icons leave the shared list.
+  **Rule:** before a blanket security header, list who loads your files from other sites (mail apps, link previews, partners).
 
 ## Languages
 

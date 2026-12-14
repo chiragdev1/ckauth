@@ -3,6 +3,11 @@
 ckauth.chiragdev.com {
 	encode zstd gzip
 
+	# one url per page (docs/SEO-AUDIT.md C07): "/index.html" is the home page under a second name that search engines
+	# would index twice. the web container serves "/" from index.html without changing the path, so this never loops.
+	# here, not in frontend/Caddyfile, so it ships with the headers below in the one file both deploys copy
+	redir /index.html / 301
+
 	# /api/auth/sign-in -> ckauth-api:8080/auth/sign-in, same rewrite as the vite dev proxy
 	handle_path /api/* {
 		reverse_proxy ckauth-api:8080 {
@@ -35,6 +40,18 @@ ckauth.chiragdev.com {
 		Content-Security-Policy "default-src 'self'; img-src 'self' data: blob: https://ik.imagekit.io; style-src 'self' 'unsafe-inline'; script-src 'self' 'sha256-jz767lDpfSctHKI30WlmhVXmEec4TZVh3nx1B0CVeDo='; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 		-Server
 	}
+
+	# cross-origin isolation (docs/SEO-AUDIT.md B07). COOP cuts every window link between a ckauth page and other sites,
+	# but not on the sign-in chain: "sign in with ckauth" in a popup needs the popup to keep its link to the app that
+	# opened it (docs/OIDC.md, rule 9). api responses aren't pages, so COOP means nothing there
+	@isolated not path /api/* /sign-in /sign-up /authorize/*
+	header @isolated Cross-Origin-Opener-Policy "same-origin"
+	# CORP stops other sites embedding ckauth's files, except the ones made to be shown elsewhere: email icons
+	# (mail apps load them from their own pages, src/utils/email-layout.ts) and the link-preview image
+	@shared path /email/* /og.png
+	header @shared Cross-Origin-Resource-Policy "cross-origin"
+	@own not path /email/* /og.png
+	header @own Cross-Origin-Resource-Policy "same-origin"
 
 	log {
 		output stdout

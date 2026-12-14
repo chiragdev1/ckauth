@@ -537,6 +537,16 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Measuring fixes:** the page weight [P06] is now measured as `check-dist.js` does (gzip's default level): 123.8 KiB on main, 124.4 after the router update above; the server sends about 129 KiB because Caddy compresses lighter. The uptime-check fix says `/api/`, since there is no `/api/health`. The name-clash tests name CrossKnowledge CKAuth and ContentKeeper CK-Auth [D04, D09].
 - **Docs:** the plan's phase 1 lists only what is left; ROADMAP items struck to match; glossary gained RDAP and post-quantum key exchange; CONTEXT.md's docs index line numbers fixed; OIDC is described as "being built, Beta".
 
+## 4 Dec 2026 · Cross-origin headers and one home URL
+**In short:** the site file now sends COOP and CORP headers and redirects `/index.html` to `/` (SEO audit B07, C07).
+
+- **Redirect:** `redir /index.html / 301` lives in `deploy/ckauth.caddy`, not the web Caddyfile, because `api.yml` and `web.yml` both deploy on a change to that file and both run the live header check; one shared file means whichever finishes first still passes.
+- **COOP** (Cross-Origin-Opener-Policy, cuts window links to other sites) is `same-origin` everywhere except `/api/*`, `/sign-in`, `/sign-up` and `/authorize/*`: a popup sign-in (oidc-client-ts and similar) needs the chain to keep its link to the opener (OIDC.md rule 9).
+- **CORP** (Cross-Origin-Resource-Policy, stops other sites embedding our files) is `same-origin`, except `cross-origin` for `/email/*` and `/og.png`, which mail apps and link previews load from other sites.
+- **Checks:** `check-repo.js` has a static check for all three (each proven to fail once); `check-live-headers.js` checks per path. The live check passes only after this deploys.
+- **Not validated locally:** no Caddy binary here; `deploy.sh` runs `caddy validate` on the VPS before reload.
+- **Docs:** OIDC.md rule 9, DEPLOYMENT, glossary (COOP, CORP), SEO-AUDIT, ROADMAP struck, CONTEXT.md.
+
 ---
 
 ## Lessons

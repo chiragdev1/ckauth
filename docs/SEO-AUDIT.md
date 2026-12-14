@@ -64,7 +64,7 @@ Can search engines fetch the pages, understand which ones matter, and add them t
 | C04 | App screens kept out of search | noindex on sign-in, reset, dashboard… | ❌ | ✅ | X-Robots-Tag: noindex on /sign-in, /dashboard, /privacy and the OIDC /authorize/consent screen | None needed | no |
 | C05 | Content is in the HTML without JavaScript | 300+ words in the raw HTML | ❌ | ✅ | 1,062 words prerendered | None needed | no |
 | C06 | Self-referencing canonical URL | Absolute https canonical on / | ❌ | ✅ | https://ckauth.chiragdev.com/ | None needed | no |
-| C07 | One URL per page | /index.html redirects to / | ❌ | ❌ | /index.html still answers 200 (canonical softens it) | Caddy: redir /index.html / 301 | yes |
+| C07 | One URL per page | /index.html redirects to / | ❌ | ❌ | /index.html still answers 200 (canonical softens it) | Done in deploy/ckauth.caddy (Dec 2026); passes once deployed | yes |
 | C08 | HTTP to HTTPS in one permanent hop | One 301/308 | ✅ | ✅ | 308 to https://ckauth.chiragdev.com/ | None needed | no |
 | C09 | Lighthouse SEO score is 100 | 100 on mobile | ❌ | ✅ | 100 on mobile and desktop | None needed | no |
 | C10 | Home page indexed by Google | Shows for a site: search | ❌ | ❌ | Not found in a web search; can't be confirmed without Search Console (C11) | Request indexing in Search Console | yes |
@@ -133,7 +133,7 @@ Does the site follow current security and quality standards? Browsers and search
 | B04 | CSP without unsafe-inline | No unsafe-inline anywhere | ❌ | ❌ | style-src has unsafe-inline (the inlined home CSS now relies on it too) | Hash the inlined CSS; audit Radix/Tailwind inline styles | no |
 | B05 | Standard protective headers | nosniff, frame, referrer, permissions | ✅ | ✅ | All four set at the edge | None needed | no |
 | B06 | CAA record | Only Let's Encrypt may issue | ❌ | ❌ | No CAA record on chiragdev.com or ckauth | One DNS record: 0 issue "letsencrypt.org" | yes |
-| B07 | Cross-origin isolation headers | COOP and CORP set | ❌ | ❌ | Not set | Two headers in ckauth.caddy | yes |
+| B07 | Cross-origin isolation headers | COOP and CORP set | ❌ | ❌ | Not set | Done in deploy/ckauth.caddy (Dec 2026): COOP everywhere except the sign-in chain, which popup sign-in needs; CORP same-origin except email icons and og.png; passes once deployed | yes |
 | B08 | Lighthouse best practices score | 100 | ❌ | ❌ | 96 on both (the B01 console errors) | Fix B01 | yes |
 
 ### Domain trust

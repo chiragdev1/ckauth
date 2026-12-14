@@ -407,8 +407,8 @@ If a run fails, click the red step to read its log, then look up the message in 
 💻 laptop: check the security headers.
 
 ```bash
-curl -sI https://ckauth.chiragdev.com | grep -iE 'strict-transport|content-security|x-frame|referrer'
-# all four should be listed
+node scripts/check-live-headers.js https://ckauth.chiragdev.com
+# "0 failed": the headers every deploy checks, including COOP/CORP per path and the /index.html redirect
 ```
 
 For an outside opinion, run <https://securityheaders.com> and <https://www.ssllabs.com/ssltest/> on the address. Expect an **A** on both.

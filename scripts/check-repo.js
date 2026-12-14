@@ -168,6 +168,24 @@ if(routes.join(' ') !== caddyRoutes.join(' ')) {
   failures.push(`frontend/Caddyfile @app (${caddyRoutes.join(' ')}) doesn't match app.tsx routes (${routes.join(' ')})`)
 }
 
+// cross-origin isolation in deploy/ckauth.caddy (docs/OIDC.md, rule 9): COOP on every page except the sign-in chain,
+// which popup sign-in needs. every oidc page in app.tsx (/authorize/…) and both sign-in pages must stay outside COOP,
+// email icons and the preview image must stay embeddable, and /index.html must redirect. scripts/check-live-headers.js
+// checks the same on the live site after each deploy
+const siteCaddy = readFileSync('deploy/ckauth.caddy', 'utf8')
+const unisolated = (siteCaddy.match(/@isolated not path ([^\n]+)/)?.[1] ?? '').split(/\s+/).filter(Boolean)
+const coversPath = (patterns, path) => patterns.some(pattern => pattern.endsWith('/*') ? path.startsWith(pattern.slice(0, -1)) : pattern === path)
+const signInChain = ['/sign-in', '/sign-up', ...routes.filter(route => route.startsWith('/authorize'))]
+const isolatedChain = signInChain.filter(path => !coversPath(unisolated, path))
+if(!/header @isolated Cross-Origin-Opener-Policy "same-origin"/.test(siteCaddy) || isolatedChain.length) {
+  failures.push(`deploy/ckauth.caddy: COOP must be set on @isolated and skip the sign-in chain (${isolatedChain.join(', ') || 'COOP line missing'}); popup sign-in breaks otherwise (docs/OIDC.md, rule 9)`)
+}
+const embeddable = (siteCaddy.match(/@shared path ([^\n]+)/)?.[1] ?? '').split(/\s+/).filter(Boolean)
+if(!coversPath(embeddable, '/email/logo.png') || !coversPath(embeddable, '/og.png') || !/header @shared Cross-Origin-Resource-Policy "cross-origin"/.test(siteCaddy)) {
+  failures.push('deploy/ckauth.caddy: email icons (/email/*) and /og.png need CORP cross-origin, or mail apps and link previews show broken images')
+}
+if(!/^\s*redir \/index\.html \/ 301$/m.test(siteCaddy)) failures.push('deploy/ckauth.caddy: /index.html must 301 to / (one url per page, docs/SEO-AUDIT.md C07)')
+
 // the api connects as ckauth_api, never as the owner (CLAUDE.md → Deploys): the owner can edit and delete the activity log
 // and drop its triggers. the api service's block runs from "  api:" to the next service at the same indent
 const composeFile = readFileSync('deploy/compose.yml', 'utf8')

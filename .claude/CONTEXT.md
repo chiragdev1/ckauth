@@ -360,7 +360,9 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
   no `res.status(4xx/5xx).json(` in controllers; no `console.` in `src/` outside `src/scripts/` and `migrate.ts`;
   docs/API.md's rate-limit table = the limiters in every `routes.ts` (endpoint, limit, window, key, failures-only);
   committed docs never link to or name an ignored (local-only) file, and `build.js` bundles only committed docs;
-  compares against `origin/main`; Caddyfile `@app` = app.tsx routes; schema.ts needs a drizzle/ change;
+  compares against `origin/main`; Caddyfile `@app` = app.tsx routes; `deploy/ckauth.caddy` keeps COOP off the sign-in
+  chain (`/sign-in`, `/sign-up`, every `/authorize…` route), CORP `cross-origin` on `/email/*` and `/og.png`, and the
+  `/index.html` → `/` 301 (`scripts/check-live-headers.js` checks the same live after each deploy); schema.ts needs a drizzle/ change;
   warnings: code without DEVLOG, routes/models without API.md, pages/routes without `frontend/index.html`, and
   routes/schema/app.tsx/constants/rate-limit/check scripts without `.claude/CONTEXT.md`.
 - Proof numbers: the home page's "How we know it's safe" ledger states `proofNumbers` (`home-copy.ts`: tests, linesCovered,
@@ -390,7 +392,7 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
 | Production, VPS, deploy, rollback, secrets, backups | `docs/DEPLOYMENT.md`: how it works 52, first-time setup 114, everyday ops 459 (deploy 463, rollback 478, settings 493, migrations 548, admins 558, logs 596, restore 622), troubleshooting 762, reference 818 |
 | SSH, GitHub deploy keys | `docs/VPS-ACCESS.md` |
 | OIDC design (being built, Beta) | `docs/OIDC.md`: decisions 24, flow 56, tokens 167, endpoints 217, storage 233, the 33 security rules 247, code impact 307 |
-| A term | `docs/GLOSSARY.md` (sections: web 21, security 74, OIDC 152, database 242, server 288, frontend 346, hosting 386, logs 443, email 473, SEO 487, legal 572) |
+| A term | `docs/GLOSSARY.md` (sections: web 21, security 78, OIDC 156, database 246, server 292, frontend 350, hosting 390, logs 447, email 477, SEO 491, legal 576) |
 | SEO scores, tests, plan | `docs/SEO-AUDIT.md` (tests 51, plan 168) |
 | Name, colours, voice, brand files | `docs/BRAND.md` (colours 40, files 87, emails 120) |
 | Why something is the way it is | `LEARNINGS.md` (passwords 13, tokens 22, enumeration 42, email verification 51, concurrency 68, uploads 79, tooling 87, testing 134, performance 190, logging 220, SEO 229, languages 244, frontend UX 254, process 282) |
