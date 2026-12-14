@@ -341,6 +341,8 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 
 **vCPU / core.** A unit of processing power. CKAuth's VPS has two.
 
+**Swap.** Disk space Linux uses as slow extra memory when RAM runs out. Without it, a memory spike makes Linux stop a process to free memory (the **OOM killer**, "out of memory"), and that could be the database. `vm.swappiness` sets how readily it's used; CKAuth's server has 2 GB and a low setting, 10.
+
 **Steal time.** The share of time a virtual machine is ready to run but has to wait, because other customers on the same physical server are using the real CPU. On a shared VPS it quietly lowers how much work each vCPU does at busy times. `top` shows it as `st`.
 
 **Connection pool.** A fixed set of open database connections that requests take turns using, so each request doesn't pay to open a new one. CKAuth's API uses the `pg` driver's default of 10; when all 10 are busy, the next query waits.
@@ -396,6 +398,12 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 **Docker Compose.** A file (`compose.yml`) that describes several containers and how they connect, so one command starts them all.
 
 **Caddy.** The web server and reverse proxy in front of CKAuth. It gets HTTPS certificates automatically.
+
+**Object storage (Cloudflare R2).** Online storage for whole files, kept in *buckets* and reached over HTTPS instead of as a disk. CKAuth keeps the off-site copy of its backups in a private R2 bucket.
+
+**restic.** A backup program that encrypts files before uploading them, so the storage provider can't read them. Each run saves a *snapshot*; CKAuth deletes snapshots after 13 days.
+
+**Heartbeat (dead man's switch).** A job calls an outside service each time it succeeds, and the service raises the alarm when the calls *stop*. It catches what an error message can't: a job that never ran, or a server that's down. CKAuth's nightly backup uses one.
 
 **Kill switch (feature flag).** A setting that turns a feature on or off without changing the code. `OIDC_ENABLED` is one: while it's off, Sign in with CKAuth's routes aren't mounted, so unfinished work can be merged and deployed "dark" (present in the code but unreachable).
 

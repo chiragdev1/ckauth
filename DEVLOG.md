@@ -547,6 +547,19 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Not validated locally:** no Caddy binary here; `deploy.sh` runs `caddy validate` on the VPS before reload.
 - **Docs:** OIDC.md rule 9, DEPLOYMENT, glossary (COOP, CORP), SEO-AUDIT, ROADMAP struck, CONTEXT.md.
 
+## 14 Dec 2026 · Backups that run, and leave the server
+**In short:** the nightly backup had never been scheduled in production. It is being scheduled now, and each dump will also go to Cloudflare R2, encrypted.
+
+- **Found:** every deploy uploaded `backup.sh`, but the server had no `backups` folder and no cron job, so there was no dump of production. Scheduling it, and the first off-site run, are checked on the server after the deploy (`crontab -l`, then `bash /opt/ckauth/backup.sh`).
+- **Off-site copy:** after the local dump, `backup.sh` encrypts it, `.env` and `api.env` with restic, uploads them and checks the store. The credentials are in `/opt/ckauth/backup.env` (your user only), not in the API's settings. Each step logs its own failure and the rest still run.
+- **Retention:** 13 days, so the policy's 14 hold even after a missed night. Cleanup goes by today's date and runs after a failed dump too (before, a broken backup also stopped the deletion), but never removes the newest copy. Failed dumps no longer leave `.partial` files.
+- **Alert:** a heartbeat (`BACKUP_PING_URL`) after each fully successful run; the outside service alerts when the calls stop. A missing `backup.env` is now a failure.
+- **Restoring:** the guide now repairs what a restore undoes (deleted accounts, changed passwords, signed-out sessions) from the activity log, and `--local-only` keeps a damaged database out of the off-site store.
+- **Checks:** `scripts/checks/backup.test.js` runs the real script with stand-ins for docker, restic and curl (11 injected bugs, all caught); `check-repo.js` compares the script's days with the policy's.
+- **Tested** by hand with restic 0.16.4 and a local store, restore included. The upload to R2 itself needs the bucket, so it's checked on the server after the deploy.
+- **Privacy Policy** (14 Dec) names Cloudflare and the encrypted copy.
+- **Server:** a 2 GB swapfile with `vm.swappiness=10`, so a memory spike doesn't make Linux stop Postgres; `setup-vps.sh` now makes it.
+
 ---
 
 ## Lessons

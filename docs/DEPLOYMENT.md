@@ -433,14 +433,32 @@ Schedule it for 02:30 every night. Run `crontab -e` (choose `nano` if asked), ad
 30 2 * * * bash /opt/ckauth/backup.sh >> /opt/ckauth/backups/backup.log 2>&1
 ```
 
-It keeps 14 days of backups and deletes older ones.
+It keeps 13 days of backups and deletes older ones, so a missed night still keeps the Privacy Policy's 14 days. The newest dump always stays, however old.
 
-**Copy backups off the server.** 💻 laptop. Run this now and then, for example weekly:
+**Copy every backup off the server.** The same script then sends an encrypted copy of the dump, `.env` and `api.env` to Cloudflare R2 ([object storage](GLOSSARY.md#hosting-and-deployment)) with [restic](GLOSSARY.md#hosting-and-deployment). Until you set this up, every run fails with `off-site backup NOT made`.
 
-```bash
-mkdir -p ~/ckauth-backups
-scp 'vps:/opt/ckauth/backups/*.sql.gz' ~/ckauth-backups/
-```
+1. 🌐 Cloudflare dashboard → **R2**: create a **private** bucket, for example `ckauth-backups`. Then create an **R2 API token** with **Object Read & Write**, limited to that bucket. Keep the page open: the secret is shown once.
+2. 🖥️ VPS. Install restic and create the settings file, readable only by you:
+
+   ```bash
+   sudo apt-get update && sudo apt-get install -y restic
+   install -m 600 /dev/null /opt/ckauth/backup.env
+   openssl rand -hex 32                  # the restic password: save it in your password manager FIRST
+   nano /opt/ckauth/backup.env           # fill in the lines from deploy/backup.env.sample
+   ```
+
+   > ⚠️ **Without the restic password, the copies can't be read by anyone, you included.** If the VPS is lost, `backup.env` is lost with it, so your password manager must have the password, the bucket address and a way to sign in to Cloudflare. Save a copy of `.env` and `api.env` there too. The password opens everything in the store, those settings included, so treat it like the server itself.
+
+3. 🖥️ VPS. Create the encrypted store in the bucket (once), then run a backup:
+
+   ```bash
+   (set -a; . /opt/ckauth/backup.env; restic init)
+   bash /opt/ckauth/backup.sh            # ends with "off-site backup ok"
+   ```
+
+4. 🌐 **Get told when it stops.** Create a check at a *heartbeat* service such as [Healthchecks.io](https://healthchecks.io) (period 1 day, grace 2 hours, alerts to your email or phone) and put its address in `backup.env` as `BACKUP_PING_URL`. The script calls it after every fully successful run, and the service alerts you when the calls stop, even if the whole server is down.
+
+Copies are deleted there after 13 days too.
 
 🌐 Also consider **hPanel → VPS → Backups / Snapshots** as an extra layer.
 
@@ -450,7 +468,7 @@ scp 'vps:/opt/ckauth/backups/*.sql.gz' ~/ckauth-backups/
 crontab -l | grep backup.sh      # the schedule is saved
 ```
 
-The next morning, `tail /opt/ckauth/backups/backup.log` shows a new `backup ok` line.
+The next morning, `tail /opt/ckauth/backups/backup.log` shows a new `backup ok` line and an `off-site backup ok` line.
 
 🎉 **Setup is complete.** From now on, Part C covers everything you'll need.
 
@@ -621,23 +639,84 @@ docker compose logs --since 1d api | grep f9de846b-2052-4ccb         # one reque
 
 ### Restoring a backup
 
-> ⚠️ This **replaces** the current database with the backup's contents.
+> ⚠️ This **replaces** the current database with the backup's contents. It also undoes everything since that backup: deleted accounts come back, and changed passwords go back to the old ones. Steps 3 and 6 repair that.
 
-🖥️ VPS:
+🖥️ VPS, in `/opt/ckauth`:
 
 ```bash
 cd /opt/ckauth
-bash backup.sh                                        # 1. back up the current state first, just in case
+bash backup.sh --local-only                           # 1. back up the current state first, just in case
 ls -lh backups/                                       # 2. choose the file to restore
-docker compose stop api                               # 3. nobody writes while restoring
-gunzip -c backups/ckauth-2026-10-21-0230.sql.gz | docker compose exec -T db psql -U ckauth -d ckauth
-docker compose run --rm migrate                       # 4. re-creates ckauth_api and its rights
-docker compose up -d api                              # 5. back online
+docker compose stop api                               #    nobody writes from here on
 ```
 
-To restore from your laptop's copy, first run `scp ~/ckauth-backups/<file> vps:/opt/ckauth/backups/`.
+`--local-only` matters: without it, a damaged or empty database would become the newest off-site copy.
 
-Step 4 matters on a new server: database roles belong to the Postgres server, not to the backup, so a fresh server has no `ckauth_api` until migrate makes it (expect a few `role "ckauth_api" does not exist` errors from step 3 there; they're harmless).
+**3. Save what happened since that backup,** from the activity log. Use the date and time in the file's name (UTC):
+
+```bash
+docker compose exec -T db psql -U ckauth -c "copy (select * from audit_events where created_at >= '2026-12-14 02:30') to stdout" > ~/events-since.tsv
+```
+
+If the database is already lost, skip steps 3 and 6, but after step 5 still sign everyone out: `docker compose exec -T db psql -U ckauth -c 'truncate sessions, oauth_refresh_tokens'`. Deletions since the last backup are then unknown, so check your inbox for people who asked.
+
+**4–5. Restore, then put the API's database role back:**
+
+```bash
+gunzip -c backups/ckauth-2026-12-14-0230.sql.gz | docker compose exec -T db psql -q -U ckauth -d ckauth
+docker compose run --rm migrate
+```
+
+Migrate matters on a new server: database roles belong to the Postgres server, not to the backup, so a fresh server has no `ckauth_api` until migrate makes it (expect a few `role "ckauth_api" does not exist` errors from the restore there; they're harmless).
+
+**6. Repair.** This puts the saved events back, deletes the accounts that had been deleted, clears the passwords that had been changed (those people use "Forgot password"), and signs everyone out. It's all or nothing:
+
+```bash
+{ echo 'begin; create temp table later (like audit_events); copy later from stdin;'
+  cat ~/events-since.tsv
+  printf '%s\n' '\.'
+  cat <<'SQL'
+insert into audit_events select * from later on conflict (id) do nothing;
+delete from users where id in (select target_id from later where action in ('account_deleted', 'user_deleted'));
+update users set password = null where id in (select target_id from later where action in ('password_changed', 'password_reset'));
+delete from sessions;
+delete from oauth_refresh_tokens;
+commit;
+select action, target_id, details, created_at from later where action in ('email_changed', 'role_changed') order by created_at;
+SQL
+} | docker compose exec -T db psql -v ON_ERROR_STOP=1 -U ckauth
+```
+
+The last query lists changes to redo by hand: roles with `manage-users` ([Admins](#admins)), and people whose email address went back to the old one. Accounts created since the backup are gone; those people sign up again.
+
+**7. Back online:**
+
+```bash
+docker compose up -d api
+rm ~/events-since.tsv                                 # it holds personal data
+```
+
+**To restore from the off-site copy** (the server was lost, or its dumps are damaged), fetch a copy first, then follow the steps above. On a new server, first do step 10's item 2 with the **saved** password, and never run `restic init` again:
+
+```bash
+install -d -m 700 ~/ckauth-restore
+(set -a; . /opt/ckauth/backup.env; restic snapshots)                                        # choose one by its date
+(set -a; . /opt/ckauth/backup.env; restic restore <snapshot id> --target ~/ckauth-restore)
+mv ~/ckauth-restore/opt/ckauth/backups/*.sql.gz /opt/ckauth/backups/
+```
+
+Choose by date, from **before** the problem: `latest` may be a copy of the damage. The copy also holds that night's `.env` and `api.env`, in `~/ckauth-restore/opt/ckauth/`; on a new server, move them to `/opt/ckauth/`. Then delete `~/ckauth-restore`: it holds secrets.
+
+**Every quarter, prove a restore works.** Fetch an off-site copy as above, load it into a throwaway database, and count the users. Production isn't touched:
+
+```bash
+cd /opt/ckauth
+docker compose exec -T db createdb -U ckauth restore_test
+gunzip -c backups/<file> | docker compose exec -T db psql -q -v ON_ERROR_STOP=1 -U ckauth -d restore_test
+docker compose exec -T db psql -U ckauth -d restore_test -c 'select count(*) from users'
+docker compose exec -T db dropdb -U ckauth restore_test      # run this even if a line above failed: it's real user data
+rm -r ~/ckauth-restore
+```
 
 ### Adding another site to the VPS
 
@@ -697,7 +776,9 @@ A Hostinger KVM 2 has **2 vCPUs, 8 GB RAM and 100 GB of NVMe disk**. Every CKAut
 
 CPU caps are ceilings, not reservations: when CKAuth is quiet, other sites can use both vCPUs.
 
-**Disk:** about 1–2 GB in total. That's the images (~0.8 GB), the database (a few MB per thousand users), 14 days of backups, and logs (capped at 30 MB per container). That leaves **~95 GB**.
+**Disk:** about 1–2 GB in total. That's the images (~0.8 GB), the database (a few MB per thousand users), 13 days of backups, and logs (capped at 30 MB per container). That leaves **~95 GB**.
+
+**Swap:** a 2 GB file, `/swapfile`, with `vm.swappiness=10`, made by `setup-vps.sh`. It's a safety margin for a memory spike, not extra memory: `free -h` should show it almost unused ([glossary](GLOSSARY.md#server-and-performance)).
 
 **In short:** CKAuth needs about **¼ of the machine** in normal use, and at most **¾ of the CPU and under 1.5 GB of RAM** even when it's being hammered. A couple more small to medium sites (a portfolio, a static site, another small API with its own database) fit comfortably.
 
@@ -826,9 +907,9 @@ Each trip between the US and the server takes about a quarter of a second, and a
 | `deploy/compose.yml` | The CKAuth stack: `db`, `redis`, `migrate`, `api`, `web`, each with CPU/memory caps |
 | `deploy/ckauth.caddy` | Public routing and security headers for `ckauth.chiragdev.com` |
 | `deploy/deploy.sh` | Runs on the VPS during a deploy: `deploy.sh <api\|web> <sha>` |
-| `deploy/backup.sh` | Nightly database dump with 14-day retention |
+| `deploy/backup.sh` | Nightly database dump and its encrypted off-site copy, both kept 13 days |
 | `deploy/edge/` | The shared proxy (`compose.yml`, `Caddyfile`) |
-| `deploy/env.sample`, `deploy/api.env.sample` | Templates for `/opt/ckauth/.env` and `api.env` |
+| `deploy/env.sample`, `deploy/api.env.sample`, `deploy/backup.env.sample` | Templates for `/opt/ckauth/.env`, `api.env` and `backup.env` |
 | `deploy/setup-vps.sh` | One-time server preparation |
 | `.github/workflows/api.yml`, `web.yml` | Build and deploy pipelines (by changed path) |
 | `.github/workflows/deploy.yml` | The deploy job both pipelines share |
@@ -842,7 +923,8 @@ Each trip between the US and the server takes about a quarter of a second, and a
 | `/opt/edge/sites/ckauth.caddy` | Every CKAuth deploy | Don't edit it on the server; edit it in the repo |
 | `/opt/ckauth/compose.yml`, `deploy.sh`, `backup.sh` | Every deploy | Don't edit them on the server; they're overwritten |
 | `/opt/ckauth/.env`, `api.env` | You (step 6) | Secrets. `chmod 660`, `deploy` group only. Not in git |
-| `/opt/ckauth/backups/` | `backup.sh` | 14 days of dumps |
+| `/opt/ckauth/backup.env` | You (step 10) | Secrets for the off-site backup. `chmod 600`, your user only. Not in git |
+| `/opt/ckauth/backups/` | `backup.sh` | 13 days of dumps, and `backup.log` |
 
 ### Ports
 

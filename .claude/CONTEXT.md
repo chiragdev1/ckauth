@@ -362,7 +362,7 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
   committed docs never link to or name an ignored (local-only) file, and `build.js` bundles only committed docs;
   compares against `origin/main`; Caddyfile `@app` = app.tsx routes; `deploy/ckauth.caddy` keeps COOP off the sign-in
   chain (`/sign-in`, `/sign-up`, every `/authorize…` route), CORP `cross-origin` on `/email/*` and `/og.png`, and the
-  `/index.html` → `/` 301 (`scripts/check-live-headers.js` checks the same live after each deploy); schema.ts needs a drizzle/ change;
+  `/index.html` → `/` 301 (`scripts/check-live-headers.js` checks the same live after each deploy); `deploy/backup.sh`'s `KEEP_DAYS` < the days in `legal.tsx`; schema.ts needs a drizzle/ change;
   warnings: code without DEVLOG, routes/models without API.md, pages/routes without `frontend/index.html`, and
   routes/schema/app.tsx/constants/rate-limit/check scripts without `.claude/CONTEXT.md`.
 - Proof numbers: the home page's "How we know it's safe" ledger states `proofNumbers` (`home-copy.ts`: tests, linesCovered,
@@ -376,6 +376,8 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
   runs in OIDC files (paths with oauth/oidc/openid/consent/connected-apps, `src/app/admin/`, `src/scripts/`, admin pages,
   `schema.ts`, `drizzle/*.sql`, `OIDC_*` env keys); elsewhere only consent/pkce/pairwise and auto-approve. Its own tests:
   `scripts/checks/oidc-flags.test.js` (`node --test 'scripts/checks/*.test.js'`, a `check:pr` step before check-repo).
+- Backups: `deploy/backup.sh` (dump → restic upload → cleanup by date → check → heartbeat); tests with stand-in commands in
+  `scripts/checks/backup.test.js`.
   A false positive: fix the detector and add the name to the test's "left alone" list; never add an exemption.
 - `check-dist.js` [133+]: title 50–60 chars with "sign-in", description 140–160, OG tags, one h1, prerendered home,
   empty app.html shell, robots/sitemap, og.png 1200×630, brand PNG hashes, no render-blocking CSS/JS, size budgets
@@ -389,10 +391,10 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
 | Question | Doc (line) |
 |---|---|
 | Endpoint contract, response format, errors, rate-limit table | `docs/API.md`: Basics 29, rate limits 113, email-link pages 157, endpoints 172, metrics 673, Sign in with CKAuth 696, admin 966, flows 1202 |
-| Production, VPS, deploy, rollback, secrets, backups | `docs/DEPLOYMENT.md`: how it works 52, first-time setup 114, everyday ops 459 (deploy 463, rollback 478, settings 493, migrations 548, admins 558, logs 596, restore 622), troubleshooting 762, reference 818 |
+| Production, VPS, deploy, rollback, secrets, backups | `docs/DEPLOYMENT.md`: how it works 52, first-time setup 114, everyday ops 477 (deploy 481, rollback 496, settings 511, migrations 566, admins 576, logs 614, restore 640), troubleshooting 843, reference 899; off-site backups (restic → R2, `/opt/ckauth/backup.env`) in step 10, 418 |
 | SSH, GitHub deploy keys | `docs/VPS-ACCESS.md` |
 | OIDC design (being built, Beta) | `docs/OIDC.md`: decisions 24, flow 56, tokens 167, endpoints 217, storage 233, the 33 security rules 247, code impact 307 |
-| A term | `docs/GLOSSARY.md` (sections: web 21, security 78, OIDC 156, database 246, server 292, frontend 350, hosting 390, logs 447, email 477, SEO 491, legal 576) |
+| A term | `docs/GLOSSARY.md` (sections: web 21, security 78, OIDC 156, database 246, server 292, frontend 352, hosting 392, logs 455, email 485, SEO 499, legal 584) |
 | SEO scores, tests, plan | `docs/SEO-AUDIT.md` (tests 51, plan 168) |
 | Name, colours, voice, brand files | `docs/BRAND.md` (colours 40, files 87, emails 120) |
 | Why something is the way it is | `LEARNINGS.md` (passwords 13, tokens 22, enumeration 42, email verification 51, concurrency 68, uploads 79, tooling 87, testing 134, performance 190, logging 220, SEO 229, languages 244, frontend UX 254, process 282) |
