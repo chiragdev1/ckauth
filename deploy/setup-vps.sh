@@ -14,7 +14,7 @@ EDGE_DIR=/opt/edge
 echo "==> System updates"
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
-DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl git ufw fail2ban unattended-upgrades
+DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl git ufw fail2ban restic unattended-upgrades
 dpkg-reconfigure -f noninteractive unattended-upgrades
 
 echo "==> Docker (official repository)"
@@ -64,6 +64,24 @@ if passwd -S "$ADMIN_USER" | grep -q " L "; then
   echo "    Choose a password for $ADMIN_USER. It is only used for sudo, never for SSH logins."
   passwd "$ADMIN_USER"
 fi
+
+echo "==> Swap (2 GB)"
+# a safety margin: without it a memory spike makes linux kill a process, which could be the database
+if [ -z "$(swapon --show --noheadings)" ]; then
+  if [ ! -e /swapfile ]; then
+    # private before it holds anything: swap can contain passwords and tokens from memory
+    install -m 600 /dev/null /swapfile
+    fallocate -l 2G /swapfile
+    mkswap /swapfile
+  fi
+  swapon /swapfile
+fi
+if [ -e /swapfile ] && ! grep -q '^/swapfile ' /etc/fstab; then
+  printf '\n/swapfile none swap sw 0 0\n' >> /etc/fstab
+fi
+# use it only when memory is really short
+echo 'vm.swappiness=10' > /etc/sysctl.d/99-swappiness.conf
+sysctl -q -p /etc/sysctl.d/99-swappiness.conf
 
 echo "==> App directories"
 # shared by you and github actions through the deploy group; the setgid bit (the leading 2) makes

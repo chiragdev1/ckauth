@@ -7,7 +7,7 @@ import { CONTACT_EMAIL, REPO_URL } from './home-copy.ts'
 // (src/db/schema.ts, rate-limit.ts, auth/utils/constants.ts for cookies, deploy/backup.sh), so change them together.
 // structure follows the usual gdpr / india dpdp act / ccpa checklist; see DEVLOG 27 Oct 2026
 
-const UPDATED = '30 November 2026'
+const UPDATED = '14 December 2026'
 const OPERATOR = 'Chirag Arora'
 
 type Section = { id: string, heading: string, body: ReactNode }
@@ -134,6 +134,7 @@ const privacySections: Section[] = [
           <li><strong>Hostinger</strong> hosts our server, database and logs.</li>
           <li><strong>Resend</strong> delivers our emails, so it receives your email address and the message.</li>
           <li><strong>ImageKit</strong> stores and serves profile photos. When a page shows a photo, your browser loads it from ImageKit, which sees your IP address.</li>
+          <li><strong>Cloudflare</strong> stores copies of our backups. We encrypt them before they leave our server, and Cloudflare doesn't have the key.</li>
         </ul>
         <p><strong>Sites you allow through Sign in with CKAuth</strong> (in beta): when you press Allow, that site receives the random ID we keep for you on its web address, and only what its consent screen listed: your name, your email address (and that it's confirmed), or both. Nothing is sent before you allow it.</p>
         <p>Beyond them, we share data only when the law requires it, or when it's needed to protect the safety of our users or the service. If CKAuth is ever transferred to someone else, your data would move with it under this policy, and we'd tell you beforehand.</p>
@@ -153,7 +154,7 @@ const privacySections: Section[] = [
         <li><strong>Account data:</strong> for as long as your account exists. When you delete it from your dashboard, or ask us to, we remove it from the live database and delete your photo. The activity log's record of the deletion keeps your email address for one year (see below).</li>
         <li><strong>Signed-in devices:</strong> until that device signs out, you sign it out from your dashboard, or its session expires (about a day after it was last used). Ten at most: signing in on an eleventh device removes the one used least recently.</li>
         <li><strong>Unconfirmed sign-ups:</strong> an account whose email was never confirmed is kept until it's confirmed or you ask us to delete it. It can't be used to sign in.</li>
-        <li><strong>Backups:</strong> nightly copies of the database are kept for 14 days, so deleted data disappears from them within 14 days.</li>
+        <li><strong>Backups:</strong> nightly copies of the database, on our server and encrypted at Cloudflare, are kept for at most 14 days, so deleted data disappears from them within 14 days. The one exception: if our backups stop working, we keep the most recent copy until they work again.</li>
         <li><strong>Rate-limit counters:</strong> one hour at most.</li>
         <li><strong>Sign-ins started by another site</strong> (Sign in with CKAuth): the waiting request, with the site's details and what it asked for, is deleted once you answer it. An unanswered one stops working after 10 minutes and is deleted within the following hour.</li>
         <li><strong>Sites you've allowed</strong> through Sign in with CKAuth, and what each may see, and your random ID for each site's web address: until you delete your account. A way to disconnect a single site from your dashboard is coming.</li>

@@ -159,6 +159,13 @@ if(!rule27Files.some(file => file.startsWith('src/app/oidc/')) || !rule27Files.i
 const frontendFiles = committable.filter(file => file.startsWith('frontend/src/') && file.endsWith('.tsx') && existsSync(file))
 failures.push(...checkBetaBadge(new Map(frontendFiles.map(file => [file, readFileSync(file, 'utf8')]))))
 
+// backups must be gone before the privacy policy says they are, with a day to spare for a missed night
+const policyDays = Number(readFileSync('frontend/src/pages/legal.tsx', 'utf8').match(/are kept for at most (\d+) days/)?.[1])
+const backupDays = Number(readFileSync('deploy/backup.sh', 'utf8').match(/^KEEP_DAYS=\$\{KEEP_DAYS:-(\d+)\}$/m)?.[1])
+if(!(backupDays < policyDays)) {
+  failures.push(`deploy/backup.sh keeps backups ${backupDays} days; it must be fewer than the ${policyDays} the privacy policy promises (frontend/src/pages/legal.tsx)`)
+}
+
 // the web Caddyfile's @app list must match the routes in app.tsx, or a route gets a 404 (or a noindex goes missing)
 // /dev/… pages are development only (frontend/scripts/check-dist.js fails a build that ships one), so caddy never serves them
 const routes = [...readFileSync('frontend/src/app.tsx', 'utf8').matchAll(/path: '(\/[^']+)'/g)].map(match => match[1]).filter(route => !route.startsWith('/dev/')).sort()

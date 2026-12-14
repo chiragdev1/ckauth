@@ -130,6 +130,15 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **`pnpm update` left two vulnerable packages.** `body-parser` and `qs` come in through Express, and `pnpm update <name>` only moves direct dependencies.
   → `pnpm update --depth Infinity body-parser qs`, then `pnpm audit` again.
   **Rule:** after updating for an audit, run the audit again. Indirect packages need `--depth Infinity`.
+- **The backups never ran.** The script shipped with every deploy and the guide explained the cron job, so it looked done, but nobody had added the job: from October to 14 Dec 2026 production had no backup at all.
+  → Schedule it and check the server; the script now logs every night whether the off-site copy was made.
+  **Rule:** a manual setup step isn't done until you've seen its output on the server; check for the result (a dated file), not for the script.
+- **restic's default cleanup would have kept every copy forever.** `restic forget` groups snapshots by host and path, and each dump has a new file name, so each was alone in its group and always "the latest".
+  → First `--group-by tags`; then the script picks expired snapshots by date itself, because `--keep-within` counts back from the newest copy, not from today.
+  **Rule:** test a retention rule with data old enough to be deleted; a fresh store can't show that nothing is ever removed.
+- **"14 days" was really 15, and forever if backups broke.** `find -mtime +14` means *more than* 14 whole days, and cleanup ran only after a successful dump. A test with 10-, 15- and 20-day-old copies passed; a 14-day-23-hour one showed it.
+  → Keep fewer days than promised, and clean up whether or not the dump worked.
+  **Rule:** test a limit just inside and just outside its edge, and never make deletion depend on something else succeeding.
 
 ## Testing
 
