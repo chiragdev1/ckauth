@@ -22,6 +22,7 @@ Everything a client needs in order to use the Authentication API. New to some of
 - [Metrics](#post-metricsvisit): count a visit from a tagged link
 - [Sign in with CKAuth (Beta)](#sign-in-with-ckauth-beta): [discovery](#get-well-knownopenid-configuration) · [signing keys](#get-well-knownjwksjson) · [authorize](#get-oauthauthorize) · [the pending request: consent](#the-pending-request-consent-and-sign-in)
 - [Admin endpoints](#admin-endpoints): [stats](#get-adminstats) · [list users](#get-adminusers) · [activity log](#get-adminactivity) · [confirm password](#post-adminreauth) · [invite user](#post-adminusers) · [delete user](#delete-adminusersid)
+- [Health](#get-health): for an uptime monitor
 - [Typical flows](#typical-flows)
 
 ---
@@ -1196,6 +1197,28 @@ Deletes a user and their profile picture. Their sessions end at once: the next r
 | `403` | `Not to be deleted: an admin cannot delete their own account` / `Not to be deleted: an admin cannot delete another admin account` / `Confirm your password to continue` (`REAUTH_REQUIRED`) |
 | `404` | `User not found` |
 | `429` | See [Rate limits](#rate-limits) |
+
+---
+
+## Health
+
+### `GET /health`
+
+Says whether the API can do its job, for an uptime monitor: it runs one small query against the database. (`GET /` only says that the process is running, so it stays `200` while the database is down.) No authentication and no rate limit. Calls within 5 seconds share one answer, so a flood of them can't reach the database. `HEAD` works too.
+
+**Response: `200`**, with `Cache-Control: no-store`:
+
+```json
+{ "success": true, "message": "Healthy", "data": null }
+```
+
+**Errors**
+
+| Status | Message |
+|---|---|
+| `503` | `Service unavailable`: the database refused the query or didn't answer within 2 seconds. The reason is only in the server's log. |
+
+Redis isn't part of the answer: without it, sign-in still works but rate limits stop counting.
 
 ---
 
