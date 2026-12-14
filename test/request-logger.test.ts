@@ -83,6 +83,11 @@ describe('logLevelFor', () => {
     // a wrong password is still worth a line
     assert.equal(level(401, '/auth/sign-in', '/sign-in'), 'info')
   })
+
+  test('a passing health check is debug, a failing one an error', () => {
+    assert.equal(level(200, '/health', '/health'), 'debug')
+    assert.equal(level(503, '/health', '/health'), 'error')
+  })
 })
 
 describe('X-Request-Id', () => {

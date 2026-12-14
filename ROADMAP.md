@@ -31,7 +31,7 @@ Short-term work, roughly in order. Bracketed IDs such as [B01] point to tests in
   - Stop the `/auth/me` + `/auth/refresh` 401 errors on every visit by a signed-out user [B01].
   - Add a CAA record (`letsencrypt.org` and `sectigo.com`, Caddy's fallback) and an AAAA (IPv6) record [B06, P12]. ~~COOP/CORP headers and a `/index.html` → `/` redirect~~ (done in `deploy/ckauth.caddy`, Dec 2026) [B07, C07].
   - ~~Set the GitHub repo's homepage and description~~; add topics and align the description with the site's wording; ~~link the repo~~ and link the API docs from the page; add Person JSON-LD with `sameAs`; ~~add PNG icons and a web manifest~~ (done: `public/manifest.json`, `icon-192/512.png`) [D05, O11, O08, O09].
-  - Self-host Umami analytics, add an external uptime check (on `/` and `/api/`; there's no `/api/health`), count the sign-up funnel, and extend the domain registration to 2+ years with auto-renew [M01–M03, D08].
+  - Self-host Umami analytics, add an external uptime check (on `/` and `/api/health`), count the sign-up funnel, and extend the domain registration to 2+ years with auto-renew [M01–M03, D08].
   - Add a DMARC report address (`rua`) now and move to `p=quarantine` after 2–4 clean weeks; register `mail.chiragdev.com` in Google Postmaster Tools [D07].
   - Before any launch post, move to Resend Pro (or confirm a higher daily limit): the free plan stops at 100 emails a day, about 50 sign-ups.
   - Launch posts: Show HN, r/node, r/webdev, dev.to, LinkedIn [M05].

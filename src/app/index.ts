@@ -4,6 +4,7 @@ import type {Express, Request, Response} from 'express'
 
 import { authRouter } from './auth/routes.js';
 import { adminRouter } from './admin/routes.js';
+import { healthRouter } from './health/routes.js';
 import { metricsRouter } from './metrics/routes.js';
 import { devRouter } from './dev/routes.js';
 import { wellKnownRouter } from './oidc/routes.js';
@@ -51,6 +52,9 @@ export function createExpressApplication(): Express {
     app.use('/dev', devRouter)
   }
 
+  // GET / says node is running (docker's healthcheck and the deploy's smoke test); GET /health says it can do its job.
+  // docker stays on /, or a database outage would mark a working api unhealthy and block the deploy that might fix it
+  app.use(healthRouter)
   app.get("/", (req: Request, res: Response)=> {
     return res.status(200).json({
       message: "Express Application is running"

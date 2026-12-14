@@ -51,6 +51,10 @@ export function logLevelFor(req: Request, res: ServerResponse, err?: Error): Lev
   if(res.statusCode === 401 && (route === '/auth/me' || route === '/auth/refresh')) {
     return 'debug'
   }
+  // the uptime monitor asks every minute or so; a passing check isn't news, and a failing one is a 503, above
+  if(route === '/health') {
+    return 'debug'
+  }
   return 'info'
 }
 

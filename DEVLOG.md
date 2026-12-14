@@ -571,6 +571,17 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Tested** with Caddy 2.11.9, both files together, 7 requests (two with the API down): 8 log lines with a token before, 0 after.
 - **Docs:** DEPLOYMENT.md has "The shared proxy's own config" (deploys don't copy `deploy/edge/Caddyfile`; install it by hand, then recreate the container to erase old logs); LEARNINGS.md has the lesson.
 
+## 14 Dec 2026 · A health check for the uptime monitor
+**In short:** `GET /health` (`/api/health` in production) answers 200 only if the database answers, so an outside monitor can tell "the site is up" from "the site works".
+
+- **Why:** `GET /` answers 200 even while the database is down, so a monitor pointed at it would stay green during an outage.
+- **How:** `/health` runs `select 1` on the app's own connection pool and answers 503 `Service unavailable` if the database refuses or takes more than 2 seconds. The response never says what failed; the log does. A passing check is logged at debug, a 503 as an error.
+- **No login, no rate limit:** a monitor calls for ever and a 429 would be a false alarm. Callers share one running query and its answer for 5 seconds instead.
+- **Redis is not checked:** limits fail open and sign-in still works without it.
+- **Docker's healthcheck and the deploy smoke test stay on `/`:** otherwise a database outage would mark a working API unhealthy and block the deploy that might fix it.
+- **Tests:** `test/health.test.ts` plus one in `request-logger.test.ts`; six deliberate breaks, each caught. Also run on a real server with a working, a refusing and a hanging database. Gap: the 10 s `query_timeout` that clears a stuck query was added after those runs and has no test of its own.
+- **After the deploy:** point the uptime monitor at `https://ckauth.chiragdev.com/api/health`; before, it reports a 404.
+
 ---
 
 ## Lessons
