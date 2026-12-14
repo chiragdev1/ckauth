@@ -559,6 +559,8 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Tested** by hand with restic 0.16.4 and a local store, restore included. The upload to R2 itself needs the bucket, so it's checked on the server after the deploy.
 - **Privacy Policy** (14 Dec) names Cloudflare and the encrypted copy.
 - **Server:** a 2 GB swapfile with `vm.swappiness=10`, so a memory spike doesn't make Linux stop Postgres; `setup-vps.sh` now makes it.
+- **Proven on the server, later that day:** the cron job is in place, the first off-site backup succeeded, and the Healthchecks.io alert is on. A copy fetched from R2 loaded into a throwaway database without errors, with the same number of users as production.
+- **Dependencies:** `cross-spawn` 7.0.6 → 7.1.2 in the lockfile, which clears three GitHub alerts (one critical, two high). They affect Windows only, and the package is only used by `tsc-watch` in development.
 
 ---
 
