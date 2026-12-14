@@ -1,6 +1,21 @@
 {
 	# used for Let's Encrypt expiry notices
 	email {$ACME_EMAIL:admin@chiragdev.com}
+
+	# caddy's own log, for every site: startup, certificates, and each request that failed (a 502 while a container
+	# restarts), with its full url. urls can carry one-time tokens, so they are masked exactly as in ckauth.caddy's log.
+	# deploys don't copy this file: after changing it, install it by hand (docs/DEPLOYMENT.md, "The shared proxy's own config")
+	log default {
+		output stderr
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp `(\?).*|(/)[^/?]{32,}` "$1$2:redacted"
+				request>headers>Referer delete
+				resp_headers>Location delete
+			}
+		}
+	}
 }
 
 # one file per project, e.g. sites/ckauth.caddy, sites/portfolio.caddy

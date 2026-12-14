@@ -193,6 +193,17 @@ if(!coversPath(embeddable, '/email/logo.png') || !coversPath(embeddable, '/og.pn
 }
 if(!/^\s*redir \/index\.html \/ 301$/m.test(siteCaddy)) failures.push('deploy/ckauth.caddy: /index.html must 301 to / (one url per page, docs/SEO-AUDIT.md C07)')
 
+// caddy must not log one-time tokens: email links carry them in the query, the api's paths in a segment. the site's log
+// records every request and the proxy's default log every failed one, so both need the same url filter
+const uriFilter = 'request>uri regexp `(\\?).*|(/)[^/?]{32,}` "$1$2:redacted"'
+for(const file of ['deploy/ckauth.caddy', 'deploy/edge/Caddyfile']) {
+  const blocks = readFileSync(file, 'utf8').split(/^\tlog\b[^\n]*\{$/m).slice(1).map(rest => rest.split(/^\t\}$/m)[0])
+  if(!blocks.length || !blocks.every(block => block.split('\n').some(line => line.trim() === uriFilter))) {
+    failures.push(`${file}: every log block needs the line ${uriFilter}, or one-time tokens in urls reach the logs`)
+  }
+}
+if(!/^\tlog default \{$/m.test(readFileSync('deploy/edge/Caddyfile', 'utf8'))) failures.push('deploy/edge/Caddyfile: the filter must be on "log default", which is where caddy writes failed requests')
+
 // the api connects as ckauth_api, never as the owner (CLAUDE.md → Deploys): the owner can edit and delete the activity log
 // and drop its triggers. the api service's block runs from "  api:" to the next service at the same indent
 const composeFile = readFileSync('deploy/compose.yml', 'utf8')

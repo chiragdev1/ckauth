@@ -55,6 +55,17 @@ ckauth.chiragdev.com {
 
 	log {
 		output stdout
-		format console
+		# email links carry one-time tokens, in the query (/reset-password?token=) and in the api's paths
+		# (/api/auth/reset-password/<token>), so a logged url loses its query and every long path segment, like the api's own
+		# log (src/app/middlewares/request-logger.ts). caddy hides cookies and Authorization by itself.
+		# failed requests (a 502) are also logged by the shared proxy's default logger: deploy/edge/Caddyfile has the same filter
+		format filter {
+			wrap console
+			fields {
+				request>uri regexp `(\?).*|(/)[^/?]{32,}` "$1$2:redacted"
+				request>headers>Referer delete
+				resp_headers>Location delete
+			}
+		}
 	}
 }

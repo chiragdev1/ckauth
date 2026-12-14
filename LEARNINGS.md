@@ -234,6 +234,9 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **The default access log would have written every session cookie.** pino-http's default `req` serializer logs all headers, and `cookie` holds the access and refresh JWTs. Logging `req.url`, as most examples do, would also have stored every single-use token, since they travel in paths (`/verify-email/:token`). Caught while writing the logger, before it shipped.
   → An allow-list of six fields, the route template instead of the URL, and `redact` as a second line of defence.
   **Rule:** a logger's fields are an allow-list; never log a whole request, headers object or URL on an auth server.
+- **The proxy in front logged the tokens the API was careful not to.** Caddy's access log wrote every address in full, including `/reset-password?token=…` and `/api/auth/reset-password/<token>`, while the Privacy Policy said our logs never do. Found on 14 Dec 2026 by running the real site file locally with made-up tokens. A second log did it too: a request that fails (a `502` while the API restarts) also goes to Caddy's default logger, which the site's `log` block doesn't control.
+  → The same filter on both logs (`deploy/ckauth.caddy`, `deploy/edge/Caddyfile`), and `check-repo.js` fails if either loses it.
+  **Rule:** a "never log this" rule covers every program the request passes through, and its failure path. Test it by sending a fake secret and searching all the logs for it.
 
 ## SEO
 
