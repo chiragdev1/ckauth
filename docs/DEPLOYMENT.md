@@ -827,6 +827,30 @@ Each trip between the US and the server takes about a quarter of a second, and a
 
 **If you outgrow this:** a botnet is the one case the app can't absorb on its own. Put Cloudflare in front, either as a proxy with a WAF or with Turnstile on the sign-in form. Beyond ~2,000 people online at once, move to a KVM 4 (4 vCPUs) and raise the API's CPU cap.
 
+### The shared proxy's own config
+
+Deploys copy CKAuth's site file, but **not** `deploy/edge/Caddyfile`, because every site on the server shares it. After changing it, install it by hand. `cat … >` writes into the existing file, so the running container, which has that file mounted, sees the change.
+
+```bash
+# 💻 your computer, in the repo
+scp deploy/edge/Caddyfile vps:/tmp/edge-Caddyfile
+
+# 🖥️ the server
+cd /opt/edge
+cp Caddyfile Caddyfile.old                      # to go back: cat Caddyfile.old > Caddyfile, then reload
+cat /tmp/edge-Caddyfile > Caddyfile
+docker compose exec -T caddy caddy validate --config /etc/caddy/Caddyfile
+docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+```
+
+> **Link tokens stay out of the logs.** Email links carry one-time tokens in their addresses, so both log settings (`log` in `ckauth.caddy`, `log default` in the `Caddyfile`) mask the query string and any long part of the path. A new site file with its own `log` block needs the same filter if its addresses carry secrets.
+
+**Erasing old proxy logs**, once, after both files with that filter are live: Docker deletes a container's logs with the container, so replace it. Every site is unreachable for a few seconds; certificates are in a volume and survive.
+
+```bash
+cd /opt/edge && docker compose up -d --force-recreate caddy
+```
+
 ### Keeping the server up to date
 
 - **Security updates** install automatically every day (`unattended-upgrades`).
@@ -919,7 +943,7 @@ Each trip between the US and the server takes about a quarter of a second, and a
 
 | Path | Created by | Notes |
 |---|---|---|
-| `/opt/edge/compose.yml`, `Caddyfile` | You (step 4) | Changes rarely |
+| `/opt/edge/compose.yml`, `Caddyfile` | You (step 4) | Changes rarely; see [The shared proxy's own config](#the-shared-proxys-own-config) |
 | `/opt/edge/sites/ckauth.caddy` | Every CKAuth deploy | Don't edit it on the server; edit it in the repo |
 | `/opt/ckauth/compose.yml`, `deploy.sh`, `backup.sh` | Every deploy | Don't edit them on the server; they're overwritten |
 | `/opt/ckauth/.env`, `api.env` | You (step 6) | Secrets. `chmod 660`, `deploy` group only. Not in git |

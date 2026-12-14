@@ -562,6 +562,15 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Proven on the server, later that day:** the cron job is in place, the first off-site backup succeeded, and the Healthchecks.io alert is on. A copy fetched from R2 loaded into a throwaway database without errors, with the same number of users as production.
 - **Dependencies:** `cross-spawn` 7.0.6 → 7.1.2 in the lockfile, which clears three GitHub alerts (one critical, two high). They affect Windows only, and the package is only used by `tsc-watch` in development.
 
+## 14 Dec 2026 · Caddy's logs hid no tokens
+**In short:** Caddy wrote the one-time tokens in email links to its logs in full. Both logs now mask them. Production changes only after the manual steps in the PR.
+
+- **Found** by running the real site file locally with made-up tokens: `/reset-password?token=...` and `/api/auth/reset-password/<token>` appeared whole in the site's access log and, for failed requests (a `502` while the API is down), in the shared proxy's default log. The Privacy Policy says our logs never record full addresses. Severity medium: readable only with access to the server's Docker logs; reset links last 15 minutes, admin invites 72 hours.
+- **Fix:** the same `format filter` on `log` in `deploy/ckauth.caddy` (console) and on `log default` in `deploy/edge/Caddyfile` (json): the query string and path segments of 32+ characters become `:redacted`, and `Referer` and `Location` are deleted. The access log is kept, masked, because it is still needed for debugging. The proxy filter also masks other sites' error logs.
+- **Check:** `check-repo.js` fails if either file loses the filter or it is not on `log default` (all three cases proved by breaking them).
+- **Tested** with Caddy 2.11.9, both files together, 7 requests (two with the API down): 8 log lines with a token before, 0 after.
+- **Docs:** DEPLOYMENT.md has "The shared proxy's own config" (deploys don't copy `deploy/edge/Caddyfile`; install it by hand, then recreate the container to erase old logs); LEARNINGS.md has the lesson.
+
 ---
 
 ## Lessons
