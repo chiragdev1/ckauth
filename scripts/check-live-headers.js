@@ -37,6 +37,34 @@ for (const path of ['/', '/api/']) {
   }
 }
 
+// headers that differ by path (deploy/ckauth.caddy, frontend/Caddyfile): cross-origin isolation everywhere except the
+// sign-in chain, which popup sign-in needs (docs/OIDC.md, rule 9); images made to be shown on other sites; one url per page
+const pathRules = [
+  ['/', 'cross-origin-opener-policy', value => value === 'same-origin', 'same-origin'],
+  ['/', 'cross-origin-resource-policy', value => value === 'same-origin', 'same-origin'],
+  ['/api/', 'cross-origin-resource-policy', value => value === 'same-origin', 'same-origin'],
+  ['/dashboard', 'cross-origin-opener-policy', value => value === 'same-origin', 'same-origin'],
+  ['/sign-in', 'cross-origin-opener-policy', value => value === null, 'absent (popup sign-in)'],
+  ['/authorize/consent', 'cross-origin-opener-policy', value => value === null, 'absent (popup sign-in)'],
+  ['/email/logo.png', 'cross-origin-resource-policy', value => value === 'cross-origin', 'cross-origin (mail apps load it)'],
+  ['/og.png', 'cross-origin-resource-policy', value => value === 'cross-origin', 'cross-origin (link previews load it)'],
+]
+for (const [path, name, ok, want] of pathRules) {
+  try {
+    const value = (await fetch(`${site}${path}`, { redirect: 'manual' })).headers.get(name)
+    if (!ok(value)) failures.push(`${path}: ${name} is ${value === null ? 'missing' : `"${value}"`}, want ${want}`)
+  } catch (error) {
+    failures.push(`${path}: could not fetch (${error.message})`)
+  }
+}
+try {
+  const response = await fetch(`${site}/index.html`, { redirect: 'manual' })
+  const location = response.headers.get('location')
+  if (response.status !== 301 || location !== '/') failures.push(`/index.html: ${response.status} to ${location ?? 'nowhere'}, want 301 to / (one url per page)`)
+} catch (error) {
+  failures.push(`/index.html: could not fetch (${error.message})`)
+}
+
 for (const failure of failures) console.log(`  FAIL  ${failure}`)
-console.log(`security headers: ${failures.length} failed (${site}, / and /api/)`)
+console.log(`security headers: ${failures.length} failed (${site}, / and /api/, ${pathRules.length + 1} per-path checks)`)
 process.exit(failures.length ? 1 : 0)

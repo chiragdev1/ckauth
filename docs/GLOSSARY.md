@@ -57,6 +57,10 @@ Plain definitions of the terms used across CKAuth's docs ([README](../README.md)
 
 **Fetch Metadata.** Headers the browser adds to every request to say where it came from. `Sec-Fetch-Site` is `same-origin`, `same-site`, `cross-site` or `none` (typed or bookmarked). The API refuses any write that isn't `same-origin` (`src/app/middlewares/refuse-cross-site.ts`), and falls back to the `Origin` header in older browsers.
 
+**COOP (Cross-Origin-Opener-Policy).** A response header that cuts the link between a page and any window of another site that opened it or that it opens, so neither can reach into the other. CKAuth sends `same-origin` on every page except the sign-in chain, where a sign-in popup needs that link back to the app that opened it.
+
+**CORP (Cross-Origin-Resource-Policy).** A response header that says which sites may embed a file, such as an image. CKAuth sends `same-origin` except on email icons and the link-preview image, which other sites' pages (mail apps, chat apps) load on purpose.
+
 **CORS (Cross-Origin Resource Sharing).** Rules that let a page on one origin call an API on another. CKAuth doesn't need CORS, because the web app and the API share one origin.
 
 **HTTPS / TLS.** Encrypted HTTP. TLS is the encryption protocol, and a certificate proves the server owns its domain.
