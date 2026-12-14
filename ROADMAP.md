@@ -40,7 +40,7 @@ Short-term work, roughly in order. Bracketed IDs such as [B01] point to tests in
 - Move the sender to a CKAuth-branded domain (only `EMAIL_FROM` changes; see "Changing the email domain" in the deployment guide).
 - Investigate why `drizzle-orm`'s release candidate costs about 200 MB of memory to load (upgrade when a fixed release ships).
 - Put Cloudflare (WAF/Turnstile) in front, against botnet-scale credential stuffing; it would also cut response times for distant visitors [P09].
-- Automated database backups stored off the server: built 14 Dec 2026 (`deploy/backup.sh`, restic to Cloudflare R2). Still to do: a real test restore every quarter (a backup that has never been restored isn't proof); the missed-backup alert is in the script and needs a Healthchecks.io address in `backup.env`.
+- Repeat the test restore of an off-site backup every quarter (a backup that has never been restored isn't proof): first passed 14 Dec 2026, next due mid-March 2027. Steps: "Restoring a backup" in the [deployment guide](docs/DEPLOYMENT.md#restoring-a-backup).
 - Fix the known limitations listed in [README.md](README.md#known-limitations) (the one list of them), starting with malformed JSON returning 500.
 
 ## Future scope
