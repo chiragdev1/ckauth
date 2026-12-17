@@ -252,6 +252,9 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **The email mask erased the stack traces.** The first version of that serializer also masked stack frames, and pnpm's install paths (`.pnpm/pg-protocol@1.16.0/…/parser.js`) look like an email, so every frame inside pg, Drizzle and Express became `[email]`. The tests only checked that the email was gone, never that nothing else was. Found by review before it shipped.
   → Frames are left alone (V8 writes them from code), and the pattern allows no `/` around the `@`.
   **Rule:** a mask goes only on fields that can hold user data, and its tests include a near-miss that must come out unchanged.
+- **Alarm timings were misread while testing them.** A heartbeat (dead man's switch) only alarms after its period plus its grace (here 1 + 5 minutes), and a test alert's "resolved" waits for Alertmanager's next `group_interval`; adding the same test alert twice (same labels) extended it instead of making a new one, so its "resolved" came 10 minutes later instead of 5, and a 5 minute 38 second stop looked too short until the emails were checked.
+  → The proof waited for both checks to email "down" and "back up", which exposed the gap that an alert-path outage shorter than about 5 to 6 minutes sends no alarm.
+  **Rule:** work out each alarm's expected time from its settings before the test, run it longer than period + grace, add a test alert once, and judge by what arrived, not by the clock; an alarm you haven't seen fire is a guess.
 
 ## SEO
 

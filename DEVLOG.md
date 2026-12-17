@@ -608,6 +608,15 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Docs:** ROADMAP "Observability, next layer" and Future scope rewritten; glossary gains Alertmanager, ntfy and SSH tunnel, and the heartbeat and Grafana entries mention the new setup.
 - **Open point:** filtered logs have no IPs, so CERT-In's 180 days may still need the full logs before hosting other people's users.
 
+## 17 Dec 2026 · Self-hosted monitoring deployed, alarms proven
+**In short:** the monitoring stack now runs on the VPS, and every alarm was tested by breaking something on purpose.
+
+- **Deployed:** six containers in `/opt/monitoring` (from a separate private repo, with its own `deploy.sh`): a read-only Docker API proxy (writes are refused with 403), Alloy, Prometheus, Loki, Alertmanager and Grafana. All run as non-root with a read-only filesystem, `cap_drop: ALL` and memory caps; Grafana listens on `127.0.0.1` only and is reached with `ssh -L 3000:localhost:3000`. API logs reach Loki with no email or IP. The site kept answering 200 with monitoring stopped.
+- **Two dead man's switches:** `Watchdog` (a Prometheus rule) and `LokiWatchdog` (a Loki rule, since Loki has its own path to Alertmanager). Alertmanager pings a separate Healthchecks.io check for each every minute (period 1 minute, grace 5 minutes, alerts by email, not ntfy, so an ntfy outage can't silence both). A `LokiAlertsNotDelivered` rule fires when Loki's sends to Alertmanager failed in the last 10 minutes.
+- **Alarms proven:** a test alert reached the phone in about 30 seconds and resolved about 10 minutes later. Stopping Alertmanager for 5 minutes 38 seconds made both Healthchecks checks email "down" within about 6 minutes and "back up" after the restart. After the restart a `LokiAlertsNotDelivered` push arrived, correctly (Loki's sends had failed during the outage), and resolved at 7:26 pm IST.
+- **Gap found:** an outage of the alert path shorter than about 5 to 6 minutes sends no alarm, and an alert that starts and ends while Alertmanager is down is never delivered (one still firing is sent again when it returns).
+- **Earlier the same day:** the API pool-error fix (PR #31), and the Privacy Policy updated before any logs were collected (PR #33).
+
 ---
 
 ## Lessons
