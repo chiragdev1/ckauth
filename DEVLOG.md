@@ -600,6 +600,14 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Fix:** the floor is raised in `frontend/package.json` (not only the lockfile), so a fresh install can't pick 8.3.4 to 8.3.6. Not 8.4.x on purpose: a minor release can change the build output that prerendering, critical CSS and the `check-dist.js` size budgets depend on.
 - **Checked:** `cd frontend && pnpm build`, `pnpm e2e` (36 passed), `pnpm audit` in `frontend/` (no known vulnerabilities).
 
+## 17 Dec 2026 · Self-hosted monitoring: Privacy Policy and roadmap
+**In short:** monitoring moves from Grafana Cloud to the VPS itself, and the Privacy Policy now describes the cut-down log copy it keeps.
+
+- **Decision:** self-hosted over Grafana Cloud, so no monitoring company receives data, no processor agreement is needed and retention is ours. The stack (Alloy, Prometheus, Loki, Alertmanager, ntfy phone alerts, Grafana through an SSH tunnel) lives outside this repo and is not deployed yet. A `Watchdog` alert that always fires is pinged to Healthchecks.io every minute, so silence means the monitoring or the VPS is down.
+- **Privacy Policy** (`legal.tsx`, dated 17 December 2026): Server logs now say the monitoring copy holds the action, result, duration, kind of email, kind of error and a random reference number, never an IP, email, account ID, browser or typed input, and stays on our server; it is kept 180 days, then deleted automatically. No new processor: only fixed alert summaries go to ntfy.sh and only Watchdog pings to Healthchecks.io.
+- **Docs:** ROADMAP "Observability, next layer" and Future scope rewritten; glossary gains Alertmanager, ntfy and SSH tunnel, and the heartbeat and Grafana entries mention the new setup.
+- **Open point:** filtered logs have no IPs, so CERT-In's 180 days may still need the full logs before hosting other people's users.
+
 ---
 
 ## Lessons
