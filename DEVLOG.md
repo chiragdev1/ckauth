@@ -592,6 +592,14 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Dependency:** `semver` 7.8.5 → 7.8.6 (lockfile only) for GHSA-rfgr-cjwv-66j6, a ReDoS in range parsing; not reachable, since `jsonwebtoken` only checks the Node version against a fixed range at load.
 - **Tests:** `database-pool.test.ts`, `log-errors.test.ts`, more in `health.test.ts`; the mid-transaction test failed (2 lines, not 1) before the log-once fix.
 
+## 17 Dec 2026 · Vite 8.3.7 (security update)
+**In short:** the frontend's build tool, Vite, moves from 8.3.4 to 8.3.7 for GHSA-p4f5-76q4-ffq7 (Dependabot alert #9, critical).
+
+- **The flaw:** in Vite 8.3.0 to 8.3.6 the dev server could be made to run attacker code through unescaped module IDs in two virtual modules, but only when the dev server is exposed to the network (`--host` or `server.host`).
+- **Not reachable here:** `pnpm dev` is plain `vite` on localhost, `vite.config.ts` only sets a proxy, Playwright runs `vite preview` on localhost, and production serves built files through Caddy and never runs Vite.
+- **Fix:** the floor is raised in `frontend/package.json` (not only the lockfile), so a fresh install can't pick 8.3.4 to 8.3.6. Not 8.4.x on purpose: a minor release can change the build output that prerendering, critical CSS and the `check-dist.js` size budgets depend on.
+- **Checked:** `cd frontend && pnpm build`, `pnpm e2e` (36 passed), `pnpm audit` in `frontend/` (no known vulnerabilities).
+
 ---
 
 ## Lessons
