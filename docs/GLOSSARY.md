@@ -403,7 +403,7 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 
 **restic.** A backup program that encrypts files before uploading them, so the storage provider can't read them. Each run saves a *snapshot*; CKAuth deletes snapshots after 13 days.
 
-**Heartbeat (dead man's switch).** A job calls an outside service each time it succeeds, and the service raises the alarm when the calls *stop*. It catches what an error message can't: a job that never ran, or a server that's down. CKAuth's nightly backup uses one.
+**Heartbeat (dead man's switch).** A job calls an outside service each time it succeeds, and the service raises the alarm when the calls *stop*. It catches what an error message can't: a job that never ran, or a server that's down. CKAuth's nightly backup uses one, and so does its monitoring: an alert called `Watchdog` is always firing and is passed to Healthchecks.io every minute, so silence means the monitoring (or the whole server) is down.
 
 **Kill switch (feature flag).** A setting that turns a feature on or off without changing the code. `OIDC_ENABLED` is one: while it's off, Sign in with CKAuth's routes aren't mounted, so unfinished work can be merged and deployed "dark" (present in the code but unreachable).
 
@@ -474,7 +474,13 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 
 **Metrics.** Numbers measured over time, such as requests per second, error rate or sign-ins per hour. **Prometheus** is the usual tool for storing them.
 
-**Grafana / Loki / Alloy.** Grafana draws dashboards and sends alerts; Loki stores and searches logs; Alloy is the agent that collects logs and metrics and sends them on. **Grafana Cloud** runs all of them as a hosted service.
+**Grafana / Loki / Alloy.** Grafana draws dashboards and sends alerts; Loki stores and searches logs; Alloy is the agent that collects logs and metrics and sends them on. **Grafana Cloud** runs all of them as a hosted service; CKAuth runs them on its own server instead.
+
+**Alertmanager.** The program that receives alerts from Prometheus and Loki, groups them, holds back repeats and sends them on (here, to a phone and to the heartbeat service).
+
+**ntfy.** A free service and phone app for push notifications: a program sends a message to a *topic* (a name in a web address), and every phone subscribed to that topic shows it. The topic name is the only secret, so it's long and random.
+
+**SSH tunnel.** Forwarding a port through an SSH connection, so a page that listens only on the server's own `127.0.0.1` opens on your laptop as `localhost`, with nothing exposed to the internet.
 
 **Uptime monitor.** A service that requests the site every minute or so and alerts you when it stops answering. **Uptime Kuma** is a self-hosted one.
 
