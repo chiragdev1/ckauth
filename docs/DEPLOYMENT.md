@@ -21,6 +21,7 @@ This guide takes you from an empty Hostinger VPS to CKAuth running at **`https:/
   8. [First deploy](#step-8-first-deploy)
   9. [Check everything works](#step-9-check-everything-works)
   10. [Turn on backups](#step-10-turn-on-backups)
+  11. [Turn on uptime checks](#step-11-turn-on-uptime-checks)
 - **[Part C: Everyday operations](#part-c-everyday-operations)**: deploying, rolling back, settings, **changing the email domain**, secrets, migrations, **admins**, logs, restoring, other sites, **resource budget and capacity**, server updates
 - [Part D: Troubleshooting](#part-d-troubleshooting)
 - [Part E: Reference](#part-e-reference)
@@ -470,6 +471,21 @@ crontab -l | grep backup.sh      # the schedule is saved
 
 The next morning, `tail /opt/ckauth/backups/backup.log` shows a new `backup ok` line and an `off-site backup ok` line.
 
+### Step 11: Turn on uptime checks
+
+Everything so far runs *on* the VPS, so none of it can tell you the VPS is down. An outside **[uptime monitor](GLOSSARY.md#logs-and-monitoring)** can: it requests the site every few minutes from somewhere else and alerts you when it stops answering.
+
+🌐 At any uptime service that requests a URL itself (UptimeRobot, Better Stack), create **two** checks. A heartbeat service like the backup's Healthchecks.io can't do this: it only waits to be called.
+
+| URL | Proves | Healthy answer |
+|---|---|---|
+| `https://ckauth.chiragdev.com/` | the proxy and the web container answer | `200` |
+| `https://ckauth.chiragdev.com/api/health` | the API is running **and** can reach its database | `200`; `503` means it can't |
+
+Both need a check every 5 minutes (or less), a 10-second timeout, an alert only after 2 failures in a row (one slow answer isn't an outage), and alerts sent to your **phone** as well as your email. `GET /` alone isn't enough: it answers while every sign-in fails. `/api/health` asks the database and keeps its answer for 5 seconds, so a monitor can call it as often as it likes ([API.md](API.md#get-health)).
+
+**✅ Check:** use the service's "send test alert" and make sure it reaches your phone. With checks every 5 minutes and 2 failures needed, an outage takes about 10 minutes to reach you.
+
 🎉 **Setup is complete.** From now on, Part C covers everything you'll need.
 
 ---
@@ -632,6 +648,8 @@ docker compose logs --since 1h api | grep '"level":"warn"'           # rate limi
 docker compose logs --since 1d api | grep '"msg":"mail failed"'      # every email that didn't send ("mail" says which)
 docker compose logs --since 1d api | grep f9de846b-2052-4ccb         # one request, by the X-Request-Id a user quoted
 ```
+
+**What an error line keeps.** An error is logged from an allow-list: its `type`, `message`, `stack`, `cause`, Postgres's `code` and the names of what failed (`table`, `column`, `constraint`), and a failed query's text with `$1` placeholders. The values a query was sent, and Postgres's `detail` (which quotes the row, e.g. the clashing email), are never logged, and any email inside a message is written as `[email]`. To find the user behind an error, search the request's `reqId` for its `userId`.
 
 **How much is logged** is set by `LOG_LEVEL` in `api.env`: `info` when it's not set (the default and the right choice for production), `debug` to also see routine lines such as the two `401`s every signed-out visit makes, or `warn` for less. Change it like any other setting (`docker compose up -d api`). Docker rotates each container's log at 3 × 10 MB (`daemon.json`, written by `setup-vps.sh`), so the oldest lines disappear on their own.
 
@@ -907,7 +925,7 @@ cd /opt/edge && docker compose up -d --force-recreate caddy
 | `--wait` → `container … is unhealthy` | The new version doesn't start | 🖥️ `docker compose logs api`; usually a missing setting in `api.env`. Roll back if needed |
 | `network edge … could not be found` | The edge proxy isn't running | 🖥️ `cd /opt/edge && docker compose up -d` |
 | `caddy validate` fails | A syntax error in `deploy/ckauth.caddy` | Fix it and push; the proxy kept its old, working config |
-| Smoke test fails, everything else passed | The `DOMAIN` variable is missing or wrong in the `production` environment | Step 7d |
+| Smoke test fails, everything else passed | The `DOMAIN` variable is missing or wrong in the `production` environment; or, for the API, `/api/health` answers `503` because the new API can't reach its database (check `DATABASE_URL` in `api.env` and `docker compose logs api`) | Step 7d |
 | The deploy job never starts | Required reviewers are on | Approve it in the run |
 
 ### On the server

@@ -4,7 +4,7 @@ import type { Request } from 'express'
 import type { LevelWithSilent } from 'pino'
 import { pinoHttp } from 'pino-http'
 
-import { logger } from '../../utils/logger.js'
+import { errorSerializer, logger } from '../../utils/logger.js'
 
 // tokens travel in some paths (/auth/verify-email/:token), so a request is logged by its route template, never its url;
 // the query string is dropped too (/admin/users?search= holds what an admin typed). a request no route matched
@@ -60,6 +60,9 @@ export function logLevelFor(req: Request, res: ServerResponse, err?: Error): Lev
 
 export const requestLogger = pinoHttp({
   logger,
+  // pino-http makes a child of the logger and, given no err serializer, puts pino's default on it, which overrides
+  // logger.ts's: the line every failed request writes would carry a failed query's values again
+  serializers: {err: errorSerializer},
   // returned as X-Request-Id, so a user reporting a problem can quote the id that finds their request's lines
   genReqId: (_req, res) => {
     const id = randomUUID()

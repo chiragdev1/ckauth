@@ -16,16 +16,20 @@ export function createHealthCheck({query, onError, timeoutMs, cacheMs}: HealthCh
   let running: Promise<boolean> | null = null
   let last: {healthy: boolean, at: number} | null = null
 
+  // always settles to a boolean: a failing error report must not turn the answer into a rejection
   async function ask() {
-    let healthy = true
+    let healthy = false
     try {
       await query()
+      healthy = true
     } catch (error) {
-      healthy = false
-      onError(error)
+      try {
+        onError(error)
+      } catch {
+        // nowhere left to report it; the answer is still "no"
+      }
     }
     last = {healthy, at: Date.now()}
-    running = null
     return healthy
   }
 
@@ -33,7 +37,9 @@ export function createHealthCheck({query, onError, timeoutMs, cacheMs}: HealthCh
     if(last && Date.now() - last.at < cacheMs) {
       return last.healthy
     }
-    running ??= ask()
+    // cleared in .finally, never inside ask: a query that throws before returning a promise finishes ask synchronously,
+    // before this assignment, so clearing it there would leave the finished "no" here for every later call
+    running ??= ask().finally(() => { running = null })
 
     let timer: NodeJS.Timeout | undefined
     const timeout = new Promise<boolean>((resolve) => {

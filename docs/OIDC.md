@@ -47,7 +47,7 @@ Picture a **members' club** (a shop's website) that doesn't want to keep its own
 6. **The coat-check ticket.** Reception gives you a small ticket. It's valid for one minute, it works once and it's worthless on its own. You walk it back to the club.
 7. **The private phone call.** The club checks that your ticket number matches its note. Then the manager phones reception on a private line you never hear: "Here's the coat-check ticket, here's the real half of the raffle ticket, and here's our secret password." If everything fits, reception hands over:
    - a **sealed, wax-stamped letter of introduction**: "This is guest #K7Q2, email confirmed, name Asha";
-   - a **wristband** that's good for 15 minutes;
+   - a **wristband** that's good for 10 minutes;
    - a **renewal voucher** for a fresh wristband later.
 8. **The club checks the letter.** Is the wax seal really reception's? (Reception publishes a catalogue of its stamps, so anyone can compare.) Is the letter addressed to *this* club, from *that* reception, and still in date? Does it contain the one-time word? Only then does the club say "welcome in".
 9. **Nicknames.** Reception calls you "#K7Q2" at this club and "#P3X9" at another, so two clubs can't compare guest lists.
@@ -290,7 +290,7 @@ These are the rules the implementation must meet. They come from the current OAu
 23. **Rate limits** with the existing limiter: `/oauth/authorize` per IP, `/oauth/token` per client and per IP, `/oauth/revoke` and `/oauth/userinfo` per client. The table in [API.md](API.md) gets them.
 24. **Audit events** in the same transaction as the change: app registered, secret rotated, app disabled, consent granted, consent revoked, refresh-token reuse detected. Tokens, codes and secrets are never logged. `/oauth/authorize` is logged by its route template, never with its query string.
 25. **CORS for public clients:** a single-page app on its own domain needs CORS on `/oauth/token`, `/oauth/userinfo` and `/oauth/revoke`, allowed only for the origins registered for that client. Discovery and the JWKS allow any origin. Today CKAuth has no CORS at all ([known limitations](../README.md#known-limitations)). **(review)**
-26. **Prove it with the OpenID conformance suite.** The OpenID Foundation's free test suite runs hundreds of checks against a live provider, and passing its "Basic OP" profile is how providers show they meet the standard. Run it against a local server before the first release, and again after any change to these endpoints. **(review)**
+26. **Prove it with the OpenID conformance suite.** The OpenID Foundation's free test suite runs hundreds of checks against a live provider, and passing its "Basic OP" profile is how providers show they meet the standard. Run it against a local server before the first release, and again after any change to these endpoints. **Known conflict (found 14 Dec 2026):** the profile sends requests without PKCE in all but one test and needs an app that uses `client_secret_post`, and rule 2 and the token endpoint refuse both on purpose. So CKAuth can't pass it as designed; whether to keep the rules or the goal is an [open decision](#open-decisions). **(review)**
 
 ### No exemptions for admin-registered apps
 
@@ -327,6 +327,7 @@ Every app is registered by an admin, and that is the *only* thing an admin contr
 
 ## Open decisions
 
+- **The conformance goal.** "Basic OP" conflicts with rule 2 (PKCE for every app) and with refusing `client_secret_post`. Recommended: keep both rules, pass the "Config OP" profile, and explain every Basic OP failure in writing. The alternative, making PKCE optional for apps with a secret, would allow certification but drops the protection against stolen codes. Decide after a trial run, before the Beta.
 - **Access-token audience.** Until third-party APIs accept CKAuth tokens, the only API is `/oauth/userinfo`, so `aud` is CKAuth's own issuer URL. Built that way in the token endpoint (30 Nov 2026); revisit when a third-party API wants to accept CKAuth tokens (it would need its own audience, RFC 8707 resource indicators).
 
 ## Keeping it secure and current

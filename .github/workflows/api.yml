@@ -99,4 +99,4 @@ jobs:
     with:
       service: api
       tag: ${{ inputs.tag || github.sha }}
-      smoke-path: /api/
+      smoke-path: /api/health

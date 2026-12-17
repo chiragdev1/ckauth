@@ -177,7 +177,7 @@ Done since 21 Oct: the search title and description (O01, O02), the portfolio on
 2. Name the topic in the h1 or the line under it (O03). The title already targets "secure sign-in and user accounts for your website".
 3. Stop the two 401s on every anonymous visit (B01, B08). Add a CAA record, an AAAA record, COOP/CORP headers and a `/index.html` → `/` redirect (B06, P12, B07, C07).
 4. Add topics to the GitHub repo and align its description with the site (D05). Link the API docs from the page, and add Person JSON-LD with `sameAs` (O11, O08, M06).
-5. Self-host Umami (cookieless, CSP-friendly) for analytics, add an external uptime check on `/` and `/api/`, count the sign-up funnel (M01–M03). Extend the domain registration to 2+ years with auto-renew (D08).
+5. Self-host Umami (cookieless, CSP-friendly) for analytics, add an external uptime check on `/` and `/api/health`, count the sign-up funnel (M01–M03). Extend the domain registration to 2+ years with auto-renew (D08).
 6. Launch once, with substance: Show HN ("I load-tested my auth API on a 2-core VPS"), r/node, r/webdev, dev.to, LinkedIn (M05).
 
 ### Phase 2: months 1–3, content from what we already learned
