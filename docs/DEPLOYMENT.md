@@ -653,6 +653,8 @@ docker compose logs --since 1d api | grep f9de846b-2052-4ccb         # one reque
 
 **How much is logged** is set by `LOG_LEVEL` in `api.env`: `info` when it's not set (the default and the right choice for production), `debug` to also see routine lines such as the two `401`s every signed-out visit makes, or `warn` for less. Change it like any other setting (`docker compose up -d api`). Docker rotates each container's log at 3 × 10 MB (`daemon.json`, written by `setup-vps.sh`), so the oldest lines disappear on their own.
 
+**Monitoring.** Dashboards, log search and alerts run in their own stack in `/opt/monitoring`, deployed from a separate private repository, not from this one. Open Grafana through an **[SSH tunnel](GLOSSARY.md#logs-and-monitoring)**: `ssh -L 3000:localhost:3000 vps`, then `http://localhost:3000` (it listens on the server's own address only). Alarms go to your phone through ntfy, and two **[dead man's switches](GLOSSARY.md#hosting-and-deployment)** at Healthchecks.io email you if the monitoring itself stops. The site keeps working if monitoring is stopped.
+
 **Database shell:** `docker compose exec db psql -U ckauth`. Try `\dt` to list tables, `select email, email_verified from users;`, and `\q` to quit.
 
 ### Restoring a backup

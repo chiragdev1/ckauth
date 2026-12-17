@@ -403,7 +403,7 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 
 **restic.** A backup program that encrypts files before uploading them, so the storage provider can't read them. Each run saves a *snapshot*; CKAuth deletes snapshots after 13 days.
 
-**Heartbeat (dead man's switch).** A job calls an outside service each time it succeeds, and the service raises the alarm when the calls *stop*. It catches what an error message can't: a job that never ran, or a server that's down. CKAuth's nightly backup uses one, and so does its monitoring: an alert called `Watchdog` is always firing and is passed to Healthchecks.io every minute, so silence means the monitoring (or the whole server) is down.
+**Heartbeat (dead man's switch).** A job calls an outside service each time it succeeds, and the service raises the alarm when the calls *stop*. It catches what an error message can't: a job that never ran, or a server that's down. CKAuth's nightly backup uses one, and so does its monitoring: two alerts are always firing, `Watchdog` (from Prometheus) and `LokiWatchdog` (from Loki, which has its own separate path to Alertmanager), and each is passed to its own Healthchecks.io check every minute, so silence means the monitoring (or the whole server) is down.
 
 **Kill switch (feature flag).** A setting that turns a feature on or off without changing the code. `OIDC_ENABLED` is one: while it's off, Sign in with CKAuth's routes aren't mounted, so unfinished work can be merged and deployed "dark" (present in the code but unreachable).
 
