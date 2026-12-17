@@ -180,6 +180,15 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **A concurrency test passed for the wrong reason.** "Two deletes at once, exactly one wins" would have passed without the role check, because a single `DELETE` is atomic anyway. The race that mattered (a promotion landing between a check and the delete) was never exercised.
   → The test now holds the promotion's row lock on a second connection, so the delete really has to wait, and it fails against a check-then-delete version.
   **Rule:** to test a race, force the bad timing (a held lock, a second connection), then show the test fails against the naive code.
+- **An async function that finished before its promise was stored.** The health check shared one query with `running ??= ask()`, and `ask()` cleared `running` when done. A query that threw before returning a promise finished `ask()` synchronously, so it cleared `running` before the assignment, which then stored the finished "no" for good: `/health` would say 503 until a restart. Reading the code missed it; a test with a synchronous throw didn't.
+  → `running ??= ask().finally(() => { running = null })`: the clean-up runs on a later tick, after the assignment.
+  **Rule:** don't let an async function reset state its caller is about to set; an `async` body runs synchronously up to its first `await`.
+- **A pool's error listener covered only half a connection's life.** The fix for "one dropped connection crashes the API" was `pool.on('error')`, and its test dropped an idle connection. But pg-pool removes its own listener while a connection is checked out, which is the whole of a `db.transaction()`, so a drop mid-transaction still crashed the process. Found by review, proved by a script that ended a connection inside `begin`.
+  → A listener on every connection, added on the pool's `connect` event, and a test that ends one mid-transaction.
+  **Rule:** every event emitter that can emit `error` needs a listener for its whole life; when a pool hands objects out, the listener goes on the object, and the test covers the handed-out state too.
+- **One dropped connection logged two errors.** With the listener on every connection, a connection Postgres ended while checked out emitted `error` twice: "terminating connection due to administrator command", then "Connection terminated unexpectedly" when the socket closed. Every drop would have counted twice in an error-rate alert. Caught by a test that asserted exactly one line (it failed 2 !== 1).
+  → The listener logs a connection's first error only; the pool's own `error` event, which re-emits an idle connection's error, is a no-op.
+  **Rule:** log one line per failure, not per event, so the numbers an alert counts mean what they say; test the count, not just that something was logged.
 - **"Fails open" hid a 5-second stall.** With Redis unreachable, the limiter did let requests through, but node-redis queued each command first, so every sign-in waited about 5 s.
   → `disableOfflineQueue: true`, and `test/redis-down.test.ts` asserts the request is fast as well as successful.
   **Rule:** when testing a fallback, assert how long it takes, not only that it works.
@@ -237,6 +246,12 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **The proxy in front logged the tokens the API was careful not to.** Caddy's access log wrote every address in full, including `/reset-password?token=…` and `/api/auth/reset-password/<token>`, while the Privacy Policy said our logs never do. Found on 14 Dec 2026 by running the real site file locally with made-up tokens. A second log did it too: a request that fails (a `502` while the API restarts) also goes to Caddy's default logger, which the site's `log` block doesn't control.
   → The same filter on both logs (`deploy/ckauth.caddy`, `deploy/edge/Caddyfile`), and `check-repo.js` fails if either loses it.
   **Rule:** a "never log this" rule covers every program the request passes through, and its failure path. Test it by sending a fake secret and searching all the logs for it.
+- **Every failed query logged the email it looked up.** Drizzle's `DrizzleQueryError` puts the values in its message (`params: a@b.com`), so in the stack too, and Postgres's `detail` quotes the clashing row. pino's default `err` serializer copies all of it. Fixing it in `logger.ts` alone wouldn't have reached the request line: pino-http makes a child logger and, given no `err` serializer, puts pino's default on it, which overrides the parent's. Found 14 Dec 2026; the second half by reading pino-http's source, then proved by a test that drives a real 500 and fails once the serializer is taken off pino-http.
+  → An allow-list `errorSerializer`, set on both loggers (`src/utils/logger.ts`).
+  **Rule:** a library's error carries what the library chose to put on it; log errors through an allow-list, and test it on the line a real failing request writes.
+- **The email mask erased the stack traces.** The first version of that serializer also masked stack frames, and pnpm's install paths (`.pnpm/pg-protocol@1.16.0/…/parser.js`) look like an email, so every frame inside pg, Drizzle and Express became `[email]`. The tests only checked that the email was gone, never that nothing else was. Found by review before it shipped.
+  → Frames are left alone (V8 writes them from code), and the pattern allows no `/` around the `@`.
+  **Rule:** a mask goes only on fields that can hold user data, and its tests include a near-miss that must come out unchanged.
 
 ## SEO
 

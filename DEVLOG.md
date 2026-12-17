@@ -582,6 +582,16 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Tests:** `test/health.test.ts` plus one in `request-logger.test.ts`; six deliberate breaks, each caught. Also run on a real server with a working, a refusing and a hanging database. Gap: the 10 s `query_timeout` that clears a stuck query was added after those runs and has no test of its own.
 - **After the deploy:** point the uptime monitor at `https://ckauth.chiragdev.com/api/health`; before, it reports a 404.
 
+## 17 Dec 2026 · API resilience: dropped connections, logged errors
+**In short:** a database connection that Postgres drops no longer crashes the API, and a failed query no longer writes the email it looked up into the log.
+
+- **Crash:** `src/db/index.ts` puts an `error` listener on every connection for its whole life (the pool listens only while a connection is idle, so a drop inside a `db.transaction()` still crashed the process). One dropped connection logs one line, `database connection failed`, though it emits two errors. A connection attempt now gives up after 10 seconds instead of the operating system's minutes.
+- **Leak:** `src/utils/logger.ts` has an allow-list `errorSerializer`: no query values, no Postgres `detail`/`hint`/`where`, emails in free text become `[email]`, stack frames untouched. It is set on both the app logger and pino-http, which otherwise puts pino's default back on the line every failed request writes.
+- **Health check:** `ask()` always answers yes or no even if the error report throws, and the shared query is cleared in `.finally()`, so a query that throws at once can't leave a stale "unhealthy" answer cached until a restart.
+- **Docs:** the deploy smoke test for the API now calls `/api/health`; DEPLOYMENT.md has step 11 (uptime checks) and what an error line keeps; OIDC.md notes the conformance-suite conflict with PKCE; LEARNINGS.md has four new rules.
+- **Dependency:** `semver` 7.8.5 → 7.8.6 (lockfile only) for GHSA-rfgr-cjwv-66j6, a ReDoS in range parsing; not reachable, since `jsonwebtoken` only checks the Node version against a fixed range at load.
+- **Tests:** `database-pool.test.ts`, `log-errors.test.ts`, more in `health.test.ts`; the mid-transaction test failed (2 lines, not 1) before the log-once fix.
+
 ---
 
 ## Lessons

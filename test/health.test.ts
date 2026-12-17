@@ -82,6 +82,36 @@ describe('createHealthCheck', () => {
     assert.equal(await isHealthy(), true)
   })
 
+  test('a query that throws before returning a promise is a no, and the next answer can be yes', async () => {
+    let down = true
+    const query = () => {
+      if(down) {
+        throw new Error('pool has ended')
+      }
+      return Promise.resolve()
+    }
+    const isHealthy = createHealthCheck({query, onError: ignore, timeoutMs: 1000, cacheMs: 0})
+    assert.equal(await isHealthy(), false)
+    down = false
+    assert.equal(await isHealthy(), true)
+  })
+
+  // the error report runs inside the check: if it throws, the shared query must still be cleared, or every later call
+  // waits on the same rejected promise and the endpoint fails until a restart
+  test('an error report that throws never sticks the answer', async () => {
+    let down = true
+    const query = async () => {
+      if(down) {
+        throw new Error('down')
+      }
+    }
+    const onError = () => { throw new Error('the logger failed') }
+    const isHealthy = createHealthCheck({query, onError, timeoutMs: 1000, cacheMs: 0})
+    assert.equal(await isHealthy(), false)
+    down = false
+    assert.equal(await isHealthy(), true)
+  })
+
   test('reports each failed query once, not once per caller', async () => {
     const onError = mock.fn()
     const isHealthy = createHealthCheck({query: async () => { throw new Error('down') }, onError, timeoutMs: 1000, cacheMs: 1000})
