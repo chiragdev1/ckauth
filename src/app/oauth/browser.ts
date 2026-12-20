@@ -7,6 +7,7 @@ import { ApiError } from '../../utils/api-error.js'
 import { sessionsTable, usersTable } from '../../db/schema.js'
 import { cookieOptions } from '../auth/utils/constants.js'
 import { verifyRefreshToken } from '../auth/utils/jwt-token.js'
+import type { Executor } from '../auth/utils/sessions.js'
 import { hashToken } from '../auth/utils/tokens.js'
 
 // how long a pending /authorize request waits for sign-in and consent; the oauth_requests lifetime check allows at most this
@@ -64,6 +65,17 @@ export async function sessionOf(userId: string, sessionId: string): Promise<Brow
     throw ApiError.unauthorized('Session has ended')
   }
   return {userId, sessionId, authTime: authTimeOf(session)}
+}
+
+// keeps this session from being deleted until the transaction ends, or refuses if it's already gone. a password change
+// deletes the sessions and then the consents (rule 18): without this, an Allow that checked its session a moment earlier
+// could save a consent after that, and the app would outlive the change. key share blocks only a delete, not the
+// last-used updates
+export async function holdSession(tx: Executor, {sessionId}: BrowserSession) {
+  const [held] = await tx.select({id: sessionsTable.id}).from(sessionsTable).where(eq(sessionsTable.id, sessionId)).for('key share')
+  if(!held) {
+    throw ApiError.unauthorized('Session has ended')
+  }
 }
 
 // in production the __Host- prefix: the browser then refuses this cookie from any other *.chiragdev.com site, so a sibling

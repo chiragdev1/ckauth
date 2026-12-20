@@ -51,6 +51,8 @@ export const auditActions = {
   ROLE_CHANGED: 'role_changed',
   // sign in with ckauth: a person allowed an app to see more than it could before (a first consent, or a wider one)
   CONSENT_GRANTED: 'consent_granted',
+  // an app lost its permission: one event per app, with the reason (today a password change or reset, rule 18)
+  CONSENT_REVOKED: 'consent_revoked',
   // a used authorization code or refresh token came back to /oauth/token (or another app sent a refresh token): someone
   // copied it, and its refresh tokens were revoked
   TOKEN_REUSE_DETECTED: 'token_reuse_detected',

@@ -16,6 +16,7 @@ import { ApiResponse } from '../../utils/api-response.js';
 import { parseOrThrow } from '../../utils/validate.js';
 import { auditActions, getFrontendUrl, PASSWORD_HASH_ROUNDS, userRolesEnum } from './utils/constants.js';
 import { recordEvent } from './utils/audit.js';
+import { revokeAllApps } from '../oauth/revoke.js';
 import { sendAccountDeletedMail, sendAccountExistsMail, sendConfirmEmailChangeMail, sendEmailChangedMail, sendPasswordChangedMail, sendEmailChangeRequestedMail, sendEmailTakenMail, sendNewSignInMail, sendEmailVerificationMail, sendResetPasswordMail, sendWelcomeMail } from '../../utils/mail.js';
 import { deleteImage, uploadImage } from '../../utils/imagekit.js';
 import { describeDevice } from '../../utils/device.js';
@@ -452,7 +453,8 @@ export class AuthController {
 
     const hashedNewPassword = await bcrypt.hash(newPassword, PASSWORD_HASH_ROUNDS)
 
-    // if valid, update the password, remove the reset token fields, and end every session, so every device is signed out.
+    // if valid, update the password, remove the reset token fields, and end every session, so every device is signed out,
+    // and every app's access (docs/OIDC.md, rule 18).
     // the link was opened from the inbox, which proves the email just as verification does, so it also verifies the account:
     // that is how an invited user (no password yet, see admin invites) finishes setting up. any pending verification link is
     // cancelled with it, and admin sudo mode ends with the sessions it was stored on. matching on the token means two uses of
@@ -468,11 +470,14 @@ export class AuthController {
       }).where(and(eq(usersTable.id, userInDb.id), eq(usersTable.resetPasswordToken, hashedToken))).returning({id: usersTable.id})
 
       if(updated) {
+        // sessions before apps: the order matters (see revokeAllApps)
         await tx.delete(sessionsTable).where(eq(sessionsTable.userId, updated.id))
+        const appsDisconnected = await revokeAllApps(tx, req, updated.id, 'password_reset')
         // an invited user setting their first password shows up here too, as firstPassword
         await recordEvent(tx, req, {action: auditActions.PASSWORD_RESET, actorId: updated.id, targetId: updated.id, details: {firstPassword: !userInDb.password}})
+        return {id: updated.id, appsDisconnected}
       }
-      return updated
+      return undefined
     })
 
     // no row means the link was used in the meantime
@@ -482,12 +487,12 @@ export class AuthController {
 
     // an invited user choosing their first password isn't a change to tell them about
     if(userInDb.password) {
-      sendPasswordChangedMail(userInDb.email, userInDb.firstName, 'reset', `${getFrontendUrl()}/forgot-password`).catch((error) => {
+      sendPasswordChangedMail(userInDb.email, userInDb.firstName, 'reset', `${getFrontendUrl()}/forgot-password`, result.appsDisconnected).catch((error) => {
         req.log.error({err: error, mail: 'password-changed', userId: userInDb.id}, 'mail failed')
       })
     }
 
-    return ApiResponse.ok(res, 'Password reset successfully', {id: result.id})
+    return ApiResponse.ok(res, 'Password reset successfully', {id: result.id, appsDisconnected: result.appsDisconnected})
   }
 
   public async handleChangePassword(req: Request, res: Response) {
@@ -510,6 +515,7 @@ export class AuthController {
     const hashedNewPassword = await bcrypt.hash(newPassword, PASSWORD_HASH_ROUNDS)
 
     // end every session, then start a fresh one here, so other devices are signed out while this one stays signed in.
+    // every app the person allowed is cut off too, and asks again (docs/OIDC.md, rule 18).
     // a fresh session also ends sudo mode, since the password it confirmed has changed
     const result = await db.transaction(async (tx) => {
       const [updated] = await tx.update(usersTable).set({password: hashedNewPassword}).where(eq(usersTable.id, userInDb.id)).returning({id: usersTable.id})
@@ -518,19 +524,21 @@ export class AuthController {
         throw ApiError.internal('Could not update password in db')
       }
 
+      // sessions before apps: the order matters (see revokeAllApps)
       await tx.delete(sessionsTable).where(eq(sessionsTable.userId, updated.id))
+      const appsDisconnected = await revokeAllApps(tx, req, updated.id, 'password_changed')
       await recordEvent(tx, req, {action: auditActions.PASSWORD_CHANGED, actorId: updated.id, targetId: updated.id})
-      return {id: updated.id, tokens: await startSession(tx, updated.id, req)}
+      return {id: updated.id, appsDisconnected, tokens: await startSession(tx, updated.id, req)}
     })
 
     setSessionCookies(res, result.tokens)
 
     // after the commit, never inside it: a mail is a network call, and a failed one must not undo the change
-    sendPasswordChangedMail(userInDb.email, userInDb.firstName, 'changed', `${getFrontendUrl()}/forgot-password`).catch((error) => {
+    sendPasswordChangedMail(userInDb.email, userInDb.firstName, 'changed', `${getFrontendUrl()}/forgot-password`, result.appsDisconnected).catch((error) => {
       req.log.error({err: error, mail: 'password-changed', userId: userInDb.id}, 'mail failed')
     })
 
-    return ApiResponse.ok(res, 'Password changed successfully', {id: result.id})
+    return ApiResponse.ok(res, 'Password changed successfully', {id: result.id, appsDisconnected: result.appsDisconnected})
   }
 
   public async handleUploadAvatar(req: Request, res: Response) {

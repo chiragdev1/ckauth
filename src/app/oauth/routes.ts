@@ -2,6 +2,7 @@ import express from 'express'
 import type {Router} from 'express'
 import { handleAuthorizeFailure, OauthController } from './controller.js'
 import { OauthRequestsController } from './requests-controller.js'
+import { OauthRevokeController } from './revoke-controller.js'
 import { OauthTokenController } from './token-controller.js'
 import { OauthUserinfoController } from './userinfo-controller.js'
 import { authenticateAccessToken, handleBearerFailure } from './bearer.js'
@@ -12,13 +13,14 @@ import { rateLimits } from '../middlewares/rate-limit.js'
 import { refuseCrossSite } from '../middlewares/refuse-cross-site.js'
 
 // mounted at /oauth, behind the OIDC_ENABLED switch. the router itself isn't behind refuseCrossSite: /authorize is a GET
-// that other sites send the browser to on purpose, and /token, /userinfo and /revoke (M4) are called by other
+// that other sites send the browser to on purpose, and /token, /userinfo and /revoke are called by other
 // sites' servers. only the consent api below, which ckauth's own pages call with the session cookie, is
 export const oauthRouter: Router = express.Router()
 
 const oauthController = new OauthController()
 const requestsController = new OauthRequestsController()
 const tokenController = new OauthTokenController()
+const revokeController = new OauthRevokeController()
 const userinfoController = new OauthUserinfoController()
 
 // each request can save a pending row for 10 minutes, so a script can't fill the table from one address. the failure
@@ -36,8 +38,12 @@ oauthRouter.post('/requests/:id/consent', refuseCrossSite, authenticateToken, ra
 // the back channel (docs/OIDC.md, steps 6 and 8): an app's server swaps a code or a refresh token for tokens. a form body,
 // parsed here alone; the client proves who it is before the per-app limit counts it. not behind refuseCrossSite (other
 // sites call it on purpose) and it reads no cookie, so there's no session to forge a request with. every failure answers
-// in rfc 6749 §5.2's json (handleTokenFailure, on this route only)
+// in rfc 6749 §5.2's json (handleTokenFailure, on this route and /revoke only)
 oauthRouter.post('/token', tokenBody, rateLimits.oauthTokenPerIp, authenticateClient, rateLimits.oauthTokenPerClient, tokenController.handleToken.bind(tokenController), handleTokenFailure)
+
+// an app throws a refresh token away (docs/OIDC.md, step 9; rfc 7009). the same form, client check and errors as /token, and
+// the same per-ip count of failures, so guessing an app's secret here and there adds up
+oauthRouter.post('/revoke', tokenBody, rateLimits.oauthTokenPerIp, authenticateClient, rateLimits.oauthRevokePerClientIp, revokeController.handleRevoke.bind(revokeController), handleTokenFailure)
 
 // the person's profile for an app holding an access token (docs/OIDC.md, step 8; oidc core 5.3). get and post, as oidc
 // core 5.3.1 requires, both reading the token from the Authorization header only. not behind refuseCrossSite and reads no

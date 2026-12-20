@@ -97,6 +97,12 @@ function clientKey(_req: Request, res: Response) {
   return `client:${(res.locals.oauthClient as {id: string}).id}`
 }
 
+// one app from one address, for a call a stranger can make succeed with a public app's client_id: they use up only their own
+// allowance, never the app's
+function clientIpKey(req: Request, res: Response) {
+  return `${clientKey(req, res)}:${ipKey(req)}`
+}
+
 // a rejected request costs a redis round trip instead of a bcrypt hash, which is what keeps a flood from starving real users
 export const rateLimits = {
   signinPerIp: createRateLimiter({name: 'signin-ip', windowMs: 15 * MINUTE, limit: 100}),
@@ -140,6 +146,9 @@ export const rateLimits = {
   // tokens issued to one app: a backstop for a runaway refresh loop or a stolen app secret. successes only, because a public
   // app's client_id is public, and a stranger's failed calls mustn't use up its allowance
   oauthTokenPerClient: createRateLimiter({name: 'oauth-token-client', windowMs: 15 * MINUTE, limit: 600, key: clientKey, successesOnly: true}),
+  // refresh tokens thrown away by one app, from one address. an unknown token answers 200 (rfc 7009), so counting per app
+  // alone would let anyone who knows a public app's client_id block its real sign-outs
+  oauthRevokePerClientIp: createRateLimiter({name: 'oauth-revoke-client-ip', windowMs: 15 * MINUTE, limit: 600, key: clientIpKey}),
   // profile reads by one app, after its access token's signature checks out (rule 23). twice the token limit: an access
   // token works for 10 minutes, and an app may read the profile more than once with it. every call counts, since only the
   // app or someone holding its token can be counted here

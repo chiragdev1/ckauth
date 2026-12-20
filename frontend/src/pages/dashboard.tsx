@@ -493,7 +493,8 @@ function ConnectWebsiteCard() {
 function ChangePasswordCard({ onChanged }: { onChanged: () => void }) {
   const { user } = useAuth()
   const [open, setOpen] = useState(false)
-  const [done, setDone] = useState(false)
+  // null until a change succeeds, then how many apps it disconnected
+  const [done, setDone] = useState<{ appsDisconnected: number } | null>(null)
 
   const form = useForm({
     initial: { currentPassword: '', newPassword: '', confirmPassword: '' },
@@ -503,10 +504,10 @@ function ChangePasswordCard({ onChanged }: { onChanged: () => void }) {
       confirmPassword: (value, values) => validateConfirmation(value, values.newPassword),
     },
     submit: async values => {
-      await api('/auth/change-password', { method: 'POST', body: { currentPassword: values.currentPassword, newPassword: values.newPassword }, authed: true })
+      const { data } = await api<{ appsDisconnected: number }>('/auth/change-password', { method: 'POST', body: { currentPassword: values.currentPassword, newPassword: values.newPassword }, authed: true })
       form.reset()
       setOpen(false)
-      setDone(true)
+      setDone(data)
       // every other device was just signed out, so the device list has changed
       onChanged()
     },
@@ -524,12 +525,12 @@ function ChangePasswordCard({ onChanged }: { onChanged: () => void }) {
           <CardTitle className="font-display text-lg font-semibold">Password</CardTitle>
           <CardDescription>Changing it signs out your other devices. This one stays signed in.</CardDescription>
         </div>
-        {!open && <Button variant="outline" size="sm" onClick={() => { setDone(false); setOpen(true) }}><KeyRound />Change password</Button>}
+        {!open && <Button variant="outline" size="sm" onClick={() => { setDone(null); setOpen(true) }}><KeyRound />Change password</Button>}
       </CardHeader>
       {(open || done) && <Separator />}
       {done && !open && (
         <CardContent>
-          <FormAlert kind="success">Password changed. Every other device has been signed out.</FormAlert>
+          <FormAlert kind="success">Password changed. Every other device has been signed out{done.appsDisconnected > 0 && ', and apps you use with CKAuth will ask for your permission again'}.</FormAlert>
         </CardContent>
       )}
       {open && (
