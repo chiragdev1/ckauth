@@ -1,3 +1,4 @@
+# every crawler is welcome: search, ai assistants and ai model training (decided 20 dec 2026). a short summary for them: https://ckauth.chiragdev.com/llms.txt
 # the app pages aren't blocked here on purpose: crawlers must fetch them to see their X-Robots-Tag: noindex
 # (frontend/Caddyfile). a disallowed url can still be indexed from links, just without its content
 User-agent: *

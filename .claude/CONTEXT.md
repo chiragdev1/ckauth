@@ -277,7 +277,7 @@ models.ts, `PASSWORD_MIN/MAX` 8/72, `parseInvalidFields`, `describeError` 80), `
 `brand.tsx` (`Crest`, `Logo`, `Spinner`), `theme-toggle.tsx`, `design-lab-panel.tsx`, `oauth-consent.tsx`
 (`ConsentScreen`), `beta-badge.tsx`, `ui/` (shadcn).
 
-**Build scripts** (`frontend/scripts/`): `prerender.js` (renders `/` → `dist/index.html`, writes `dist/app.html`),
+**Build scripts** (`frontend/scripts/`): `prerender.js` (renders `/` → `dist/index.html`, writes `dist/app.html` and `dist/llms.txt`), `llms-txt.js`,
 `critical-css.js` (home-page CSS subset), `check-dist.js` (built-site rules, §7), `email-icons.mjs`.
 Styles: `src/index.css` (tokens, `.bg-grid`, `.bg-wall`). Head/meta/OG: `frontend/index.html`.
 
@@ -382,7 +382,7 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
   `scripts/checks/backup.test.js`.
   A false positive: fix the detector and add the name to the test's "left alone" list; never add an exemption.
 - `check-dist.js` [133+]: title 50–60 chars with "sign-in", description 140–160, OG tags, one h1, prerendered home,
-  empty app.html shell, robots/sitemap, og.png 1200×630, brand PNG hashes, no render-blocking CSS/JS, size budgets
+  empty app.html shell, robots/sitemap (no named crawler group), `llms.txt` (written by `prerender.js` through `scripts/llms-txt.js`; its "doesn't do yet" section is hand-written), maker Person in JSON-LD, og.png 1200×630, brand PNG hashes, no render-blocking CSS/JS, size budgets
   (`budgets` near line 18: initialJs 127 KiB, homeHtml 19.25 KiB), critical-CSS coverage, no dev pages shipped.
 
 **CI** `.github/workflows/`: `api.yml` / `web.yml` (path filters at line 5) → reusable `deploy.yml` →
