@@ -270,3 +270,12 @@ The one list of known gaps; other docs link here. These are planned but not done
 - **[DEVLOG.md](DEVLOG.md):** how the project was built, step by step.
 - **[ROADMAP.md](ROADMAP.md):** what's planned next.
 - **[LEARNINGS.md](LEARNINGS.md):** mistakes made along the way, and the rules learned from them.
+
+## License
+
+CKAuth is open source under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). In short:
+
+- You may use, study, change and self-host it, including commercially.
+- If you distribute it, or let people use a changed version over a network, you must offer them that version's source code under the same license.
+
+The [LICENSE](LICENSE) file is what applies; this summary isn't legal advice. The license covers the code, not the CKAuth name or crest: please give a changed version its own name and logo. Copyright © 2026 Chirag Arora.
