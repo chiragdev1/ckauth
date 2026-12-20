@@ -395,14 +395,12 @@ New entries go at the bottom, under a dated heading.
 - **Tests:** 199 API tests (29 new: `activity`, `request-logger`, stats windows), coverage 98.2% lines / 88.7% branches; each new guarantee was broken once to watch its test fail.
 - **Browser walkthrough** (Playwright on spare ports 8081/3001, a temporary admin, removed afterwards): 15 checks on `/admin` at 1280, 390 and 320 px in light and dark, including an invite through the sudo-mode prompt appearing at the top of the log. It found three phone-width overflows the tests can't see: the users grid (from before this branch) grew to the longest email on the page, the new period picker was wider than a 320 px tile, and the invite confirmation's email couldn't wrap. Fixed with `grid-cols-1`, a 4-column picker that fills its tile, and `break-all` on shown emails. It also caught the seed script dating some of today's events in the future.
 
-
 ## 6 Nov 2026 · Dev tooling: `/ship` and `/ui-change` skills, and a shorter CLAUDE.md
 
 - Added two Claude Code skills (a skill is a saved set of instructions the assistant loads on demand) under `.claude/skills/`. `/ship` finishes a branch (tests, docs, `pnpm check:pr`, docs artifact, commits, PR and merge text) in a fresh, cheaper context, with a stop rule: a failed security check or an irreversible change stops everything, other code problems are reported and not fixed, and docs-only work gets two review rounds. `/ui-change` agrees a UI direction with ASCII sketches first, then builds design-lab looks.
 - Trimmed `CLAUDE.md` (24.8 KB to 22.4 KB): the shipping-only Workflow bullets now live in `/ship`, and the SEO known-gaps list points to `docs/SEO-AUDIT.md`, keeping only the rules it doesn't cover.
 - Why: a token-usage report showed 97.8% of tokens were cache re-reads, and the commit phase of long sessions was the costliest task (about 29 M tokens at roughly 341k tokens of context per call). Forking that phase into a fresh context avoids paying to re-read the whole session.
 - No API or web changes.
-
 
 ## 6 Nov 2026 · Browser end-to-end tests and a weekly speed measurement
 
@@ -411,7 +409,6 @@ New entries go at the bottom, under a dated heading.
 - **Weekly performance measurement** (`.github/workflows/perf.yml`, Mondays): Chromium loads the home page and `/sign-in` seven times cold, on a desktop profile and on a phone on slow 4G, and times 20 API calls. One line per run goes to `perf-data/results.jsonl` on an orphan `perf-data` branch (so it never touches `main` or triggers a deploy), and `scripts/perf/report.js` turns it into a report with trend charts. Read-only against production. GitHub pauses scheduled workflows after 60 days without a commit to the repo; re-enable it in the Actions tab.
 - Why: "no browser end-to-end tests yet" was a known gap, and the SEO audit's speed numbers were one-off lab runs; a weekly series shows whether a deploy made the site slower.
 - `package.json` and the lockfile changed, so the API workflow runs on merge (nothing in the image changes). Not done: E2E in CI, and tests beyond sign-up and sign-in.
-
 
 ## 6 Nov 2026 · Counting visits and sign-ups from our own links
 
@@ -632,6 +629,15 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Three races found and fixed**, each reproduced by a forced-timing test first: a refresh in flight could leave a live token after a revocation (it was already there on the theft path); an Allow in flight outlived a password change; two thefts of one family at once deadlocked into a `500`. See `LEARNINGS.md` (Concurrency).
 - **Decision (20 Dec):** access tokens stay JWTs for now and developers are told not to read them, so opaque tokens remain possible; look again before the first outside website connects (see the 17 Dec entry and `docs/OIDC.md`).
 - **Checks:** 500 tests, OAuth code fully covered, 6 mutations each made a test fail. `check-repo.js` learned the "App and IP" limiter key. The home page's test count is 500, verified 20 Dec (the sign-in timing figure wasn't re-measured). Privacy Policy dated 20 December 2026.
+
+## 20 Dec 2026 · Easier for AI assistants to read, and an open-source license
+**In short:** the site now explains itself to AI assistants, welcomes every crawler, and CKAuth is licensed AGPL-3.0.
+
+- **`llms.txt`:** the build (`frontend/scripts/llms-txt.js`, called by `prerender.js`) writes `dist/llms.txt` from `home-copy.ts`, so prices and FAQ answers can't drift. Its "What it doesn't do yet" section is hand-written and must change when no-code connect, Sign in with CKAuth, MFA, passkeys or social login ships. The home page `<head>` and `robots.txt` link to it.
+- **Structured data:** the JSON-LD gained `featureList`, a free `Offer`, `sameAs` to the repo and a maker `Person` (Chirag Arora) with `sameAs` to GitHub, LinkedIn and X (SEO-AUDIT O08, M06; they pass once deployed).
+- **Crawlers:** `robots.txt` allows every crawler, AI training included (the owner's decision). `check-dist.js` fails on a named crawler group, since a named group replaces the `*` rules, and checks `llms.txt`, the maker and the link.
+- **License:** AGPL-3.0-only (`LICENSE`, both `package.json`s, README section). Anyone who lets people use a changed version over a network must share its source. The CKAuth name and crest aren't covered.
+- **Seen live the same day:** C07 and B07 pass, and a `google-site-verification` TXT record exists on the domain; whether the Search Console property is verified and the sitemap submitted is not known.
 
 ---
 
