@@ -217,6 +217,12 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 
 **JWKS (JSON Web Key Set).** The provider's public keys, published at `/.well-known/jwks.json`. Each key has a **`kid`** (key ID), so keys can be replaced without breaking tokens that are still valid.
 
+**ML-DSA.** A digital-signature algorithm designed to resist quantum computers, standardised by NIST in 2024 (FIPS 204). It could one day replace ES256 for signing CKAuth's tokens; its signatures are much bigger (about 3.3 KB for ML-DSA-65 against 64 bytes for ES256).
+
+**Harvest now, decrypt later.** Recording encrypted traffic today in the hope of decrypting it once quantum computers exist. Post-quantum key exchange stops it for TLS. Signatures don't have the problem in the same way: a short-lived token forged in the future is worthless.
+
+**Opaque token.** A token that is just a random string with no readable contents, checked by looking it up (as a hash) in the database. The opposite of a JWT, which carries its claims and a signature. CKAuth's refresh tokens are opaque.
+
 **Discovery document.** A JSON file at `/.well-known/openid-configuration` listing a provider's endpoints and options, so a client library can set itself up from the issuer's address alone.
 
 **Token endpoint.** `POST /oauth/token`, where an app's server swaps an authorization code, or later a refresh token, for tokens. It's back channel only: the browser never calls it, and its answers are never cached (`Cache-Control: no-store`).
@@ -611,6 +617,12 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 
 **Data processor.** A company that handles personal data on another company's behalf, such as Resend sending CKAuth's emails or ImageKit storing its photos.
 
+**Data Fiduciary and Data Principal.** The DPDP Act's names for the business that decides why and how personal data is used (the fiduciary, GDPR's *controller*) and the person the data is about (the principal).
+
+**DPA (Data Processing Agreement).** The contract between a business and the data processor working for it: what data, for what purpose, how it's protected, which sub-processors are used, how fast breaches are reported, and deletion when the contract ends. GDPR Article 28 and the DPDP Act's section 8(2) both require one.
+
+**Consent Manager.** Under the DPDP Rules, a registered company that lets people give, review and withdraw consent across many businesses from one place. Registration opened in November 2026 and needs an Indian company with a large net worth.
+
 **DPDP Act.** India's Digital Personal Data Protection Act, 2023: the law on how services handle Indians' personal data. It gives people the right to see, correct and erase their data and to complain to the Data Protection Board of India.
 
 **MAU (monthly active users).** The number of different users who sign in or otherwise use an app in a calendar month. Most auth providers price by it. Clerk counts *monthly retained users* instead, which leaves out people who sign up and never come back.
@@ -629,7 +641,7 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 
 **ISO 27001.** The international standard for running information security, certified by an outside auditor. It plays the same role as SOC 2 for buyers outside the US.
 
-**DPDP Rules.** The rules that put the DPDP Act into practice, notified in November 2025 with 18 months to comply, so most duties apply from May 2027. For sign-in they mean consent records, breach notices and deleting data on request.
+**DPDP Rules.** The rules that put the DPDP Act into practice, notified on 13 November 2025 in three phases: the Data Protection Board at once, Consent Managers after 12 months, and most duties (notice, consent, security safeguards, breach reports within 72 hours, people's rights, children's data) after 18 months, on **13 May 2027**. For sign-in they mean consent records, breach notices and deleting data on request.
 
 **CERT-In directions.** Orders from India's national computer emergency team: report listed cyber incidents within 6 hours, and keep system logs for a rolling 180 days in India. Anyone hosting other companies' users in India has to plan for both.
 
@@ -658,6 +670,24 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 **Contribution.** A customer's price minus the variable costs of serving them: what's left over to pay the fixed costs.
 
 **Break-even.** The point where total contribution equals the fixed costs, usually stated as a number of customers. Below it the business loses money each month; above it, it makes some.
+
+**Payback.** The month when everything spent so far, one-time costs included, has been earned back. It comes after break-even, which only covers the monthly bills.
+
+**Churn.** The share of paying customers who leave each month. At 3% a month, about a third of customers leave within a year.
+
+**MRR (monthly recurring revenue).** What subscriptions bring in each month, not counting one-off payments.
+
+**LTV (lifetime value).** What one customer is worth over the whole time they stay: monthly contribution divided by monthly churn. A Starter customer at ₹393 a month and 3% churn is worth about ₹13,100.
+
+**CAC (customer acquisition cost).** What it costs to win one customer through ads, sponsorships or time. A common rule keeps it under a third of LTV.
+
+**Gross margin.** Revenue minus the costs that grow with each customer (emails, payment fees), as a share of revenue. SaaS companies are typically at 75–80%.
+
+**Open-source licence (ISC, MIT, AGPL, FSL).** The terms on which others may use public code. ISC and MIT let anyone use and sell it; AGPL makes anyone who runs a changed copy as a service publish their changes; FSL (Functional Source License) is source-available, bans competing services, and becomes open source after two years. Code with no licence at all is "all rights reserved".
+
+**Open core.** Keeping the main product open source while selling extra features from a private codebase.
+
+**Modular monolith.** One app and one deploy, organised in modules with clear boundaries (CKAuth's `src/app/auth/`, `admin/`, `oauth/`), so a module can be split out as its own service later if it needs to be. The alternative, microservices, runs each part as a separate service.
 
 **GST (Goods and Services Tax).** India's tax on sales, 18% for software services. A service business must register once its yearly turnover passes ₹20 lakh, and may register earlier.
 

@@ -617,6 +617,13 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Gap found:** an outage of the alert path shorter than about 5 to 6 minutes sends no alarm, and an alert that starts and ends while Alertmanager is down is never delivered (one still firing is sent again when it returns).
 - **Earlier the same day:** the API pool-error fix (PR #31), and the Privacy Policy updated before any logs were collected (PR #33).
 
+## 17 Dec 2026 · Post-quantum review of OIDC signing, business glossary
+**In short:** checked which parts of CKAuth a quantum computer could break; only the planned ES256 token signing key could. The choice is deferred.
+
+- **Review:** hashes and shared secrets (bcrypt, SHA-256 token hashes, HS256 cookies, PKCE, pairwise `sub`) only lose half their strength, which is safe. Live TLS already negotiates `X25519MLKEM768` (checked with OpenSSL 3.5). `docs/OIDC.md` lists three options for ES256: a per-app algorithm setting, ES256 and ML-DSA-65 side by side, or opaque access tokens. Decide before the Beta reaches production.
+- **Roadmap:** "Post-quantum token signing" added to Future scope.
+- **Glossary:** ML-DSA, Harvest now decrypt later, Opaque token; Data Fiduciary and Principal, DPA, Consent Manager; DPDP Rules now give the three phases and 13 May 2027; business terms (Payback, Churn, MRR, LTV, CAC, Gross margin, licences, Open core, Modular monolith).
+
 ## 20 Dec 2026 · Easier for AI assistants to read, and an open-source license
 **In short:** the site now explains itself to AI assistants, welcomes every crawler, and CKAuth is licensed AGPL-3.0.
 

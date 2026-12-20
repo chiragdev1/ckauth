@@ -68,6 +68,7 @@ Larger directions beyond Next up, roughly in order of value. Each one says what 
 
 **CKAuth as a product for other apps**
 - **Hosted sign-in for other apps** (Sign in with CKAuth): designed, being built. The design, the 33 security rules and what's later are in [docs/OIDC.md](docs/OIDC.md).
+- **Post-quantum token signing.** ES256, the OIDC signing algorithm, is the only part of CKAuth a future quantum computer would break (reviewed 17 Dec 2026; TLS already uses post-quantum key exchange). Three options are in [docs/OIDC.md](docs/OIDC.md#keeping-it-secure-and-current): a per-app algorithm setting, ES256 and ML-DSA side by side, or opaque access tokens (put off on 20 Dec 2026: developers are told not to read the token, so the switch stays possible). Choose between the first two before the Beta reaches production, and look at opaque tokens again before the first outside website connects.
 - **OpenID conformance tests, then certification.** Run the OpenID Foundation's free conformance suite against the finished provider and fix what it finds; certify (a paid listing) once a client asks for proof.
 - **SDKs.** `@ckauth/react` (a provider, `useAuth` and protected routes; mostly `frontend/src/lib/auth.tsx` and `api.ts` today) and an Express middleware package.
 - **Webhooks.** Notify other apps of `user.created`, `user.verified` and `session.revoked`, signed with HMAC so they can prove the message came from CKAuth.
