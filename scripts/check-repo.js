@@ -103,7 +103,7 @@ for(const match of readFileSync('scripts/docs-artifact/build.js', 'utf8').matchA
 // failures-only counting. the code side is rebuilt from rate-limit.ts and every routes.ts, mounted as src/app/index.ts says
 const limiterSource = readFileSync('src/app/middlewares/rate-limit.ts', 'utf8')
 const windows = { 'MINUTE': 'minute', '15 * MINUTE': '15 min', 'HOUR': 'hour' }
-const keyKinds = { ipKey: 'ip', emailKey: 'email', userKey: 'user', clientKey: 'client' }
+const keyKinds = { ipKey: 'ip', emailKey: 'email', userKey: 'user', clientKey: 'client', clientIpKey: 'client and ip' }
 const limiters = new Map([...limiterSource.matchAll(/^\s+(\w+): createRateLimiter\(\{([^}]*)\}\)/gm)].map(([, name, options]) => [name, {
   window: windows[options.match(/windowMs: ([^,]+)/)?.[1].trim()] ?? `unknown window in ${name}`,
   limit: Number(options.match(/limit: (\d+)/)?.[1]),
@@ -131,7 +131,7 @@ const apiDoc = readFileSync('docs/API.md', 'utf8')
 const docLimits = new Set()
 for(const [, endpoints, limitText, perText] of apiDoc.slice(apiDoc.indexOf('### Rate limits'), apiDoc.indexOf('\n---', apiDoc.indexOf('### Rate limits'))).matchAll(/^\| ((?:`[A-Z]+ \/[^`]+`(?: and )?)+) \| ([^|]+) \| ([^|]+) \|$/gm)) {
   const window = limitText.match(/per (15 min|hour|minute)/)?.[1] ?? `unparsed "${limitText.trim()}"`
-  const key = /^IP/.test(perText) ? 'ip' : /^Email/.test(perText) ? 'email' : /^Signed-in/.test(perText) ? 'user' : /^App/.test(perText) ? 'client' : `unparsed "${perText.trim()}"`
+  const key = /^IP/.test(perText) ? 'ip' : /^Email/.test(perText) ? 'email' : /^Signed-in/.test(perText) ? 'user' : /^App and IP/.test(perText) ? 'client and ip' : /^App/.test(perText) ? 'client' : `unparsed "${perText.trim()}"`
   const limit = { window, limit: Number(limitText.match(/^(\d+)/)?.[1]), key, failuresOnly: /failed|wrong password/.test(limitText), successesOnly: /successful/.test(limitText) }
   for(const [, endpoint] of endpoints.matchAll(/`([A-Z]+ \/[^`]+)`/g)) docLimits.add(`${endpoint} ${describeLimit(limit)}`)
 }

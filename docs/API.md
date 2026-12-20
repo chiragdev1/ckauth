@@ -147,6 +147,8 @@ Every response from a limited endpoint carries the standard `RateLimit-Policy` a
 | `GET /oauth/requests/:id` and `POST /oauth/requests/:id/continue` and `POST /oauth/requests/:id/consent` | 60 per 15 min, shared | Signed-in user. Each sign-in to an app makes two or three of these calls; an answer can write an activity-log event kept for a year. |
 | `POST /oauth/token` | 50 **failed** requests per 15 min | IP address. An app's server exchanges every user's code from one address, so its successful calls never count; only refusals (a wrong secret, a dead code) do. |
 | `POST /oauth/token` | 600 **successful** requests per 15 min | App (its `client_id`, once it has authenticated). Counts tokens issued, so strangers sending a public app's `client_id` with bad codes can't use up its allowance. Over either limit the answer is `429` with `{"error": "temporarily_unavailable"}`. |
+| `POST /oauth/revoke` | 50 **failed** requests per 15 min | IP address. The same counter as `/oauth/token`'s failures, so the two add up. |
+| `POST /oauth/revoke` | 600 per 15 min | App and IP address. An unknown token answers `200`, so a count per app alone would let a stranger who knows a public app's `client_id` block its sign-outs. Over either limit the answer is `429` with `{"error": "temporarily_unavailable"}`. |
 | `GET /oauth/userinfo` and `POST /oauth/userinfo` | 1200 per 15 min, shared | App (the `client_id` inside the access token, once its signature has been checked). Every call counts; a token CKAuth didn't sign never reaches the counter, so a stranger can't use up an app's allowance. Over it the answer is `429` with `{"error": "temporarily_unavailable"}`. |
 
 - **The per-email limits apply whether or not the account exists,** with the same `429`, so they can't be used to find out who's registered.
@@ -627,10 +629,10 @@ Sets a new password. `:token` comes from the `?token=` in the reset link. Afterw
 **Response: `200`**
 
 ```json
-{ "success": true, "message": "Password reset successfully", "data": { "id": "7a95b874-…" } }
+{ "success": true, "message": "Password reset successfully", "data": { "id": "7a95b874-…", "appsDisconnected": 0 } }
 ```
 
-> **Every device is signed out.** The user has to sign in again with the new password.
+> **Every device is signed out, and every app is disconnected.** The user has to sign in again with the new password, and allow each app they use through Sign in with CKAuth again. `appsDisconnected` says how many there were.
 
 > **It also verifies the email.** The link was opened from the inbox, which proves the address just as the verification link does. This is how an [invited user](#post-adminusers) finishes setting up: the invite is a reset link for an account that has no password yet.
 
@@ -657,10 +659,10 @@ Sets a new password. `:token` comes from the `?token=` in the reset link. Afterw
 **Response: `200`** (sets new cookies)
 
 ```json
-{ "success": true, "message": "Password changed successfully", "data": { "id": "7a95b874-…" } }
+{ "success": true, "message": "Password changed successfully", "data": { "id": "7a95b874-…", "appsDisconnected": 0 } }
 ```
 
-> **Other devices are signed out**, and this one stays signed in.
+> **Other devices are signed out**, and this one stays signed in. **Every app is disconnected** (`appsDisconnected` says how many): each one asks for permission again at the next sign-in.
 
 **Errors**
 
@@ -716,7 +718,7 @@ The discovery document (OpenID Connect Discovery 1.0): a client library needs on
 }
 ```
 
-> **Not built yet:** of the `/oauth/*` endpoints it lists, [`authorize`](#get-oauthauthorize), [`token`](#post-oauthtoken) and [`userinfo`](#get-oauthuserinfo) exist so far; `revoke` and `logout` don't. They're advertised ahead of the code while the feature is built behind the kill switch.
+> **Not built yet:** of the `/oauth/*` endpoints it lists, [`authorize`](#get-oauthauthorize), [`token`](#post-oauthtoken), [`userinfo`](#get-oauthuserinfo) and [`revoke`](#post-oauthrevoke) exist so far; `logout` doesn't. It's advertised ahead of the code while the feature is built behind the kill switch.
 
 ### `GET /.well-known/jwks.json`
 
@@ -962,6 +964,42 @@ Authorization: Bearer eyJ…
 
 **Browser apps:** there's no CORS yet, so a single-page app can't call this endpoint from the browser. It's planned with the other production edges (OIDC rule 25); until then, call it from a server.
 
+### `POST /oauth/revoke`
+
+Throws a refresh token away (RFC 7009), usually because the person signed out of the app. The [form body, client authentication](#post-oauthtoken) and headers are the same as `/oauth/token`'s.
+
+```
+POST /oauth/revoke
+Authorization: Basic base64(client_id:client_secret)
+Content-Type: application/x-www-form-urlencoded
+
+token=9f2c…
+```
+
+| Parameter | Rule |
+|---|---|
+| `token` | A refresh token. One already used for a refresh works too, so an app that lost an answer can still sign the person out. |
+| `token_type_hint` | Optional, and ignored. |
+
+It ends **that one sign-in**: every refresh token descended from the same code. The person's other devices stay signed in to the app, and their consent stays, so signing in again doesn't ask for it.
+
+**Response: `200`** with an empty body, also for a token that is unknown, expired or already revoked: either way it no longer works.
+
+> **Access tokens can't be revoked one by one.** One already issued keeps working until it expires, at most 10 minutes later, so the app should delete its copy. Sending one here is an error, so it never looks revoked when it isn't.
+
+**Errors** (the same JSON as `/oauth/token`)
+
+| Status | `error` | When |
+|---|---|---|
+| `400` | `invalid_request` | Not a form body, or `token` is missing, empty or repeated |
+| `401` | `invalid_client` | As for `/oauth/token` |
+| `400` | `unsupported_token_type` | An access or ID token was sent |
+| `400` | `invalid_grant` | The token was issued to another app. Treated as stolen: its family is revoked and `token_reuse_detected` is recorded |
+| `429` | `temporarily_unavailable` | See [Rate limits](#rate-limits) |
+| `500` | `server_error` | CKAuth failed; try again |
+
+Like `/oauth/userinfo`, it can't be called from a browser on another site yet (no CORS).
+
 ---
 
 ## Admin endpoints
@@ -1087,7 +1125,8 @@ The log is **append-only**: the database refuses to edit any event, and refuses 
 | `user_deleted` | `DELETE /admin/users/:id`, or `manage-users delete` on the server | the admin (none from the server) → the account | `email`, kept since the account is gone |
 | `role_changed` | `manage-users role` on the server | none → the account | `role` |
 | `consent_granted` | `POST /oauth/requests/:id/consent` with `allow: true` that let an app see more than before (a first consent, or new scopes). Allowing scopes already allowed records nothing | the user → themselves | `clientId`: the app; `scopes`: everything the app may now see, space-separated |
-| `token_reuse_detected` | `POST /oauth/token` was sent an authorization code or refresh token that was already used, or a refresh token by an app it wasn't issued to: someone copied it, and its refresh tokens were revoked | none → the user | `clientId`: the app the token was issued to; `grant`: `authorization_code` or `refresh_token`; `revoked`: refresh tokens deleted |
+| `consent_revoked` | a password change or reset disconnected an app (one event per app) | the user → themselves | `clientId`: the app; `reason`: `password_changed` or `password_reset` |
+| `token_reuse_detected` | `POST /oauth/token` was sent an authorization code or refresh token that was already used, or `/oauth/token` or `/oauth/revoke` was sent a refresh token by an app it wasn't issued to: someone copied it, and its refresh tokens were revoked | none → the user | `clientId`: the app the token was issued to; `grant`: `authorization_code` or `refresh_token`; `revoked`: refresh tokens deleted |
 
 **Response: `200`**
 

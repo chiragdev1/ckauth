@@ -1,11 +1,9 @@
 import crypto from 'crypto'
 import type { Request, Response } from 'express'
-import { and, arrayContains, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, arrayContains, eq, gt, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
 
 import { db } from '../../db/index.js'
 import { oauthCodesTable, oauthConsentsTable, oauthRefreshTokensTable, usersTable } from '../../db/schema.js'
-import { recordEvent } from '../auth/utils/audit.js'
-import { auditActions } from '../auth/utils/constants.js'
 import type { Executor } from '../auth/utils/sessions.js'
 import { hashToken } from '../auth/utils/tokens.js'
 import { oidcScopes } from '../oidc/constants.js'
@@ -13,6 +11,7 @@ import { getSigningKey } from '../oidc/keys.js'
 import type { OidcScope } from './authorize-params.js'
 import { clientOf, type AuthenticatedClient } from './client-auth.js'
 import { ACCESS_TOKEN_LIFETIME_SECONDS, issueRefreshToken, signTokens, type SignedGrant, type TokenUser } from './issue-tokens.js'
+import { deleteFamily, reportReuse, revokeStolenFamily, type ReuseReport } from './revoke.js'
 import { subjectFor } from './subjects.js'
 import { formParam, TokenError } from './token-errors.js'
 
@@ -24,12 +23,9 @@ const verifierFormat = /^[A-Za-z0-9._~-]{43,128}$/
 const codeRefused = () => new TokenError('invalid_grant', 'The authorization code is invalid, expired or already used')
 const refreshRefused = () => new TokenError('invalid_grant', 'The refresh token is invalid, expired or already used')
 
-type GrantKind = 'authorization_code' | 'refresh_token'
-type ReuseReport = {userId: string, clientId: string, revoked: number}
-
 // what a transaction decided. a refusal still commits (a spent code stays spent, a revoked family stays revoked); only
 // a refusal that must leave the token usable (a too-wide scope) throws and rolls back
-type Outcome = {ok: true, grant: SignedGrant, refreshToken: string | undefined} | {ok: false, reuse: ReuseReport | null}
+type Outcome = {ok: true, grant: SignedGrant, refreshToken: string | undefined} | {ok: false, reuse: ReuseReport | null, deadFamily?: string}
 
 // base64url(sha256(verifier)) against the stored challenge. both are always 43 characters (the column's check), which is
 // what timingSafeEqual needs
@@ -71,16 +67,6 @@ async function grantHolder(executor: Executor, grant: GrantCheck): Promise<Token
     .where(and(eq(usersTable.id, grant.userId), eq(usersTable.emailVerified, true)))
     .limit(1)
   return user
-}
-
-// a used code or refresh token presented again, or a refresh token presented by an app it wasn't issued to: someone
-// copied it. every refresh token of its family goes (rfc 6749 §4.1.2, rfc 9700 §4.14.2), in the transaction that found
-// it, with the event (rule 24). access tokens already issued can't be recalled; they last 10 minutes
-async function revokeFamily(tx: Executor, req: Request, found: {familyId: string, userId: string, clientId: string}, grant: GrantKind): Promise<ReuseReport> {
-  const result = await tx.delete(oauthRefreshTokensTable).where(eq(oauthRefreshTokensTable.familyId, found.familyId))
-  const revoked = Number(result.rowCount)
-  await recordEvent(tx, req, {action: auditActions.TOKEN_REUSE_DETECTED, targetId: found.userId, details: {clientId: found.clientId, grant, revoked}})
-  return {userId: found.userId, clientId: found.clientId, revoked}
 }
 
 function sendTokens(res: Response, tokens: {idToken: string, accessToken: string}, scopes: OidcScope[], refreshToken: string | undefined) {
@@ -154,7 +140,7 @@ export class OauthTokenController {
           .from(oauthCodesTable)
           .where(and(eq(oauthCodesTable.codeHash, codeHash), isNotNull(oauthCodesTable.usedAt)))
           .limit(1)
-        return {ok: false, reuse: spent ? await revokeFamily(tx, req, spent, 'authorization_code') : null}
+        return {ok: false, reuse: spent ? await revokeStolenFamily(tx, req, spent, 'authorization_code') : null}
       }
 
       // the code was issued to this app, for this exact redirect uri (rule 6: compared as text, like /authorize), and the
@@ -181,7 +167,7 @@ export class OauthTokenController {
     })
 
     if(!outcome.ok) {
-      this.reportReuse(req, outcome.reuse, 'authorization_code')
+      reportReuse(req, outcome.reuse, 'authorization_code')
       throw codeRefused()
     }
     return sendTokens(res, await signTokens(key, outcome.grant), outcome.grant.scopes, outcome.refreshToken)
@@ -199,9 +185,12 @@ export class OauthTokenController {
 
     const tokenHash = hashToken(presented)
     const outcome = await db.transaction(async (tx): Promise<Outcome> => {
+      // only this app's own token is spent. a transaction that holds one row of a family never deletes the others: two
+      // doing that at once would each wait for the other's row, and postgres would end one with an error
       const [current] = await tx.update(oauthRefreshTokensTable).set({usedAt: sql`now()`})
         .where(and(
           eq(oauthRefreshTokensTable.tokenHash, tokenHash),
+          eq(oauthRefreshTokensTable.clientId, client.id),
           isNull(oauthRefreshTokensTable.usedAt),
           gt(oauthRefreshTokensTable.expiresAt, sql`now()`),
           gt(oauthRefreshTokensTable.idleExpiresAt, sql`now()`),
@@ -209,23 +198,19 @@ export class OauthTokenController {
         .returning({
           id: oauthRefreshTokensTable.id,
           familyId: oauthRefreshTokensTable.familyId,
-          clientId: oauthRefreshTokensTable.clientId,
           grantId: oauthRefreshTokensTable.grantId,
           userId: oauthRefreshTokensTable.userId,
           scopes: oauthRefreshTokensTable.scopes,
           authTime: oauthRefreshTokensTable.authTime,
         })
       if(!current) {
-        // used before: the old token of a rotation came back, so either the app or a thief holds a copy. no grace period
+        // used before: the old token of a rotation came back, so either the app or a thief holds a copy. no grace period.
+        // or another app's token: only someone who copied it could hold it
         const [spent] = await tx.select({familyId: oauthRefreshTokensTable.familyId, userId: oauthRefreshTokensTable.userId, clientId: oauthRefreshTokensTable.clientId})
           .from(oauthRefreshTokensTable)
-          .where(and(eq(oauthRefreshTokensTable.tokenHash, tokenHash), isNotNull(oauthRefreshTokensTable.usedAt)))
+          .where(and(eq(oauthRefreshTokensTable.tokenHash, tokenHash), or(isNotNull(oauthRefreshTokensTable.usedAt), ne(oauthRefreshTokensTable.clientId, client.id))))
           .limit(1)
-        return {ok: false, reuse: spent ? await revokeFamily(tx, req, spent, 'refresh_token') : null}
-      }
-      // another app's token: only someone who copied it could hold it
-      if(current.clientId !== client.id) {
-        return {ok: false, reuse: await revokeFamily(tx, req, current, 'refresh_token')}
+        return {ok: false, reuse: spent ? await revokeStolenFamily(tx, req, spent, 'refresh_token') : null}
       }
 
       const scopes = requested ?? current.scopes
@@ -238,9 +223,7 @@ export class OauthTokenController {
       // account. revoking an app deletes its tokens, so this is the backstop if a future path forgets to
       const holder = await grantHolder(tx, {userId: current.userId, clientId: client.id, grantId: current.grantId, scopes: current.scopes})
       if(!holder) {
-        // the family can never be used again, so it goes now rather than waiting for the prune
-        await tx.delete(oauthRefreshTokensTable).where(eq(oauthRefreshTokensTable.familyId, current.familyId))
-        return {ok: false, reuse: null}
+        return {ok: false, reuse: null, deadFamily: current.familyId}
       }
 
       const subject = await subjectFor(tx, current.userId, client.sector)
@@ -249,16 +232,14 @@ export class OauthTokenController {
     })
 
     if(!outcome.ok) {
-      this.reportReuse(req, outcome.reuse, 'refresh_token')
+      if(outcome.deadFamily !== undefined) {
+        // it can never be used again, so it goes now rather than waiting for the prune. after the commit, which let go of
+        // the spent token's row
+        await deleteFamily(db, outcome.deadFamily)
+      }
+      reportReuse(req, outcome.reuse, 'refresh_token')
       throw refreshRefused()
     }
     return sendTokens(res, await signTokens(key, outcome.grant), outcome.grant.scopes, outcome.refreshToken)
-  }
-
-  // a warning beside the audit event, so the log search that watches for attacks sees it too. never the token itself
-  private reportReuse(req: Request, reuse: ReuseReport | null, grant: GrantKind) {
-    if(reuse !== null) {
-      req.log.warn({userId: reuse.userId, clientId: reuse.clientId, grant, revoked: reuse.revoked}, 'oauth token reuse detected')
-    }
   }
 }

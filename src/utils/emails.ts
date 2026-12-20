@@ -117,7 +117,7 @@ export const emails = {
 
   // after a password change or reset, so a change the owner didn't make doesn't go unnoticed: whoever made it already
   // knew the old password or had the inbox, and the owner's other devices were just signed out without a word
-  passwordChanged(firstName: string, how: 'changed' | 'reset', resetUrl: string, when = new Date()): Email {
+  passwordChanged(firstName: string, how: 'changed' | 'reset', resetUrl: string, appsDisconnected = 0, when = new Date()): Email {
     return {subject: `Your ${appName()} password was ${how}`, content: {
       icon: 'reset', tone: 'alert',
       title: `Your ${appName()} password was ${how}`,
@@ -127,6 +127,8 @@ export const emails = {
         how === 'changed'
           ? `Your ${appName()} password was changed from a signed-in device (${when.toUTCString()}). Every other device was signed out.`
           : `Your ${appName()} password was reset with a link sent to this address (${when.toUTCString()}). Every device was signed out.`,
+        // only for someone who uses sign in with ckauth: to anyone else it would be a puzzle
+        ...(appsDisconnected > 0 ? [`Apps you use with ${appName()} were disconnected too, and will ask for your permission again next time.`] : []),
         `If this was you, there's nothing to do. If it wasn't, reset your password now: the link goes to this inbox, so it works even if someone else knows your password.`,
       ],
       button: {label: 'Reset your password', url: resetUrl},

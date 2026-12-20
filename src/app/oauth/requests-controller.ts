@@ -11,7 +11,7 @@ import { auditActions } from '../auth/utils/constants.js'
 import type { Executor } from '../auth/utils/sessions.js'
 import { oidcIssuer } from '../oidc/controller.js'
 import type { PromptValue } from './authorize-params.js'
-import { browserBindingHash, sessionOf } from './browser.js'
+import { browserBindingHash, holdSession, sessionOf } from './browser.js'
 import { clientRedirectUrl, issueCode, needsConsent, needsFreshSignIn, uuidFormat, type GrantRequest } from './grant.js'
 import { consentPayloadModel } from './models.js'
 
@@ -137,6 +137,7 @@ export class OauthRequestsController {
     }
 
     const redirectTo = await db.transaction(async (tx) => {
+      await holdSession(tx, session)
       const request = grantRequestOf(await takePending(tx, key))
       if(!allow) {
         // rfc 6749 §4.1.2.1: the person said no. "cancel" on the screen, access_denied to the app

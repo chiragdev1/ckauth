@@ -39,6 +39,7 @@ browser ──/api/*──▶ edge Caddy (deploy/ckauth.caddy: strips /api, CSP 
     /oauth   src/app/oauth/routes.ts     same switch, not behind refuseCrossSite (other sites navigate here); oauthAuthorizePerIp → OauthController
              /oauth/requests/*            refuseCrossSite → authenticateToken → oauthConsentPerUser → OauthRequestsController (json)
              /oauth/token                 tokenBody (urlencoded, this route only) → oauthTokenPerIp (failures) → authenticateClient → oauthTokenPerClient (successes) → OauthTokenController → handleTokenFailure (rfc 6749 json)
+             /oauth/revoke                the same chain as /token with oauthRevokePerClientIp → OauthRevokeController
              /oauth/userinfo (get+post)   authenticateAccessToken → oauthUserinfoPerClient → OauthUserinfoController → handleBearerFailure (rfc 6750 json + WWW-Authenticate)
     /dev     src/app/dev/routes.ts       only when NODE_ENV !== 'production'
     errorHandler (src/app/middlewares/error-handler.ts) last
@@ -90,6 +91,7 @@ Controller line = where `handleX` starts. "Audit" is the `auditActions` key writ
 | POST /oauth/requests/:id/continue | handleContinue (110) | oauthConsentPerUser | none | none | none | pages/sign-in.tsx (continue mode) | oauth-consent | yes |
 | POST /oauth/requests/:id/consent | handleConsent (130) | oauthConsentPerUser | `consentPayloadModel` (oauth/models.ts, strict) | CONSENT_GRANTED tx `{clientId, scopes}` (only when the consent widened) | none | pages/oauth-consent.tsx | oauth-consent | yes |
 | POST /oauth/token | handleToken (token-controller 91) | oauthTokenPerIp (failures only), oauthTokenPerClient (successes only, after `authenticateClient`) | none (form body: `formParam`, `requestedScopes`; client auth in `client-auth.ts`) | TOKEN_REUSE_DETECTED tx `{clientId, grant, revoked}` (reused code/refresh token, or another app's refresh token) | none | none (apps' servers call it) | oauth-token | 843 |
+| POST /oauth/revoke | handleRevoke (revoke-controller) | oauthTokenPerIp (failures, shared with /token), oauthRevokePerClientIp | none (form body: `formParam`) | TOKEN_REUSE_DETECTED tx (another app's refresh token) | none | none (apps' servers call it) | oauth-revoke | yes |
 | GET+POST /oauth/userinfo | handleUserinfo (userinfo-controller) | oauthUserinfoPerClient (after `authenticateAccessToken`, so only tokens ckauth signed count) | none (bearer header only, `bearer.ts`; `?access_token` refused) | none (read-only) | none | none (apps' servers call it) | oauth-userinfo | 921 |
 | GET /dev/emails, /dev/emails/:id, /dev/outbox | inline in dev/routes.ts | none | inline zod | none | none | pages/dev-emails.tsx, e2e/fixtures.ts | emails | n/a |
 
@@ -165,11 +167,16 @@ confidential, `client_id` in body for public, `client_secret` in body refused, o
 old secret only until `previous_secret_expires_at` (db clock); sets `res.locals.oauthClient`, read by `clientOf(res)`),
 `token-controller.ts` (`OauthTokenController.handleToken` → `exchangeCode` / `refresh`; each is one transaction whose
 conditional UPDATE spends the code/token first; refusals return `{ok: false}` so the spend or revocation commits, only a
-too-wide refresh scope throws to roll back; `grantHolder` (both grants): verified user + the consent with the code's/family's grantId still covering its scopes; `revokeFamily` deletes the family + records the event; the key is fetched before
+too-wide refresh scope throws to roll back; `grantHolder` (both grants): verified user + the consent with the code's/family's grantId still covering its scopes; a transaction holding one row of a family never deletes the others (deadlock), so a dead grant's family goes after the commit; the key is fetched before
 anything is spent), `issue-tokens.ts` (`signTokens`: id token `typ JWT` aud = client 5 min, access token `typ at+jwt` aud =
 issuer 10 min, both ES256 + kid; `issueRefreshToken(executor, {…, rotatedFrom})` the one place a refresh token is made,
 30 d absolute (copied in sql on rotation) / 14 d idle), `subjects.ts` (`subjectFor(executor, userId, sector)`: read, else
 an upsert whose no-op DO UPDATE returns the race winner's sub).
+**M4, revoking:** `revoke.ts` (`deleteFamily` repeats until nothing is left, so a token added by a refresh in flight goes too;
+`revokeStolenFamily` = that + the event; `revokeAllApps(tx, req, userId, reason)`: every consent and refresh token on a
+password change or reset, one CONSENT_REVOKED per app, **after** the sessions are deleted), `revoke-controller.ts` (rfc 7009:
+refresh tokens only, unknown → 200, a JWT → `unsupported_token_type`). `browser.ts`'s `holdSession` locks the session during Allow, so a
+password change waits for it. `/oauth/logout` isn't built yet.
 **M3b, `/oauth/userinfo`:** `bearer.ts` (`BearerError(code, description, noCredentials)`; `authenticateAccessToken`: the
 Authorization header only (`?access_token` → invalid_request), jose `jwtVerify` with ES256, our `kid` only (key function, never
 jwk/jku; the key is loaded before the try, so everything caught is a refusal), `typ at+jwt`, iss = aud = issuer, `maxTokenAge`
@@ -182,7 +189,7 @@ the client is active and still allowed the scopes; claims from `scopeClaims` (sh
 (`oauthRouter`, with `requestsRouter` at `/requests`; keep each limited route on one line for check-repo).
 
 **`src/app/middlewares/`**: `rate-limit.ts` [142] (`createRateLimiter({name, windowMs, limit, key, failuresOnly, successesOnly})`,
-keys `ipKey`/`emailKey`/`userKey`/`clientKey` (`res.locals.oauthClient`, after `authenticateClient`), Redis store with `passOnStoreError` + in-memory fallback, `rateLimits` object at 92,
+keys `ipKey`/`emailKey`/`userKey`/`clientKey`/`clientIpKey` (`res.locals.oauthClient`, after `authenticateClient`), Redis store with `passOnStoreError` + in-memory fallback, `rateLimits` object at 92,
 `closeRateLimitStore`), `request-logger.ts` [72] (`routeOf`, `requestFields` allow-list, `logLevelFor`, `requestLogger`),
 `upload-multer.ts` [87] (`AVATAR_MAX_FILE_SIZE` 2 MB, memory storage, magic-byte sniff), `error-handler.ts` [21],
 `refuse-cross-site.ts` [25] (`refuseCrossSite`: a non-GET/HEAD/OPTIONS request with `Sec-Fetch-Site` other than `same-origin`, or
@@ -348,6 +355,7 @@ commit the PNGs (check-dist compares the embedded SHA-256) → `docs/BRAND.md` "
 | `/oauth/authorize`: every error path, redirect matching, prompt/max_age, consent, binding cookie, hostile input | oauth-authorize; seeded property tests (replay a failure with `FUZZ_SEED=<n> pnpm test:only oauth-authorize-fuzz`): oauth-authorize-fuzz |
 | `/oauth/requests/*`: binding, expiry, disabled app, cross-site, strict body, single use and races, consent widening + event, freshness after sign-in, switch account, rate limit | oauth-consent |
 | `/oauth/token`: client auth (basic, public, rotation), form rules, code exchange (one try, reuse → family revoked + event, races), refresh rotation, narrowing, theft by another app, grant re-check, pairwise sub, both limits, 503/500, prune | oauth-token |
+| `/oauth/revoke`, apps cut off by a password change or reset, and the races (forced with held row locks, `untilBlocked`) | oauth-revoke |
 | OIDC discovery, JWKS, signing key, `OIDC_ENABLED` switched off | oidc (`withSwitchedOffApp` builds a second app; it closes its own server, since `startApp`'s `after` also ends the db pool) |
 | units | models, jwt-token, error-handler, request-logger; `test.todo` gaps: known-gaps |
 
@@ -414,8 +422,8 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
 - Admin delete mails only verified users; admins can't delete admins or themselves (controller line ~190).
 - `/dev/*` exists only when `NODE_ENV !== 'production'`; `/dev/outbox` also needs `MAIL_TRANSPORT=memory`.
 - Sign in with CKAuth's routes exist only when `OIDC_ENABLED` is exactly `true` (tests set it in `test/env.ts`); unset or
-  anything else is a 404, not a 503. The discovery document already lists `/oauth/*` endpoints that don't exist yet (only
-  `/authorize` does), and `deploy/ckauth.caddy` doesn't route `/.well-known/*` or `/oauth/*` to the api yet (M5); in dev,
+  anything else is a 404, not a 503. The discovery document already lists `/oauth/*` endpoints that don't exist yet
+  (`/logout`), and `deploy/ckauth.caddy` doesn't route `/.well-known/*` or `/oauth/*` to the api yet (M5); in dev,
   Vite proxies only `/api`.
 - `src/db/index.ts` gives every connection its own `error` listener on the pool's `connect` event: the pool listens
   only while a connection is idle, so a connection Postgres drops during a `db.transaction()` would otherwise crash the
