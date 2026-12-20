@@ -624,6 +624,15 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Roadmap:** "Post-quantum token signing" added to Future scope.
 - **Glossary:** ML-DSA, Harvest now decrypt later, Opaque token; Data Fiduciary and Principal, DPA, Consent Manager; DPDP Rules now give the three phases and 13 May 2027; business terms (Payback, Churn, MRR, LTV, CAC, Gross margin, licences, Open core, Modular monolith).
 
+## 20 Dec 2026 · OIDC M4 (part): revoke endpoint, password change cuts off every app
+**In short:** `POST /oauth/revoke` exists, and changing or resetting a password now disconnects every app. `/oauth/logout`, the last part of M4, isn't built. `OIDC_ENABLED` is still off in production; no migration, no new env vars.
+
+- **`POST /oauth/revoke` (RFC 7009):** refresh tokens only. It deletes the token's family (that one sign-in), not the consent. An access token or ID token gets `unsupported_token_type`; another app's token counts as theft (`invalid_grant`, `token_reuse_detected`); an unknown token answers `200`. Limits: failures share `/oauth/token`'s per-IP counter, plus 600 per 15 minutes per app and IP (a per-app count alone would let a stranger block a public app's sign-outs).
+- **Rule 18:** a password change or reset deletes every consent and refresh token in the same transaction, with one `consent_revoked` event per app. Both responses carry `appsDisconnected`; the password email and the dashboard message mention apps only if there were any.
+- **Three races found and fixed**, each reproduced by a forced-timing test first: a refresh in flight could leave a live token after a revocation (it was already there on the theft path); an Allow in flight outlived a password change; two thefts of one family at once deadlocked into a `500`. See `LEARNINGS.md` (Concurrency).
+- **Decision (20 Dec):** access tokens stay JWTs for now and developers are told not to read them, so opaque tokens remain possible; look again before the first outside website connects (see the 17 Dec entry and `docs/OIDC.md`).
+- **Checks:** 500 tests, OAuth code fully covered, 6 mutations each made a test fail. `check-repo.js` learned the "App and IP" limiter key. The home page's test count is 500, verified 20 Dec (the sign-in timing figure wasn't re-measured). Privacy Policy dated 20 December 2026.
+
 ---
 
 ## Lessons

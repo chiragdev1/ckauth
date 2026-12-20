@@ -75,6 +75,12 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
   → Lock the user's row (`SELECT … FOR UPDATE`, which makes other requests wait) in a transaction (a group of changes that succeed or fail together), and only after the ImageKit upload has finished.
 
   **Rule:** let the database decide races, with unique constraints, conditional updates and row locks, never with "check, then act" in app code. Keep slow network calls outside transactions, so locks are held briefly.
+- **Revoking tokens while a refresh was running (M4, `POST /oauth/revoke`).** Three races, each reproduced by a test that forced the bad timing first:
+  - A refresh in flight survived a revocation. One `DELETE` of a token family only sees rows that existed when it started, so the new token the refresh committed while the delete waited stayed alive.
+  - An "Allow" in flight outlived a password change: its consent was saved after the password change had already deleted the user's consents.
+  - Two thefts of one family at once each held one row of it while deleting the rest, and deadlocked into a `500`.
+  → The family delete repeats until it finds nothing; "Allow" checks its session inside the transaction and holds it (`FOR KEY SHARE`), and the password change deletes sessions before consents, so it waits for an Allow still running; a theft no longer holds the presented token's row while it deletes the rest of the family.
+  **Rule:** one `DELETE` misses rows committed while it waits, so repeat it until it deletes nothing. Check that a session is still alive inside the transaction that depends on it. Never hold one row of a group while deleting the rest of it: two requests doing that wait for each other.
 
 ## File uploads
 
