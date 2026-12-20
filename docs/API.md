@@ -263,7 +263,7 @@ Signs the user in and sets the session cookies.
 | `401` | `Invalid email or password` | Same message for an unknown email or a wrong password. |
 | `403` | `Please verify your email before signing in, check your inbox for the verification link` | The email isn't verified. If the last link had expired, a new one has just been sent. Offer [Resend verification email](#post-authresend-verification) too. |
 
-> **New-device email.** When the browser signing in has no other live session on this account (judged by its user agent), the owner is emailed "New sign-in to your account", naming the browser and IP with a link to the device list. Signing in again on the same browser sends nothing.
+> **New-device email.** When the browser signing in has no other live session on this account (judged by its user agent), the owner is emailed "New sign-in to your account", naming the browser and IP with a link to the device list. Signing in again on the same browser sends nothing. The user agent is a hint, not proof: a different device that sends the same one is treated as known, so no email goes out (see [known limitations](../README.md#known-limitations)).
 
 > **Signing in again on a signed-in browser** (an app asked for a fresh sign-in, or switching account) replaces that browser's session: the session its `refresh_token` cookie names is deleted in the same transaction that starts the new one, so the device list never shows the same browser twice. Only a right password does this; a wrong one leaves the old session working.
 
@@ -902,7 +902,7 @@ Every refresh **rotates** the token: the old one is used up, and the answer carr
 ```
 
 - **`id_token`**: a JWT (`typ: JWT`, ES256, the JWKS's `kid`), valid 5 minutes, for this app (`aud` = its `client_id`). Claims: `iss`, `sub` (the pairwise ID: the same for every app on one host, different across hosts, never the internal user ID), `aud`, `iat`, `exp`, `auth_time` (when the person last typed their password), `nonce` (if `/authorize` had one; not on a refresh), plus `name` with `profile`, and `email` and `email_verified: true` with `email`. Check it as [OIDC.md](OIDC.md#the-id-token) describes.
-- **`access_token`**: a JWT in the RFC 9068 format (`typ: at+jwt`), valid 10 minutes, `aud` = the issuer, with `client_id`, `scope`, a unique `jti` and `gid` (the random ID of the consent it came from; an app can ignore it). It carries no profile data. The two `typ` headers differ, so neither token passes as the other.
+- **`access_token`**: **treat it as a meaningless string**: store it, send it back to CKAuth, and don't read what's inside, because its format may change without notice. Who signed in is in the `id_token`, and the profile comes from [`/oauth/userinfo`](#get-oauthuserinfo). Today it's a JWT in the RFC 9068 format (`typ: at+jwt`), valid 10 minutes, `aud` = the issuer, with `client_id`, `scope`, a unique `jti` and `gid` (the random ID of the consent it came from; an app can ignore it). It carries no profile data. The two `typ` headers differ, so neither token passes as the other.
 - **`refresh_token`**: a random value, stored only as its SHA-256 hash. Only when `offline_access` was granted.
 - **`scope`**: what the tokens cover, space-separated.
 
