@@ -1,13 +1,15 @@
-// runs after both vite builds (package.json "build"). writes two pages into dist/:
+// runs after both vite builds (package.json "build"). writes two pages and llms.txt into dist/:
 // - index.html: the home page rendered to real html, so crawlers and link previews see the content without running js
 // - app.html: the empty shell for every other route (the web Caddyfile serves it), which must not carry the home page's markup
+// - llms.txt: the home page's words as markdown, for ai assistants (scripts/llms-txt.js)
 import { createHash } from 'node:crypto'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { criticalCss } from './critical-css.js'
+import { llmsTxt } from './llms-txt.js'
 
 const SITE_URL = 'https://ckauth.chiragdev.com'
 const dist = new URL('../dist/', import.meta.url)
-const { render } = await import(new URL('../dist-server/entry-server.js', import.meta.url).href)
+const { render, homeCopy, REPO_URL, CONTACT_EMAIL } = await import(new URL('../dist-server/entry-server.js', import.meta.url).href)
 
 function replaceOnce(html, search, replacement) {
   // fail the build rather than ship a page that silently lost its prerender
@@ -34,20 +36,31 @@ if(siteCaddy !== null && !siteCaddy.includes(themeHash)) {
 }
 appShell = replaceOnce(appShell, '<script src="/theme-init.js"></script>', `<script>${themeScript}</script>`)
 
-// home-only head tags: the canonical url, and structured data that gives search results the site's name.
+// home-only head tags: the canonical url, and structured data that tells search engines and ai assistants the site's
+// name, what it does, what it costs and who makes it (sameAs ties the maker to profiles they can check).
 // the description is taken from index.html so the two never drift apart
 const description = appShell.match(/<meta name="description" content="([^"]*)"/)?.[1]
 if(!description) throw new Error('prerender: index.html has no meta description')
+const MAKER_ID = 'https://chiragdev.com/#me'
 const structuredData = JSON.stringify({
   '@context': 'https://schema.org',
   '@graph': [
-    { '@type': 'WebSite', name: 'CKAuth', url: `${SITE_URL}/` },
-    { '@type': 'WebApplication', name: 'CKAuth', url: `${SITE_URL}/`, description, applicationCategory: 'SecurityApplication', operatingSystem: 'Any' },
+    { '@type': 'WebSite', name: 'CKAuth', url: `${SITE_URL}/`, publisher: { '@id': MAKER_ID } },
+    {
+      '@type': 'WebApplication', name: 'CKAuth', url: `${SITE_URL}/`, description, applicationCategory: 'SecurityApplication', operatingSystem: 'Any',
+      featureList: homeCopy.features.items.map(item => item.title),
+      offers: { '@type': 'Offer', price: 0, priceCurrency: 'INR' },
+      sameAs: REPO_URL,
+      creator: { '@id': MAKER_ID },
+    },
+    { '@type': 'Person', '@id': MAKER_ID, name: 'Chirag Arora', url: 'https://chiragdev.com/', sameAs: ['https://github.com/chiragdev1', 'https://www.linkedin.com/in/chiragdev/', 'https://x.com/ChiragA49518741'] },
   ],
 }).replaceAll('<', '\\u003c')
 const homeHead = [
   `<link rel="canonical" href="${SITE_URL}/" />`,
   `<meta property="og:url" content="${SITE_URL}/" />`,
+  // the same page as markdown, for an assistant that reads the html first
+  '<link rel="alternate" type="text/plain" href="/llms.txt" title="CKAuth for AI assistants" />',
   // a data block, not a script the browser runs, so the csp's script-src doesn't apply to it
   `<script type="application/ld+json">${structuredData}</script>`,
 ].join('\n    ')
@@ -70,4 +83,5 @@ home = replaceOnce(home, '</body>', `  <link rel="stylesheet" crossorigin href="
 
 await writeFile(new URL('app.html', dist), appShell)
 await writeFile(new URL('index.html', dist), home)
-console.log(`prerendered / into dist/index.html (${(home.length / 1024).toFixed(1)} kB), shell in dist/app.html`)
+await writeFile(new URL('llms.txt', dist), llmsTxt({ copy: homeCopy, description, siteUrl: SITE_URL, repoUrl: REPO_URL, contactEmail: CONTACT_EMAIL }))
+console.log(`prerendered / into dist/index.html (${(home.length / 1024).toFixed(1)} kB), shell in dist/app.html, and dist/llms.txt`)

@@ -617,6 +617,15 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Gap found:** an outage of the alert path shorter than about 5 to 6 minutes sends no alarm, and an alert that starts and ends while Alertmanager is down is never delivered (one still firing is sent again when it returns).
 - **Earlier the same day:** the API pool-error fix (PR #31), and the Privacy Policy updated before any logs were collected (PR #33).
 
+## 20 Dec 2026 · Easier for AI assistants to read, and an open-source license
+**In short:** the site now explains itself to AI assistants, welcomes every crawler, and CKAuth is licensed AGPL-3.0.
+
+- **`llms.txt`:** the build (`frontend/scripts/llms-txt.js`, called by `prerender.js`) writes `dist/llms.txt` from `home-copy.ts`, so prices and FAQ answers can't drift. Its "What it doesn't do yet" section is hand-written and must change when no-code connect, Sign in with CKAuth, MFA, passkeys or social login ships. The home page `<head>` and `robots.txt` link to it.
+- **Structured data:** the JSON-LD gained `featureList`, a free `Offer`, `sameAs` to the repo and a maker `Person` (Chirag Arora) with `sameAs` to GitHub, LinkedIn and X (SEO-AUDIT O08, M06; they pass once deployed).
+- **Crawlers:** `robots.txt` allows every crawler, AI training included (the owner's decision). `check-dist.js` fails on a named crawler group, since a named group replaces the `*` rules, and checks `llms.txt`, the maker and the link.
+- **License:** AGPL-3.0-only (`LICENSE`, both `package.json`s, README section). Anyone who lets people use a changed version over a network must share its source. The CKAuth name and crest aren't covered.
+- **Seen live the same day:** C07 and B07 pass, and a `google-site-verification` TXT record exists on the domain; whether the Search Console property is verified and the sitemap submitted is not known.
+
 ---
 
 ## Lessons
