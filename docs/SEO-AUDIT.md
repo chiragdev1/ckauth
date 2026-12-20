@@ -84,7 +84,7 @@ Once a page is fetched, does it clearly say what it's about, in the title, headi
 | O05 | Enough copy on the landing page | 600+ unique words in the HTML | ❌ | ✅ | 1,062 words | None needed | no |
 | O06 | Pages for distinct search intents | 5+ indexable pages | ❌ | ❌ | 1 indexable page | Docs and articles (plan, phase 2) | no |
 | O07 | Open Graph and Twitter card | All tags plus a 1200×630 image | ❌ | ✅ | Complete, og.png 1200×630 with alt text | None needed | no |
-| O08 | Structured data names the owner | WebSite + Person/Organization with logo and sameAs | ❌ | ❌ | WebSite + WebApplication only | Add Person (you) with sameAs to GitHub and LinkedIn | yes |
+| O08 | Structured data names the owner | WebSite + Person/Organization with logo and sameAs | ❌ | ❌ | WebSite + WebApplication only | Done in the prerender (Dec 2026): a Person (Chirag Arora) with sameAs to GitHub, LinkedIn and X, plus featureList and a free Offer; passes once deployed | yes |
 | O09 | Complete icon set | SVG, 48px-multiple PNG, 180px apple-touch-icon, manifest | ❌ | ✅ | favicon.svg, icon-192/512.png, 180×180 apple-touch-icon, manifest.json | None needed | no |
 | O10 | Crawlable internal links | <a href> links in the HTML | ❌ | ✅ | /sign-up, /sign-in, /forgot-password, /privacy, /terms | None needed | no |
 | O11 | Links out to source and docs | Links to GitHub and the API reference | ❌ | ❌ | GitHub repo linked twice; no link to the API reference | Link docs/API.md (on GitHub) from the developers section or footer | yes |
@@ -163,7 +163,7 @@ Can we see who visits and where they come from, and are we actively telling peop
 | M03 | Uptime monitoring with alerts | External check, alerts you | ❌ | ❌ | Deploy smoke test, and a weekly speed measurement (`perf.yml`) that doesn't alert | Free external monitor on / and /api/health | yes |
 | M04 | Search performance reviewed | Monthly Search Console review | ❌ | ❌ | Not possible until C11 | Monthly: queries, pages, index coverage | yes |
 | M05 | Launch posts and listings | Show HN, Reddit, dev.to, Product Hunt | ❌ | ❌ | One post on X (6 Nov); no launch posts or listings | Plan, phase 1 | yes |
-| M06 | Social profiles linked | sameAs to GitHub, LinkedIn, X | ❌ | ❌ | None | With O08 | yes |
+| M06 | Social profiles linked | sameAs to GitHub, LinkedIn, X | ❌ | ❌ | None | Done with O08 (Dec 2026): sameAs to GitHub, LinkedIn and X; passes once deployed | yes |
 
 ## Plan
 
@@ -176,7 +176,7 @@ Done since 21 Oct: the search title and description (O01, O02), the portfolio on
 1. Verify `chiragdev.com` in Google Search Console and Bing Webmaster Tools with DNS TXT records, submit the sitemap and request indexing (C10, C11). Add an IndexNow ping to `deploy/deploy.sh` (C12).
 2. Name the topic in the h1 or the line under it (O03). The title already targets "secure sign-in and user accounts for your website".
 3. Stop the two 401s on every anonymous visit (B01, B08). Add a CAA record, an AAAA record, COOP/CORP headers and a `/index.html` → `/` redirect (B06, P12, B07, C07).
-4. Add topics to the GitHub repo and align its description with the site (D05). Link the API docs from the page, and add Person JSON-LD with `sameAs` (O11, O08, M06).
+4. Add topics to the GitHub repo and align its description with the site (D05). Link the API docs from the page, and add Person JSON-LD with `sameAs` (O11; O08 and M06 are done in code, Dec 2026).
 5. Self-host Umami (cookieless, CSP-friendly) for analytics, add an external uptime check on `/` and `/api/health`, count the sign-up funnel (M01–M03). Extend the domain registration to 2+ years with auto-renew (D08).
 6. Launch once, with substance: Show HN ("I load-tested my auth API on a 2-core VPS"), r/node, r/webdev, dev.to, LinkedIn (M05).
 

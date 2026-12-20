@@ -550,6 +550,10 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 
 **Structured data (JSON-LD).** A machine-readable description of the page that search engines read, such as the site's name.
 
+**`llms.txt`.** A plain markdown file at the site's root (`/llms.txt`) that summarises the site for AI assistants: what it is, what it costs, its questions and answers, and what it can't do yet. CKAuth's build writes it from the home page's words, so it can't go stale.
+
+**`sameAs`.** A JSON-LD field listing other pages that belong to the same person or product (GitHub, LinkedIn, X), so search engines and AI assistants can check who made the site.
+
 **Lighthouse.** Google's tool that scores a page from 0 to 100 on performance, accessibility, best practices and SEO.
 
 **Core Web Vitals.** Google's measures of loading speed and stability:
