@@ -304,6 +304,7 @@ Paste the sample's contents and fill in each empty value:
 | Setting | Value |
 |---|---|
 | `ACCESS_TOKEN_SECRET_KEY` / `REFRESH_TOKEN_SECRET_KEY` | From 6a |
+| `TOTP_ENCRYPTION_KEY` | From `openssl rand -hex 32`; save it in your password manager too. It encrypts the admins' authenticator secrets in the database, so a copy of the database alone doesn't reveal them (the off-site backup holds this file too, and is itself encrypted). Without it nobody can open `/admin` ([The second factor of an admin](#the-second-factor-of-an-admin)) |
 | `RESEND_API_KEY` | From step 5 |
 | `EMAIL_FROM` | `CKAuth <no-reply@yourdomain.com>`, using your **Resend-verified** domain |
 | `IMAGEKIT_PRIVATE_KEY` | From ImageKit → Developer → API keys, or leave empty to run without avatars |
@@ -566,6 +567,7 @@ Change a secret if it may have leaked, or as routine hygiene.
 | Secret | How | Side effect |
 |---|---|---|
 | `ACCESS_TOKEN_SECRET_KEY` / `REFRESH_TOKEN_SECRET_KEY` | New value (`openssl rand -hex 64`) in `api.env` → `docker compose up -d api` | **Everyone is signed out** |
+| `TOTP_ENCRYPTION_KEY` | New value (`openssl rand -hex 32`) in `api.env` → `up -d api` → at once, `manage-users mfa` for every admin ([The second factor of an admin](#the-second-factor-of-an-admin)) | Admins can't sign in until theirs is set up again. Everyone else is unaffected |
 | `RESEND_API_KEY` | Create a new key in Resend → update `api.env` → `up -d api` → delete the old key in Resend | None |
 | `IMAGEKIT_PRIVATE_KEY` | Same pattern | None |
 | `OIDC_SIGNING_KEY` | While `OIDC_ENABLED` is off: a new key (same command as step 6c) in `api.env` → `up -d api`. After launch: [Changing the OIDC signing key](#changing-the-oidc-signing-key) | None when done in steps; swapping it in one go breaks every other site's sign-in until it fetches the key list again |
@@ -659,7 +661,7 @@ Rules that keep rollbacks safe:
 
 ### Admins
 
-Every account has a **role**: `user` (the default) or `admin`. Admins can open `/admin` on the site to search, invite and delete users (after confirming their password), and to read the **activity log** (sign-ins, wrong passwords, account changes and admin actions; see [`GET /admin/activity`](API.md#get-adminactivity)). On purpose, the website **can't** make anyone an admin, demote an admin or delete one. Those changes happen here, on the server, with the `manage-users` script that ships in the API image. Someone who steals an admin's session cookie still can't lock the real admins out, because that would take SSH access to the VPS.
+Every account has a **role**: `user` (the default) or `admin`. Admins can open `/admin` on the site to search, invite and delete users (after confirming their password and a code), and to read the **activity log** (sign-ins, wrong passwords, account changes and admin actions; see [`GET /admin/activity`](API.md#get-adminactivity)). On purpose, the website **can't** make anyone an admin, demote an admin or delete one. Those changes happen here, on the server, with the `manage-users` script that ships in the API image. Someone who steals an admin's session cookie still can't lock the real admins out, because that would take SSH access to the VPS.
 
 **Become the first admin.** Sign up on the site and verify your email first. An unverified account can't sign in at all. Then, on the VPS, from any folder:
 
@@ -671,19 +673,56 @@ docker exec ckauth-api-1 node dist/scripts/manage-users.js role you@example.com 
 
 > **Which folder is which.** The running stack lives in `/opt/ckauth`, where each deploy copies `compose.yml`. `~/Authentication` is only a git clone of the code ([VPS-ACCESS.md](VPS-ACCESS.md#25-clone)). Don't run `docker compose …` for production inside `~/Authentication`: there it reads the repo's development `docker-compose.yml` instead. `docker exec ckauth-api-1 …` works from anywhere, and so does `cd /opt/ckauth && docker compose exec api …`.
 
-Sign in again (or reload the page), and an **Admin** link appears in the account menu. The role is read from the database on every request, so the change takes effect at once.
+The role is read from the database on every request, so the change takes effect at once, and an **Admin** link appears in the account menu. The page itself stays closed until you set up the second factor.
+
+#### The second factor of an admin
+
+Admins sign in with their password **and** a six-digit code from an authenticator app (Google Authenticator, Aegis, 1Password and others), so a stolen password isn't enough. It is set up only here, on the server: no page or API can do it, so someone with a stolen password can't enrol their own phone.
+
+**Before the first time,** the server needs a key that encrypts the secrets. 🖥️ VPS:
+
+```bash
+cd /opt/ckauth
+grep -q '^TOTP_ENCRYPTION_KEY=.' api.env || printf '\nTOTP_ENCRYPTION_KEY=%s\n' "$(openssl rand -hex 32)" >> api.env   # adds it only if there is none
+grep -cE '^TOTP_ENCRYPTION_KEY=[0-9a-f]{64}$' api.env                                                       # ✅ must print 1
+grep '^TOTP_ENCRYPTION_KEY=' api.env                      # copy this line into your password manager
+docker compose up -d api
+```
+
+**Set it up.** `-it` lets you type into the command; without it, it stops and saves nothing:
+
+```bash
+docker exec -it ckauth-api-1 node dist/scripts/manage-users.js mfa you@example.com
+```
+
+1. Type the key it prints into the app (choose "time-based"), or open the `otpauth://` address on the phone.
+2. Type the code the app shows. Nothing is saved until one is right.
+3. You are signed out everywhere and get an email about it. Run `clear`, so the key doesn't stay on the screen.
+4. Sign in on the site with your password and the **next** code: the one you typed is used up.
+
+| If | Then |
+|---|---|
+| The phone is lost, or was changed | Run the same command again. The old codes stop working and every device is signed out |
+| "Too many wrong codes" | Wait 15 minutes, or run the command again. **If it wasn't you, someone knows your password:** reset it with "Forgot password" |
+| Every code is refused | Let the phone set its time automatically: codes are made from the clock |
+| Admins get "can't be checked" (`503`), and ordinary people sign in | `TOTP_ENCRYPTION_KEY` is missing, malformed or a different one. `docker compose logs api \| grep TOTP_ENCRYPTION_KEY` says which of the first two. Put the right value back and run `docker compose up -d api`. If it is lost, make a new one, then run the command for every admin |
+| The database was restored from a backup | The backup's second factor is back, which may be an older one, or none. Run the command for every admin whose phone has changed since |
+| You went back to an image from before this feature | It doesn't ask for codes. After going forward again, sign in again |
+
+A password change or reset doesn't touch the second factor. Making an admin an ordinary user removes it.
 
 **Other commands:**
 
 ```bash
-docker exec ckauth-api-1 node dist/scripts/manage-users.js admins                       # list every admin
+docker exec ckauth-api-1 node dist/scripts/manage-users.js admins                       # list every admin, and who has a second factor
+docker exec -it ckauth-api-1 node dist/scripts/manage-users.js mfa someone@example.com   # set up or replace a second factor
 docker exec ckauth-api-1 node dist/scripts/manage-users.js role someone@example.com user  # demote an admin
 docker exec ckauth-api-1 node dist/scripts/manage-users.js delete someone@example.com     # delete any account, admins included
 ```
 
-Locally it's the same script: `pnpm build`, then `pnpm admin role you@example.com admin`.
+Locally it's the same script: `pnpm build`, then `pnpm admin role you@example.com admin` and `pnpm admin mfa you@example.com` (with `TOTP_ENCRYPTION_KEY` in `.env`).
 
-`role` and `delete` are recorded in the activity log like any other change, as done "by the server", since the script has no signed-in admin.
+`role`, `delete` and `mfa` are recorded in the activity log like any other change, as done "by the server", since the script has no signed-in admin.
 
 **The activity log is append-only, twice over.** The API connects as `ckauth_api`, which has no `UPDATE`, `DELETE` or `TRUNCATE` right on `audit_events` and, not being the owner, can't remove the table's triggers (migration `20261107081824_api_database_role`). The triggers (migration `20261107063859_audit_events_append_only`) also refuse every `UPDATE` from anyone, and refuse `DELETE`/`TRUNCATE` unless the transaction first runs `set local ckauth.audit_maintenance = 'on'`. Daily pruning goes through `prune_audit_events()`, a database function with the retention periods written into it, so the API can delete only events that were due anyway. If you ever have to remove events by hand (a court order, a data-erasure request), connect as the owner (`docker compose exec db psql -U ckauth`), run `begin; set local ckauth.audit_maintenance = 'on';`, delete, `commit;`, and write down why. Only someone with the `ckauth` password can do that, so keep it in `/opt/ckauth/.env` and nowhere else.
 
@@ -770,12 +809,12 @@ update users set password = null where id in (select target_id from later where 
 delete from sessions;
 delete from oauth_refresh_tokens;
 commit;
-select action, target_id, details, created_at from later where action in ('email_changed', 'role_changed') order by created_at;
+select action, target_id, details, created_at from later where action in ('email_changed', 'role_changed', 'mfa_enrolled') order by created_at;
 SQL
 } | docker compose exec -T db psql -v ON_ERROR_STOP=1 -U ckauth
 ```
 
-The last query lists changes to redo by hand: roles with `manage-users` ([Admins](#admins)), and people whose email address went back to the old one. Accounts created since the backup are gone; those people sign up again.
+The last query lists changes to redo by hand: roles and second factors with `manage-users` ([Admins](#admins)), and people whose email address went back to the old one. Accounts created since the backup are gone; those people sign up again.
 
 **7. Back online:**
 

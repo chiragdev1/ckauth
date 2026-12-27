@@ -55,7 +55,7 @@ Every response has the same shape.
 }
 ```
 
-A few errors also carry a **`code`**, a stable name for the reason that a client can act on without reading the message (messages are written for people and may change). Today there is one: `REAUTH_REQUIRED` (see [`POST /admin/reauth`](#post-adminreauth)).
+A few errors also carry a **`code`**, a stable name for the reason that a client can act on without reading the message (messages are written for people and may change). The ones about signing in and the admin pages: `MFA_REQUIRED`, `MFA_INVALID`, `MFA_LOCKED` and `MFA_UNAVAILABLE` ([sign-in](#post-authsign-in)), `MFA_ENROLL_REQUIRED` ([admin endpoints](#admin-endpoints)) and `REAUTH_REQUIRED` ([`POST /admin/reauth`](#post-adminreauth)). Others are listed with their endpoint.
 
 ```json
 { "success": false, "message": "Confirm your password to continue", "code": "REAUTH_REQUIRED" }
@@ -254,6 +254,7 @@ Signs the user in and sets the session cookies.
 |---|---|---|
 | `email` | string | Required |
 | `password` | string | Required, at least 6 characters |
+| `code` | string | Optional: the six digits an admin's authenticator app shows. Spaces are ignored. Leave it out until the API asks for it; for an account without a second factor it is ignored |
 
 **Response: `200`** (sets the `access_token` and `refresh_token` cookies)
 
@@ -268,6 +269,12 @@ Signs the user in and sets the session cookies.
 | `400` | `Invalid input fields: …` | Fix the form. |
 | `401` | `Invalid email or password` | Same message for an unknown email or a wrong password. |
 | `403` | `Please verify your email before signing in, check your inbox for the verification link` | The email isn't verified. If the last link had expired, a new one has just been sent. Offer [Resend verification email](#post-authresend-verification) too. |
+| `403` | `Enter the six-digit code from your authenticator app`, with `"code": "MFA_REQUIRED"` | The password is right and this account has a second factor. Show a field for the code, then send the email, the password and the `code` again. |
+| `403` | `That code is wrong or was already used. …`, with `"code": "MFA_INVALID"` | Each code works once, so wait for the app to show the next one. |
+| `429` | `Too many wrong codes. Try again in 15 minutes. …`, with `"code": "MFA_LOCKED"` and `Retry-After` | Five wrong codes in a row. No code is accepted until then, not even a right one. |
+| `503` | `"code": "MFA_UNAVAILABLE"` | The server can't check codes, because its `TOTP_ENCRYPTION_KEY` is missing or isn't the one the second factor was saved with. Nothing is used up. Accounts without a second factor aren't affected. |
+
+> **The second factor of an admin.** Admins sign in with a password and a six-digit code ([TOTP](GLOSSARY.md#sign-in-and-security), RFC 6238: a new one every 30 seconds, and one step early or late is accepted). It is set up only on the server ([DEPLOYMENT.md](DEPLOYMENT.md#the-second-factor-of-an-admin)): no endpoint sets up, shows or removes one. A wrong password gets the same `401` whether or not the account has one. Tries are counted per account in the database, so they are limited even when Redis is down, and sign-in and [`POST /admin/reauth`](#post-adminreauth) share the count. The code answers above don't use up the 5 failed attempts per email address.
 
 > **New-device email.** When the browser signing in has no other live session on this account (judged by its user agent), the owner is emailed "New sign-in to your account", naming the browser and IP with a link to the device list. Signing in again on the same browser sends nothing. The user agent is a hint, not proof: a different device that sends the same one is treated as known, so no email goes out (see [known limitations](../README.md#known-limitations)).
 
@@ -1148,12 +1155,16 @@ Every `/admin` endpoint is **🔒 Auth required** and also needs the signed-in u
 |---|---|
 | `401` / `403` | Same as [`GET /auth/me`](#get-authme) |
 | `403` | `You do not have permission to access this resource` (signed in, but not an admin) |
+| `403` | `"code": "MFA_ENROLL_REQUIRED"`: this admin has no second factor yet. It is set up on the server ([DEPLOYMENT.md](DEPLOYMENT.md#the-second-factor-of-an-admin)) |
+| `403` | `"code": "MFA_REQUIRED"`: this session was started without a code. Sign in again |
+
+> **Reading needs the second factor too.** A stolen admin password isn't enough to see one user. The API looks at what the session records (that a code was accepted when it started), never at when it started.
 
 > **Admins are made and removed only on the server.** The API can't create an admin, demote one or delete one, including yourself. Those changes are done with `manage-users` (see [DEPLOYMENT.md](DEPLOYMENT.md#admins)), so a stolen admin session can neither lock the real admins out nor add new admins of its own.
 
-> **Writes need a recent password confirmation ("sudo mode").** Inviting and deleting answer `403` with `"code": "REAUTH_REQUIRED"` unless the admin confirmed their password with [`POST /admin/reauth`](#post-adminreauth) in the last 15 minutes. Ask for the password, call that endpoint, then retry the request. Reading (stats, the user list, the activity log) never needs it.
+> **Writes need a recent confirmation ("sudo mode").** Inviting and deleting answer `403` with `"code": "REAUTH_REQUIRED"` unless the admin confirmed their password and a code with [`POST /admin/reauth`](#post-adminreauth) in the last 15 minutes. Ask for both, call that endpoint, then retry the request. Reading (stats, the user list, the activity log) never needs it.
 
-> **Admin actions are recorded.** Confirming the password (right or wrong), inviting and deleting each write an event to the [activity log](#get-adminactivity), in the same database transaction as the action itself, so an action can't happen without its record.
+> **Admin actions are recorded.** Confirming the password and code (right or wrong), inviting and deleting each write an event to the [activity log](#get-adminactivity), in the same database transaction as the action itself, so an action can't happen without its record.
 
 ### `GET /admin/stats`
 
@@ -1256,10 +1267,13 @@ The log is **append-only**: the database refuses to edit any event, and refuses 
 | `avatar_changed` | a photo is uploaded, or removed (removing one that's already gone records nothing) | the user → themselves | `removed`: `true` for a removal |
 | `sessions_revoked` | `DELETE /auth/sessions/:id`, or `DELETE /auth/sessions` that signed at least one device out | the user → themselves | `count`: devices signed out; `current`: whether it was this device |
 | `account_deleted` | `DELETE /auth/me` | the user → themselves | `email`, kept since the account is gone |
-| `admin_reauth` / `admin_reauth_failed` | `POST /admin/reauth`, right or wrong password | the admin → themselves | |
+| `admin_reauth` / `admin_reauth_failed` | `POST /admin/reauth`: password and code right / password wrong | the admin → themselves | |
+| `mfa_enrolled` | `manage-users mfa` on the server set up or replaced a second factor | none → the admin | `replaced`: whether there was one before; `sessionsEnded`: devices signed out |
+| `mfa_failed` | a wrong code after the right password. A right code used a second time records nothing | none at sign-in, the admin in sudo mode → the admin | `where`: `sign_in` or `sudo`; never the code |
+| `mfa_locked` | the fifth wrong code in a row; no code is accepted for 15 minutes, and the admin is emailed once | as `mfa_failed` | `where` |
 | `user_invited` | `POST /admin/users` | the admin → the new account | |
 | `user_deleted` | `DELETE /admin/users/:id`, or `manage-users delete` on the server | the admin (none from the server) → the account | `email`, kept since the account is gone |
-| `role_changed` | `manage-users role` on the server | none → the account | `role` |
+| `role_changed` | `manage-users role` on the server | none → the account | `role`; `secondFactorRemoved`: `true` when making an admin an ordinary user also removed their second factor |
 | `consent_granted` | `POST /oauth/requests/:id/consent` with `allow: true` that let an app see more than before (a first consent, or new scopes). Allowing scopes already allowed records nothing | the user → themselves | `clientId`: the app; `scopes`: everything the app may now see, space-separated |
 | `consent_revoked` | an app was disconnected: by the person (`DELETE /auth/apps/:clientId`), or by a password change or reset (one event per app). Disconnecting an app that wasn't connected records nothing | the user → themselves | `clientId`: the app; `reason`: `user`, `password_changed` or `password_reset` |
 | `token_reuse_detected` | `POST /oauth/token` was sent an authorization code or refresh token that was already used, or `/oauth/token` or `/oauth/revoke` was sent a refresh token by an app it wasn't issued to: someone copied it, and its refresh tokens were revoked | none → the user | `clientId`: the app the token was issued to; `grant`: `authorization_code` or `refresh_token`; `revoked`: refresh tokens deleted |
@@ -1300,18 +1314,19 @@ The log is **append-only**: the database refuses to edit any event, and refuses 
 
 ### `POST /admin/reauth`
 
-Confirms the signed-in admin's password, which allows invites and deletes for the next **15 minutes**, **on this device only**: it's stored on the session, so another signed-in device has to confirm its own. Signing out, or changing or resetting the password, ends it early.
+Confirms the signed-in admin's password and a new code from their authenticator app, which allows invites and deletes for the next **15 minutes**, **on this device only**: it's stored on the session, so another signed-in device has to confirm its own. Signing out, or changing or resetting the password, ends it early.
 
 **Body**
 
 | Field | Type | Rules |
 |---|---|---|
 | `password` | string | Required |
+| `code` | string | Required: six digits. The code used to sign in is used up, so right after signing in, wait for the next one |
 
 **Response: `200`**
 
 ```json
-{ "success": true, "message": "Password confirmed", "data": { "expiresAt": "2026-11-02T08:15:00.000Z" } }
+{ "success": true, "message": "Password and code confirmed", "data": { "expiresAt": "2026-11-02T08:15:00.000Z" } }
 ```
 
 **Errors**
@@ -1319,7 +1334,9 @@ Confirms the signed-in admin's password, which allows invites and deletes for th
 | Status | Message |
 |---|---|
 | `400` | `Incorrect password` (a `400`, not a `401`: the session is fine, so a client shouldn't try to refresh it) |
-| `429` | 5 wrong passwords in 15 minutes. See [Rate limits](#rate-limits) |
+| `403` | `"code": "MFA_INVALID"`: a wrong or already used code |
+| `429` | 5 wrong passwords in 15 minutes. See [Rate limits](#rate-limits). Or, with `"code": "MFA_LOCKED"`, 5 wrong codes in a row |
+| `503` | `"code": "MFA_UNAVAILABLE"`: the server can't check codes, as at [sign-in](#post-authsign-in) |
 
 ---
 

@@ -45,7 +45,8 @@ type LimiterOptions = {
   windowMs: number
   limit: number
   key?: (req: Request, res: Response) => string
-  // count only failed requests, so a user who gets their password right isn't slowed down by earlier typos
+  // count only failed requests, so a user who gets their password right isn't slowed down by earlier typos. asking for, or
+  // refusing, a second-factor code isn't a wrong password either: those are counted in the database (auth/utils/second-factor.ts)
   failuresOnly?: boolean
   // count only successful requests, for a key a stranger can name (a public app's client_id): their failures can't use it up
   successesOnly?: boolean
@@ -59,6 +60,7 @@ function createRateLimiter({name, windowMs, limit, key, failuresOnly = false, su
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     skipSuccessfulRequests: failuresOnly,
+    requestWasSuccessful: (_req, res) => res.statusCode < 400 || res.locals.passwordAccepted === true,
     skipFailedRequests: successesOnly,
     // if Redis is down, let requests through rather than take sign in down with it; the error is still logged
     passOnStoreError: true,

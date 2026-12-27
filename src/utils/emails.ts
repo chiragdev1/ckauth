@@ -136,6 +136,39 @@ export const emails = {
     }}
   },
 
+  // an admin's second factor was set up or replaced on the server. it never contains the secret or a code
+  mfaEnrolled(firstName: string, replaced: boolean, contactUrl: string, when = new Date()): Email {
+    const what = replaced ? 'replaced' : 'set up'
+    return {subject: `Your ${appName()} sign-in code was ${what}`, content: {
+      icon: 'reset', tone: 'alert',
+      title: `Your ${appName()} sign-in code was ${what}`,
+      preheader: `Signing in to your ${appName()} admin account now needs a code from your phone.`,
+      greeting: `Hi ${firstName},`,
+      paragraphs: [
+        `An authenticator app was ${what} for your ${appName()} admin account on the server (${when.toUTCString()}). Every device was signed out, and signing in now needs your password and the six-digit code from that app.`,
+        ...(replaced ? ['Codes from the app you used before no longer work, so you can delete that entry.'] : []),
+        `If this wasn't you, someone else can reach the server: tell whoever runs it straight away, or write to us using the details at ${contactUrl}.`,
+      ],
+      footnote: `We send this every time an admin's sign-in code is set up or replaced. It never contains a code.`,
+    }}
+  },
+
+  // five wrong codes in a row, each sent with the right password: whoever typed them knows it
+  mfaLocked(firstName: string, lockedMinutes: number, resetUrl: string, when = new Date()): Email {
+    return {subject: `Five wrong sign-in codes on your ${appName()} account`, content: {
+      icon: 'new-sign-in', tone: 'alert',
+      title: 'Five wrong sign-in codes',
+      preheader: 'They were typed after your correct password, so someone may know it.',
+      greeting: `Hi ${firstName},`,
+      paragraphs: [
+        `Your ${appName()} password was typed correctly, followed by five wrong sign-in codes in a row (${when.toUTCString()}). Nobody got in with them, and codes are refused for the next ${lockedMinutes} minutes.`,
+        `If that was you, wait and try again with the code your app shows then. If it wasn't, reset your password now: without it, nobody can get as far as the code.`,
+      ],
+      button: {label: 'Reset your password', url: resetUrl},
+      footnote: `We send this once each time codes are stopped. It never contains a code.`,
+    }}
+  },
+
   // to the new address: opening the link proves the inbox, and only then does the account's email change
   confirmEmailChange(firstName: string, confirmUrl: string, expiresInMinutes: number): Email {
     return {subject: `Confirm your new ${appName()} email`, content: {

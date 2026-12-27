@@ -51,11 +51,11 @@ Larger directions beyond Next up, roughly in order of value. Each one says what 
 
 **Accounts and sessions**
 - **Export data.** Editing the profile and deleting the account are done (2 Nov); a JSON export of everything stored would complete the basics of GDPR, the EU's data-protection law. India's DPDP Rules (most duties from May 2027) add consent records: what each user agreed to, and when.
-- **Admin tools.** Filters on `/admin`, editing a user, resending an invite, and MFA for admins. A role rank (`user` < `admin` < `owner`) once more than one person administers CKAuth. Browser end-to-end tests (Playwright) of sign-up → verify → dashboard.
+- **Admin tools.** Filters on `/admin`, editing a user, and resending an invite. ~~MFA for admins~~: done 27 Dec 2026. A role rank (`user` < `admin` < `owner`) once more than one person administers CKAuth. Browser end-to-end tests (Playwright) of sign-up → verify → dashboard.
 - ~~**Security emails.**~~ Done: "New sign-in" (2 Nov), "Your password was changed" and the welcome email on verifying.
 
 **Stronger sign-in**
-- **Two-factor authentication.** Six-digit codes from an authenticator app (TOTP), with hashed recovery codes; a second step after the password, with its own rate limit.
+- **Two-factor authentication for everyone.** Admins have it since 27 Dec 2026 ([spec 06](docs/specs/06-admin-mfa.md)): six-digit codes from an authenticator app (TOTP), counted in the database, set up on the server. Ordinary users need a set-up page and hashed recovery codes on top. Passkeys, which also stop fake sign-in pages, come after.
 - **Passkeys (WebAuthn).** Sign in with the device's fingerprint, face or PIN, with no password; the strongest protection against phishing.
 - **Breached-password check.** Reject passwords that appear in Have I Been Pwned's leak database at sign-up, reset and change. Its range API only receives the first five characters of the password's hash, never the password.
 - **Google and GitHub sign-in.** Link to an existing account by email only when the provider says the email is verified, and never to an unverified local account (LEARNINGS, "Pre-account takeover").

@@ -6,6 +6,7 @@ import 'dotenv/config'
 import { generateKeyPairSync } from 'node:crypto'
 import { prepareDatabase } from '../test/global-setup.ts'
 import { e2eDatabaseUrl } from './database-url.ts'
+import { E2E_TOTP_KEY } from './totp-key.ts'
 
 // set before the app is imported, so these win over .env (dotenv never overrides a variable that is already set)
 process.env.NODE_ENV = 'test'
@@ -31,6 +32,9 @@ process.env.REFRESH_TOKEN_EXPIRY = '1d'
 // sign in with ckauth (behind its kill switch in production), with a throwaway signing key for this run
 process.env.OIDC_ENABLED = 'true'
 process.env.OIDC_SIGNING_KEY = generateKeyPairSync('ec', {namedCurve: 'P-256'}).privateKey.export({type: 'pkcs8', format: 'pem'}) as string
+
+// the same for the tests, which run manage-users themselves (admin-code.spec.ts)
+process.env.TOTP_ENCRYPTION_KEY = E2E_TOTP_KEY
 
 await prepareDatabase(process.env.DATABASE_URL)
 await import('../dist/index.js')

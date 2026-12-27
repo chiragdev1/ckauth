@@ -34,9 +34,14 @@ export const signupPayloadModel = z.object({
   ref: refModel.optional()
 })
 
+// the code from an authenticator app. apps show it as "123 456", so spaces are dropped before it's checked
+export const totpCodeModel = z.string().max(20).transform(value => value.replace(/\s/g, '')).pipe(z.string().regex(/^\d{6}$/, 'Enter the 6 digits'))
+
 export const signinPayloadModel = z.object({
   email: emailModel,
-  password: z.string().min(6)
+  password: z.string().min(6),
+  // only for an account with a second factor, sent once MFA_REQUIRED asked for it
+  code: totpCodeModel.optional()
 })
 
 // the password is checked on verify, so only the person who chose it at signup and also owns the inbox can verify the account

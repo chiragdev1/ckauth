@@ -1,15 +1,16 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react'
 import { Dialog } from 'radix-ui'
 import { History, KeyRound, Link2, RefreshCw, Search, ShieldCheck, Trash2, UserPlus, Users, X } from 'lucide-react'
+import { useNavigate } from 'react-router'
 import { api, ApiRequestError } from '@/lib/api.ts'
 import { useAuth } from '@/lib/auth.tsx'
-import { useActivity, useAdminData, type AdminStats, type AdminUser } from '@/lib/admin.ts'
+import { useActivity, useAdminData, type AdminLock, type AdminStats, type AdminUser } from '@/lib/admin.ts'
 import { useForm } from '@/lib/use-form.ts'
-import { describeError, validateEmail, validateExistingPassword, validateFirstName, validateLastName } from '@/lib/validation.ts'
+import { describeError, validateCode, validateEmail, validateExistingPassword, validateFirstName, validateLastName } from '@/lib/validation.ts'
 import { useDocumentTitle } from '@/lib/use-document-title.ts'
 import { timeAgo } from '@/lib/time.ts'
 import { cn } from '@/lib/utils.ts'
-import { FormAlert, PasswordField, TextField, UsernameHint } from '@/components/form.tsx'
+import { CodeField, FormAlert, PasswordField, TextField, UsernameHint } from '@/components/form.tsx'
 import { Spinner } from '@/components/brand.tsx'
 import { AvatarLightbox } from '@/components/avatar-lightbox.tsx'
 import { ActivitySection } from '@/components/admin-activity.tsx'
@@ -39,6 +40,8 @@ export function Admin() {
     }, [setActivityFilter]),
   }
 
+  if(data.locked) return <AdminLocked reason={data.locked} />
+
   return (
     <ReauthProvider>
       <div className="relative flex-1">
@@ -56,6 +59,45 @@ export function Admin() {
         </div>
       </div>
     </ReauthProvider>
+  )
+}
+
+// the api refuses every admin request until this account signs in with a code, so there is nothing else to show. the code is
+// set up on the server only, so the page can say how but never do it
+function AdminLocked({ reason }: { reason: AdminLock }) {
+  const { signOut, user } = useAuth()
+  const navigate = useNavigate()
+
+  async function signInAgain() {
+    await signOut()
+    navigate('/sign-in', { replace: true, state: { from: '/admin' } })
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-xl flex-1 px-4 py-10 sm:py-14">
+      <Card className="dossier">
+        <CardHeader>
+          <CardTitle className="font-display flex items-center gap-2 text-lg font-semibold">
+            <h1 className="flex items-center gap-2"><ShieldCheck aria-hidden className="size-5 text-primary" />{reason === 'MFA_REQUIRED' ? 'Sign in with your code' : 'Set up a sign-in code first'}</h1>
+          </CardTitle>
+          <CardDescription>
+            {reason === 'MFA_REQUIRED'
+              ? 'This device was signed in without a code from your authenticator app, so the admin pages are closed here. Sign in again and type the code.'
+              : 'The admin pages open only for an account that signs in with a password and a code from an authenticator app. For safety, that is set up on the server, never here.'}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4 text-sm">
+          {reason === 'MFA_ENROLL_REQUIRED' && (
+            <>
+              <p>On the server, run this and follow what it says. It signs you out everywhere; then sign in here with the code.</p>
+              <pre className="overflow-x-auto rounded-md border border-border bg-muted p-3 text-xs"><code>manage-users mfa {user?.email}</code></pre>
+              <p className="text-muted-foreground">The full command is in the deployment guide, under "Admins".</p>
+            </>
+          )}
+          {reason === 'MFA_REQUIRED' && <Button onClick={signInAgain}>Sign in again</Button>}
+        </CardContent>
+      </Card>
+    </div>
   )
 }
 
@@ -130,11 +172,11 @@ function UsersSection({ data, actions }: { data: AdminData, actions: UserActions
   )
 }
 
-// ---- sudo mode: an admin write that answers REAUTH_REQUIRED asks for the password once, then runs again
+// ---- sudo mode: an admin write that answers REAUTH_REQUIRED asks for the password and a code once, then runs again
 
 class ReauthCancelled extends Error {
   constructor() {
-    super('Nothing was changed: your password wasn\'t confirmed.')
+    super('Nothing was changed: you didn\'t confirm it\'s you.')
   }
 }
 
@@ -171,10 +213,10 @@ function ReauthProvider({ children }: { children: ReactNode }) {
 function ReauthDialog({ onConfirmed, onCancel }: { onConfirmed: () => void, onCancel: () => void }) {
   const { user } = useAuth()
   const form = useForm({
-    initial: { password: '' },
-    validate: { password: validateExistingPassword },
+    initial: { password: '', code: '' },
+    validate: { password: validateExistingPassword, code: validateCode },
     submit: async values => {
-      await api('/admin/reauth', { method: 'POST', body: { password: values.password }, authed: true })
+      await api('/admin/reauth', { method: 'POST', body: { password: values.password, code: values.code }, authed: true })
       onConfirmed()
     },
   })
@@ -192,7 +234,7 @@ function ReauthDialog({ onConfirmed, onCancel }: { onConfirmed: () => void, onCa
                 <CardTitle className="font-display flex items-center gap-2 text-lg font-semibold"><KeyRound className="size-5 text-primary" />Confirm it's you</CardTitle>
               </Dialog.Title>
               <Dialog.Description asChild>
-                <CardDescription>Inviting and deleting users needs your password. It stays confirmed for 15 minutes.</CardDescription>
+                <CardDescription>Inviting and deleting users needs your password and a new code from your authenticator app. It stays confirmed for 15 minutes.</CardDescription>
               </Dialog.Description>
             </CardHeader>
             <CardContent>
@@ -200,9 +242,11 @@ function ReauthDialog({ onConfirmed, onCancel }: { onConfirmed: () => void, onCa
                 <UsernameHint email={user?.email} />
                 {form.formError && <FormAlert kind="error">{form.formError}</FormAlert>}
                 <PasswordField label="Your password" autoComplete="current-password" autoFocus error={form.errors.password} {...form.register('password')} />
+                <CodeField hint="Just signed in? Wait for the next code: each one works once." error={form.errors.code} {...form.register('code')} />
                 <div className="flex gap-2">
                   <Button type="submit" disabled={form.pending}>{form.pending ? 'Checking…' : 'Confirm'}</Button>
-                  <Button type="button" variant="ghost" onClick={onCancel} disabled={form.pending}>Cancel</Button>
+                  {/* the press doesn't take the focus: leaving the empty password box would show an error that pushes this button away */}
+                  <Button type="button" variant="ghost" onMouseDown={event => event.preventDefault()} onClick={onCancel} disabled={form.pending}>Cancel</Button>
                 </div>
               </form>
             </CardContent>

@@ -77,8 +77,11 @@ export async function sessionOf(userId: string, sessionId: string): Promise<Brow
 // keeps this session from being deleted until the transaction ends, or refuses if it's already gone. a password change
 // deletes the sessions and then the consents (rule 18): without this, an Allow that checked its session a moment earlier
 // could save a consent after that, and the app would outlive the change. key share blocks only a delete, not the
-// last-used updates
-export async function holdSession(tx: Executor, {sessionId}: BrowserSession) {
+// last-used updates.
+// the person's row first: deleting the account and setting up an admin's second factor lock it before the sessions, and the
+// consent saved after this needs it too. taken the other way round, each could wait for the other
+export async function holdSession(tx: Executor, {userId, sessionId}: BrowserSession) {
+  await tx.select({id: usersTable.id}).from(usersTable).where(eq(usersTable.id, userId)).for('key share')
   const [held] = await tx.select({id: sessionsTable.id}).from(sessionsTable).where(eq(sessionsTable.id, sessionId)).for('key share')
   if(!held) {
     throw ApiError.unauthorized('Session has ended')

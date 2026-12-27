@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm'
 
 import { db } from '../src/db/index.js'
 import { sessionsTable, usersTable } from '../src/db/schema.js'
-import { Client, createUser, findUser, lastMailTo, mailsTo, resetDatabase, sha256, signIn, startApp, tokenFrom } from './helpers.js'
+import { Client, createAdmin, createUser, findUser, freshCode, giveSecondFactor, lastMailTo, mailsTo, resetDatabase, sha256, signIn, startApp, tokenFrom } from './helpers.js'
 
 const MISSING_ID = '00000000-0000-4000-8000-000000000000'
 
@@ -16,10 +16,10 @@ beforeEach(resetDatabase)
 
 // a signed-in admin who has confirmed their password, so writes are allowed
 async function adminSession({reauth = true} = {}) {
-  const admin = await createUser({role: 'admin', firstName: 'Boss'})
+  const admin = await createAdmin({firstName: 'Boss'})
   const client = await signIn(baseUrl, admin)
   if(reauth) {
-    assert.equal((await client.post('/admin/reauth', {password: admin.password})).status, 200)
+    assert.equal((await client.post('/admin/reauth', {password: admin.password, code: await freshCode(admin)})).status, 200)
   }
   return {admin, client}
 }
@@ -48,7 +48,9 @@ describe('admin access', () => {
   })
 
   test('a role change applies on the next request, without signing in again', async () => {
-    const user = await createUser()
+    const plain = await createUser()
+    // a second factor on an ordinary account can't happen; here it leaves the role as the only thing that changes
+    const user = {...plain, secret: await giveSecondFactor(plain.id)}
     const client = await signIn(baseUrl, user)
     assert.equal((await client.get('/admin/stats')).status, 403)
 
@@ -76,10 +78,10 @@ describe('sudo mode (POST /admin/reauth)', () => {
   test('a wrong password is a 400 and unlocks nothing; the right one unlocks writes', async () => {
     const {admin, client} = await adminSession({reauth: false})
 
-    assert.equal((await client.post('/admin/reauth', {password: 'wrong-password'})).status, 400)
+    assert.equal((await client.post('/admin/reauth', {password: 'wrong-password', code: '000000'})).status, 400)
     assert.equal((await client.delete(`/admin/users/${MISSING_ID}`)).body.code, 'REAUTH_REQUIRED')
 
-    const confirmed = await client.post('/admin/reauth', {password: admin.password})
+    const confirmed = await client.post('/admin/reauth', {password: admin.password, code: await freshCode(admin)})
     assert.equal(confirmed.status, 200)
     assert.ok(Date.parse(confirmed.body.data.expiresAt) > Date.now() + 14 * 60_000)
     assert.equal((await client.delete(`/admin/users/${MISSING_ID}`)).status, 404)
@@ -105,9 +107,9 @@ describe('sudo mode (POST /admin/reauth)', () => {
   test('five wrong passwords lock it, like sign-in', async () => {
     const {admin, client} = await adminSession({reauth: false})
     for(let attempt = 0; attempt < 5; attempt++) {
-      assert.equal((await client.post('/admin/reauth', {password: 'wrong-password'})).status, 400)
+      assert.equal((await client.post('/admin/reauth', {password: 'wrong-password', code: '000000'})).status, 400)
     }
-    assert.equal((await client.post('/admin/reauth', {password: admin.password})).status, 429)
+    assert.equal((await client.post('/admin/reauth', {password: admin.password, code: await freshCode(admin)})).status, 429)
   })
 })
 

@@ -26,7 +26,7 @@ Every technical term below is explained where it first appears and listed in the
 | Question | Decision | Why |
 |---|---|---|
 | Which protocol? | OpenID Connect, authorization-code flow with PKCE only | The industry standard. Every major identity provider supports it, and so does every client library |
-| Who can register an app? | **Admins only, permanently**: CKAuth is a closed product with no self-service registration. In sudo mode, with an audit event | Registering an app grants it the power to receive users' data, so it's at least as hard as the other admin powers (see "Admins are made only out-of-band" in [CLAUDE.md](../CLAUDE.md)) |
+| Who can register an app? | **Admins only, permanently**: CKAuth is a closed product with no self-service registration. Signed in with a second factor ([spec 06](specs/06-admin-mfa.md)), in sudo mode, with an audit event | Registering an app grants it the power to receive users' data, so it's at least as hard as the other admin powers (see "Admins are made only out-of-band" in [CLAUDE.md](../CLAUDE.md)) |
 | Do admin-registered apps get any shortcuts? | **No.** Every security and privacy rule applies to every app | Who registered an app says nothing about whether the app itself is safe, or whether a user wants to share with it. See [No exemptions](#no-exemptions-for-admin-registered-apps) |
 | What user ID do apps see? | A **pairwise subject**: a different ID for each app (each *sector*, see below) | Two apps can't compare their user lists to work out that they share a person |
 | How is it labelled? | **Beta**, in production too | It's a new product; the label sets expectations for developers who integrate it |

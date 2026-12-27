@@ -8,7 +8,7 @@ An admin registers an app, changes it, renews its secret and can switch it off i
 
 ## Endpoints
 
-All under `/admin`, so signed-in admins only. Every write also needs sudo mode, the shared admin write limit, and records an event in the same transaction.
+All under `/admin`, so only admins who signed in with a code. Every write also needs sudo mode (password and a new code), the shared admin write limit, and records an event in the same transaction.
 
 | Endpoint | Does |
 |---|---|
@@ -80,7 +80,7 @@ All under `/admin`, so signed-in admins only. Every write also needs sudo mode, 
 | # | Passes when | Fails if |
 |---|---|---|
 | 1 | A table of at least 60 addresses (good and bad) gives the expected answer, and 10,000 generated ones never store anything `/authorize` would compare differently | one mismatch |
-| 2 | Without admin role, without sudo mode, or from a sibling site: refused, nothing written, no event | any write |
+| 2 | Without admin role, without a second factor, without sudo mode, or from a sibling site: refused, nothing written, no event | any write |
 | 3 | Two local apps: the same person gets **different** `sub` values | the same one |
 | 4 | Remove a scope, add it back: the person is asked again, and tokens from before are dead on `/userinfo` and `/token` | either works |
 | 5 | Disable while 20 "Allow" and 20 refresh calls run: afterwards, and after enabling, no code or token from before works | one survivor, or a deadlock |
@@ -122,4 +122,6 @@ All under `/admin`, so signed-in admins only. Every write also needs sudo mode, 
 | Q9 | Each bad address in row 1 breaks one rule only |
 | 02 | A10 feeds `allowed_origins`, which decides who may call from a page (row 11). A local app's origin needs its port |
 | Q12 | Disabling and removing a scope lock the app's row, then consents, then codes, then refresh tokens: the order a disconnect uses. Run both against each other in row 5 |
+| 06 | A write that needs sudo mode asks for a **new** code, which can take 30 seconds to appear. The form keeps what was typed while the dialog is open. New admin tests use `createAdmin()`, which has a second factor |
+| Q13 | Errors on the address fields don't push "Register" away while it's being clicked |
 | 05 | People can disconnect an app that is switched off, so an app may have fewer people after enabling than before |

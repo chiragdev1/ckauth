@@ -30,6 +30,11 @@ export function TextField({ label, error, hint, action, optional, className, ...
   )
 }
 
+// the six digits from an authenticator app. one-time-code lets a password manager that holds the secret fill it in
+export function CodeField(props: Omit<FieldProps, 'label'>) {
+  return <TextField label="Code from your authenticator app" inputMode="numeric" autoComplete="one-time-code" placeholder="123456" maxLength={10} className="tracking-widest" {...props} />
+}
+
 export function PasswordField({ showStrength, label, error, hint, action, optional, className, ...props }: FieldProps & { showStrength?: boolean }) {
   const [visible, setVisible] = useState(false)
   const value = String(props.value ?? '')

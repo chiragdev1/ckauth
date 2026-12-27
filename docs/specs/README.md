@@ -2,7 +2,7 @@
 
 One spec per feature, written and reviewed **before** any code. The design and the 33 security rules stay in [OIDC.md](../OIDC.md); a spec says how one piece must behave and how we'll know it does.
 
-**Status (20 Dec 2026):** designed and reviewed twice. Built: 01, 02, 03 and 05 (27 Dec 2026; 03 still has to be practised on staging).
+**Status (20 Dec 2026):** designed and reviewed twice. Built: 01, 02, 03, 05 and 06 (27 Dec 2026; 03 still has to be practised on staging).
 
 ## The order
 
@@ -53,6 +53,7 @@ Ask these of every spec, before building and again in review. Each comes from a 
 | Q10 | **Did the test really run, as a real browser would?** A skipped test proves nothing | An extra header made one browser behave differently, and the Caddy test is skipped in CI (02) |
 | Q11 | **Is what is live what was merged?** | A re-run of an older deploy put the API back a version (27 Dec 2026) |
 | Q12 | **What else locks or deletes these rows, and in what order?** Two orders can block each other | Disconnecting an app while the account was being deleted ended in a deadlock (05) |
+| Q13 | **Does the page stay still, and go where it promised?** Leaving a field, or a redirect guard, can act before the click or the form does | An error pushed a link from under the pointer, and a guard sent people to the wrong page after sign-in (06) |
 
 ## The four big decisions
 

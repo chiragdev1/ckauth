@@ -27,6 +27,9 @@ export const availableUserRoles = Object.values(userRolesEnum) as [UserRole, ...
 // how long a confirmed password unlocks admin writes ("sudo mode"); after that the admin confirms it again
 export const ADMIN_REAUTH_WINDOW_MS = 15 * 60 * 1000
 
+// how long codes are refused after five wrong ones in a row (MAX_TOTP_ATTEMPTS in db/schema.ts)
+export const MFA_LOCK_MS = 15 * 60 * 1000
+
 // invite links last longer than reset links (15 minutes), because the person didn't ask for the mail and may open it days later
 export const INVITE_LINK_LIFETIME_MS = 72 * 60 * 60 * 1000
 
@@ -46,6 +49,11 @@ export const auditActions = {
   ACCOUNT_DELETED: 'account_deleted',
   ADMIN_REAUTH: 'admin_reauth',
   ADMIN_REAUTH_FAILED: 'admin_reauth_failed',
+  // an admin's second factor (docs/specs/06-admin-mfa.md): set up or replaced on the server, a wrong code typed after the
+  // right password, and the fifth in a row, which stops codes for a while
+  MFA_ENROLLED: 'mfa_enrolled',
+  MFA_FAILED: 'mfa_failed',
+  MFA_LOCKED: 'mfa_locked',
   USER_INVITED: 'user_invited',
   USER_DELETED: 'user_deleted',
   ROLE_CHANGED: 'role_changed',

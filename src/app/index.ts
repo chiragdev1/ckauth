@@ -15,6 +15,7 @@ import { errorHandler } from './middlewares/error-handler.js';
 import { requestLogger } from './middlewares/request-logger.js';
 import { refuseCrossSite } from './middlewares/refuse-cross-site.js';
 import { getFrontendUrl } from './auth/utils/constants.js';
+import { loadTotpKey } from './auth/utils/totp-secret.js';
 
 // the addresses other sites call. matched the way express matches a route: any case, with or without a trailing slash
 const publicOidcRoutes = /^\/(oauth\/(authorize|token|userinfo|revoke|logout)|\.well-known\/(openid-configuration|jwks\.json))\/?$/i
@@ -26,6 +27,9 @@ export function createExpressApplication(): Express {
   if(!frontendUrl || !['http:', 'https:'].includes(frontendUrl.protocol)) {
     throw new Error('FRONTEND_URL must be an absolute http(s) url, such as https://ckauth.chiragdev.com')
   }
+
+  // reports a missing or malformed TOTP_ENCRYPTION_KEY now, once, instead of at an admin's next sign-in. it never stops the api
+  loadTotpKey()
 
   const app = express()
 

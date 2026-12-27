@@ -32,7 +32,7 @@ browser ──/api/*──▶ edge Caddy (deploy/ckauth.caddy: strips /api, CSP 
   src/app/index.ts                   createExpressApplication(): trust proxy 1 → requestLogger → json(50kb) (no form parser) → cookieParser
     /auth, /admin, /metrics are mounted behind refuseCrossSite (writes from the web app's own origin only)
     /auth    src/app/auth/routes.ts      rateLimits.* → authenticateToken → [uploadAvatar] → AuthController.handleX
-    /admin   src/app/admin/routes.ts     router.use(authenticateToken, authorizeRoles('admin')) → limiter → requireRecentReauth → AdminController
+    /admin   src/app/admin/routes.ts     router.use(authenticateToken, authorizeRoles('admin'), requireSecondFactor) → limiter → requireRecentReauth → AdminController
     /metrics src/app/metrics/routes.ts   metricsVisitPerIp → MetricsController.handleVisit
     /health  src/app/health/routes.ts    no auth, no limiter → check.ts: select 1, 2s timeout, one shared answer per 5s (503 when the db is down; GET / never asks it)
     /.well-known src/app/oidc/routes.ts  only when isOidcEnabled() (OIDC_ENABLED === 'true'); no auth, no limiter → OidcController
@@ -83,7 +83,7 @@ Controller line = where `handleX` starts. "Audit" is the `auditActions` key writ
 | GET /admin/stats | handleStats (admin 60) | none | none | none | none | lib/admin.ts useAdminData | admin, metrics | 704 |
 | GET /admin/users | handleListUsers (103) | none | listUsersQueryModel | none | none | lib/admin.ts useAdminData | admin | 730 |
 | GET /admin/activity | handleListActivity (234) | none | listActivityQueryModel | none | none | lib/admin.ts useActivity | activity | 775 |
-| POST /admin/reauth | handleReauth (123) | adminReauthPerUser (failures only) | reauthPayloadModel | ADMIN_REAUTH tx, ADMIN_REAUTH_FAILED db | none | admin.tsx ReauthDialog | admin | 838 |
+| POST /admin/reauth | handleReauth (124) | adminReauthPerUser (failures only) | reauthPayloadModel (password + code) | ADMIN_REAUTH tx, ADMIN_REAUTH_FAILED / MFA_FAILED / MFA_LOCKED db | MfaLocked (fifth wrong code) | admin.tsx ReauthDialog | admin | 838 |
 | POST /admin/users | handleInviteUser (145) | adminWritePerUser + requireRecentReauth | inviteUserPayloadModel (.strict) | USER_INVITED tx | Invite | admin.tsx InviteUserForm | admin | 863 |
 | DELETE /admin/users/:id | handleDeleteUser (183) | adminWritePerUser + requireRecentReauth | userIdParamsModel | USER_DELETED tx | AccountDeleted (verified only) | admin.tsx DeleteUserButton | admin | 892 |
 | POST /metrics/visit | handleVisit (metrics 11) | metricsVisitPerIp | visitPayloadModel (metrics/models.ts) | none | none | lib/referral.ts captureReferral | metrics | 666 |
@@ -102,8 +102,8 @@ Controller line = where `handleX` starts. "Audit" is the `auditActions` key writ
 | GET+POST /oauth/userinfo | handleUserinfo (userinfo-controller) | oauthUserinfoPerClientIp (after `authenticateAccessToken`, so only tokens ckauth signed count) | none (bearer header only, `bearer.ts`; `?access_token` refused) | none (read-only) | none | none (apps call it: servers, and pages through cors.ts) | oauth-userinfo, oauth-browser-apps | yes |
 | GET /dev/emails, /dev/emails/:id, /dev/outbox | inline in dev/routes.ts | none | inline zod | none | none | pages/dev-emails.tsx, e2e/fixtures.ts | emails | n/a |
 
-`ROLE_CHANGED` and a CLI `USER_DELETED` are written only by `src/scripts/manage-users.ts` (lines 31, 53, `source: 'cli'`).
-Audit lines: `recordEvent` calls in controller.ts at 156, 197, 250, 313, 337, 461, 503, 539, 575, 606, 649, 707, 723, 777; admin/controller.ts 132, 139, 165, 203.
+`ROLE_CHANGED`, a CLI `USER_DELETED` (`src/scripts/manage-users.ts`) and `MFA_ENROLLED` (`enrol-second-factor.ts`) come only from the server (`source: 'cli'`).
+`MFA_FAILED`/`MFA_LOCKED` are written in `auth/utils/second-factor.ts`. For the rest: `grep -n 'recordEvent(' src/app/*/controller.ts`.
 No event, on purpose: sign-up (dropped 6 Nov 2026, kept in a git stash), logout, refresh, reads, forgot-password, resend.
 
 ## 3. Backend file map
@@ -119,7 +119,11 @@ Lines in brackets are file sizes, so you know whether to read the whole file.
   `existingPasswordModel` (21); payload models from 27 on; `reqUserModel` (48) is what `authenticateToken` builds.
 - `middleware.ts` [83]: `authenticateToken` (22; pinned `HS256`, reads the user and session row every request, 401 if
   the session row is gone, 403 if unverified), `authorizeRoles` (72).
-- `utils/sessions.ts` [66]: `MAX_SESSIONS_PER_USER` 10, `Executor` type (db or tx), `describeClient`, `startSession`,
+- `utils/second-factor.ts` [133] (an admin's code, spec 06): `checkCode(req, res, user, code, 'sign_in' | 'sudo')` takes a try in Postgres, then compares; null
+  when the account has no second factor. `withFactor(checked, userId, work)` uses the code up in the transaction that does `work`.
+  `utils/totp.ts` [61] (RFC 6238 with node:crypto: `totpCode`, `matchingStep`, `base32`, `otpauthUrl`), `utils/totp-secret.ts` [71] (AES-256-GCM, `loadTotpKey` once
+  per process, `sealTotpSecret`, `openTotpSecret`), `utils/enrol-second-factor.ts` [30] (only `manage-users.ts` may import it: check-repo).
+- `utils/sessions.ts` [100]: `MAX_SESSIONS_PER_USER` 10, `Executor` type (db or tx), `describeClient`, `startSession(tx, userId, req, mfaVerifiedAt)`, `hasSecondFactor`,
   `setSessionCookies`, `clearSessionCookies`.
 - `utils/jwt-token.ts` [48]: `generateAccessToken`, `generateRefreshToken` (HS256, random `jwtid`), `getTokenExpiry`,
   `verifyRefreshToken`.
@@ -127,12 +131,12 @@ Lines in brackets are file sizes, so you know whether to read the whole file.
 - `utils/audit.ts` [51]: `recordEvent(executor, req|null, event)`, `ROUTINE_EVENT_RETENTION_DAYS` 90,
   `ACCOUNT_EVENT_RETENTION_DAYS` 365, `pruneAuditEvents`.
 - `utils/constants.ts` [52]: `cookieOptions`, `PASSWORD_HASH_ROUNDS` 10, `getFrontendUrl()`, `userRolesEnum`,
-  `availableUserRoles`, `ADMIN_REAUTH_WINDOW_MS` 15 min, `INVITE_LINK_LIFETIME_MS` 72 h, `auditActions` (35, 16 actions).
+  `availableUserRoles`, `ADMIN_REAUTH_WINDOW_MS` 15 min, `INVITE_LINK_LIFETIME_MS` 72 h, `MFA_LOCK_MS` 15 min, `auditActions`.
 - `utils/user-columns.ts` [15]: `safeUserColumns` = id, firstName, lastName, age, email, emailVerified, role, avatarUrl, createdAt.
 
 **`src/app/admin/`**: `controller.ts` [261] (`adminUserFields` adds `lastActiveAt`, `deviceCount` subqueries;
 `activityFields` joins users twice as `actor_users`/`target_users`; `likePattern` escapes LIKE wildcards),
-`models.ts` [36] (`pageQueryModel` base), `middleware.ts` [22] (`requireRecentReauth`, sends `code: REAUTH_REQUIRED`),
+`models.ts` [36] (`pageQueryModel` base), `middleware.ts` [46] (`requireSecondFactor` on every route: `MFA_ENROLL_REQUIRED` / `MFA_REQUIRED`; `requireRecentReauth` on writes: `REAUTH_REQUIRED`),
 `routes.ts` [25].
 
 **`src/app/metrics/`**: `sources.ts` (`referralSources = ['x']`, `normalizeRefSource`), `models.ts` (`refModel`,
@@ -214,22 +218,23 @@ one `sendXMail` per email, 50–91), `emails.ts` [174] (`emails.<name>(...)` →
 `imagekit.ts` (`uploadImage`, `deleteImage`, lazy client), `device.ts` (`describeDevice(userAgent)`).
 
 **`src/db/`**: `schema.ts` [120], `index.ts` (`db` from `DATABASE_URL`), `migrate.ts` (production migrations).
-**`src/scripts/`**: `manage-users.ts` [107] (promote/demote/delete admins; the only path to an admin),
+**`src/scripts/`**: `manage-users.ts` [193] (promote/demote/delete admins, `mfa` sets up a second factor; the only path to either),
 `seed-activity.ts` [157] (dev data, `--clear`), `oidc-public-key.ts` (private key on stdin → public JWK).
 
 Env vars (`.env.sample`; prod: `deploy/api.env.sample`): PORT, NODE_ENV, DATABASE_URL, ACCESS_/REFRESH_TOKEN_SECRET_KEY,
-ACCESS_/REFRESH_TOKEN_EXPIRY, REDIS_URL, APP_NAME, RESEND_API_KEY, EMAIL_FROM, FRONTEND_URL, IMAGEKIT_PRIVATE_KEY, OIDC_ENABLED (`false` in
+ACCESS_/REFRESH_TOKEN_EXPIRY, REDIS_URL, APP_NAME, RESEND_API_KEY, EMAIL_FROM, FRONTEND_URL, IMAGEKIT_PRIVATE_KEY, TOTP_ENCRYPTION_KEY (64 hex characters; bad: admins with a second factor get 503, the rest works), OIDC_ENABLED (`false` in
 production until the Beta), OIDC_SIGNING_KEY (ES256 PKCS #8 PEM on one line with `\n` escapes), OIDC_EXTRA_PUBLIC_KEYS (one-line JSON list of public JWKs, at most 3, only during a key change); prod only: API_DB_PASSWORD;
 test/dev only: MAIL_TRANSPORT, LOG_LEVEL, TEST_DATABASE_URL.
 
 ## 4. Data model
 
-`src/db/schema.ts`. Four account tables, then six for Sign in with CKAuth (OIDC, from line ~126):
+`src/db/schema.ts`. Five account tables, then six for Sign in with CKAuth (OIDC, from line ~126):
 
 | Table (line) | Key columns | Notes |
 |---|---|---|
 | `users` (8) | id uuid, email unique (322), emailVerified, role `user_role` enum, password (bcrypt), emailVerificationToken/Expiry, resetPasswordToken/Expiry, pendingEmail + emailChangeToken/Expiry, avatarUrl/avatarFileId, accountExistsMailSentAt, signupSource, age | token columns hold sha256 hashes, partial indexes on each. `refresh_token`, `reauthenticated_at` unused (rollback leftovers) |
-| `sessions` (60) | id, userId → users cascade, refreshTokenHash unique, userAgent, ipAddress, reauthenticatedAt (sudo mode), lastUsedAt, expiresAt | one row per device; delete row = sign out |
+| `sessions` (60) | id, userId → users cascade, refreshTokenHash unique, userAgent, ipAddress, reauthenticatedAt (sudo mode), mfaVerifiedAt (a code was accepted when it started; null otherwise), lastUsedAt, expiresAt | one row per device; delete row = sign out |
+| `user_totp` | PK userId → users cascade, secret (encrypted), lastUsedStep, failedAttempts (0 to 5), lockedUntil (set exactly at 5), createdAt | admins only. A table of its own, so no select on `users` can return the secret. Lock order everywhere: `users` → `user_totp` → `sessions` |
 | `audit_events` (86) | action varchar(40), actorId, targetId (no FKs), details jsonb, source 'api'/'cli', ipAddress, requestId | append-only; pruned by retention |
 | `referral_visits` (114) | PK (day, source), visits | no IP/user |
 | `oauth_clients` (139) | id uuid = public client_id, name, type `oauth_client_type`, secretHash + previousSecretHash/ExpiresAt, redirectUris[], postLogoutRedirectUris[], allowedScopes `oauth_scope[]`, allowedOrigins[], sector, status `oauth_client_status`, registeredBy → users set null | checks: secret matches type, sha256 hex, old secret always expires, ≥1 redirect, openid allowed, origins only for public, lowercase sector. `test/oauth-schema.test.ts` pins its exact column list (rule 27) |
@@ -263,7 +268,7 @@ Migrations: `drizzle/<timestamp>_<name>/migration.sql` (+ snapshot.json), 18 so 
 | `/verify-email`, `/forgot-password`, `/reset-password`, `/confirm-email` | pages/<same>.tsx | none (email-link targets, `useUrlToken`) |
 | `/privacy`, `/terms` | pages/legal.tsx (`PrivacyPolicy` 208, `Terms` 348) | none |
 | `/dashboard` | pages/dashboard.tsx | `RequireAuth` |
-| `/admin` | pages/admin.tsx | `RequireAuth` → `RequireAdmin` |
+| `/admin` | pages/admin.tsx | `RequireAuth` → `RequireAdmin`; `MFA_ENROLL_REQUIRED` / `MFA_REQUIRED` show `AdminLocked` |
 | `/dev/emails`, `/dev/oauth-consent` | pages/dev-emails.tsx, dev-oauth-consent.tsx | dev / `VITE_DESIGN_LAB=1` only |
 | `*` | pages/not-found.tsx | |
 
@@ -348,7 +353,7 @@ commit the PNGs (check-dist compares the embedded SHA-256) → `docs/BRAND.md` "
 **API tests** `test/` (run only via `pnpm test`, narrowed with a pattern; never `tsx --test` directly: it skips
 `test/env.ts` and wipes the dev database). Helpers `test/helpers.ts`: `startApp` 17, `resetDatabase` 34, `Client` 46,
 `createUser` 127, `signIn` 143, `lastMailTo` 151, `tokenFrom` 158, `findUser` 165, `signUp` 171, `sha256` 177,
-`sessionsOf` 182, `mailsTo` 186. Setup: `test/env.ts`, `test/global-setup.ts` (`prepareDatabase`), `test/database-url.ts`.
+`sessionsOf`, `mailsTo`. `createUser({role: 'admin'})` has no second factor, so `/admin` refuses it; `createAdmin()` has one and `signIn` types its code (`freshCode` first forgets the used one). Setup: `test/env.ts`, `test/global-setup.ts` (`prepareDatabase`), `test/database-url.ts`.
 
 | Area | File |
 |---|---|
@@ -359,6 +364,7 @@ commit the PNGs (check-dist compares the embedded SHA-256) → `docs/BRAND.md` "
 | avatar upload | upload-avatar |
 | every limiter | rate-limits; Redis down: redis-down |
 | admin endpoints | admin; audit log: activity; referrals: metrics |
+| an admin's second factor | second-factor (sign-in, sudo, marks, races), second-factor-redis-down (lockout), totp (algorithm, encryption, key), manage-users (the real command on a real database); browser: e2e/admin-code |
 | mail failures don't fail requests | mail-failure; email rendering: emails |
 | OIDC tables: every check constraint, enum, cascade, the one-time code redemption race, ckauth_api access | oauth-schema |
 | `/oauth/authorize`: every error path, redirect matching, prompt/max_age, consent, binding cookie, hostile input | oauth-authorize; seeded property tests (replay a failure with `FUZZ_SEED=<n> pnpm test:only oauth-authorize-fuzz`): oauth-authorize-fuzz |
@@ -434,6 +440,9 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
 
 - The home page's size budgets in `frontend/scripts/check-dist.js` are tight (about 0.25 KiB of headroom on 7 Nov 2026):
   new code on the home page's first load can fail the build.
+- **An admin's codes** (spec 06): a wrong code is `403 MFA_INVALID`, and the frontend tells the many `403`s apart by `code`, never by text. `sign-in`'s
+  failures-only limiters skip answers sent after the password was accepted (`res.locals.passwordAccepted`). A new way to start a session must decide
+  its `mfaVerifiedAt`; `startSession` refuses an account with a second factor when it's null.
 - Sign-up writes no audit event on purpose (dropped 6 Nov 2026); every other account change does (§2, Audit column).
 - `handleSignin` sends the verification mail again for an unverified user (line ~176), not only sign-up.
 - Admin delete mails only verified users; admins can't delete admins or themselves (controller line ~190).
@@ -493,12 +502,12 @@ Moved here from CLAUDE.md on 11 Nov 2026, word for word, so the file loaded ever
 - `src/app/auth/controller.ts`: `AuthController` class, one `handleX` method per endpoint
 - `src/app/auth/models.ts`: Zod schemas named `<thing>PayloadModel`
 - `src/app/auth/middleware.ts`: `authenticateToken` (sets `req.user`, including `role`, and `req.sessionId`, read from the database on every request; 401 once the token's session row is gone; rejects unverified users) and `authorizeRoles(...roles)` (403 unless `req.user.role` is listed; always after `authenticateToken`)
-- `src/app/auth/utils/sessions.ts`: `startSession(executor, userId, req)` is the only way to start a session (one `sessions` row per device, max 10 per user, the access token carries its `sid`); `setSessionCookies`/`clearSessionCookies`; `endBrowserSession` is the one sign-out (by token hash **or** the refresh token's signed `sid`, so a cookie another tab just replaced still signs out). Ending a session = deleting its row. `user-columns.ts`'s `safeUserColumns` is the one list of user fields a client may see (`req.user`, profile edits, the admin list); select through it, never by hand. `users.refresh_token`/`reauthenticated_at` are unused leftovers kept for rollbacks; sudo mode lives on `sessions.reauthenticated_at`
+- `src/app/auth/utils/sessions.ts`: `startSession(executor, userId, req, mfaVerifiedAt)` is the only way to start a session (one `sessions` row per device, max 10 per user, the access token carries its `sid`); `setSessionCookies`/`clearSessionCookies`; `endBrowserSession` is the one sign-out (by token hash **or** the refresh token's signed `sid`, so a cookie another tab just replaced still signs out). Ending a session = deleting its row. `user-columns.ts`'s `safeUserColumns` is the one list of user fields a client may see (`req.user`, profile edits, the admin list); select through it, never by hand. `users.refresh_token`/`reauthenticated_at` are unused leftovers kept for rollbacks; sudo mode lives on `sessions.reauthenticated_at`
 - `src/app/auth/utils/constants.ts`: `userRolesEnum` (`user`, `admin`) is the single source of the role values; `schema.ts`'s `user_role` Postgres enum and the Zod models are built from it. `PASSWORD_HASH_ROUNDS` lives here too
-- `src/app/admin/`: same layout as `auth/` (routes, controller, models, `middleware.ts` with `requireRecentReauth`), mounted at `/admin`; `router.use(authenticateToken, authorizeRoles('admin'))` guards every route. Endpoints: stats, users (paged, `?search=`), `reauth` (sudo mode), invite (`POST /users`, a 72-hour set-password link through the reset flow) and delete (emails a verified user). Admins can't delete themselves or other admins through the API. `GET /activity` reads the audit log (filters `?action=`, `?userId=`; never returns IPs)
+- `src/app/admin/`: same layout as `auth/` (routes, controller, models, `middleware.ts` with `requireRecentReauth`), mounted at `/admin`; `router.use(authenticateToken, authorizeRoles('admin'), requireSecondFactor)` guards every route, reads included. Endpoints: stats, users (paged, `?search=`), `reauth` (sudo mode), invite (`POST /users`, a 72-hour set-password link through the reset flow) and delete (emails a verified user). Admins can't delete themselves or other admins through the API. `GET /activity` reads the audit log (filters `?action=`, `?userId=`; never returns IPs)
 - `src/app/metrics/`: `POST /metrics/visit` (no auth) counts visits from our own tagged links (`?ref=x`) in `referral_visits`, one counter per tag per day, with no IP, cookie or user. `sources.ts`'s `referralSources` is the only list of tags and `normalizeRefSource` the only way in: unknown tags are dropped, never stored. Sign-up's optional `ref` sets `users.signup_source` on insert only. The frontend half is `frontend/src/lib/referral.ts` (`captureReferral()` in `main.tsx`)
 - **Audit log:** `audit_events` (`schema.ts`), written only through `recordEvent(tx, req, event)` (`src/app/auth/utils/audit.ts`) with the transaction that makes the change, so the row commits or rolls back with it; failures with nothing to roll back (`sign_in_failed`, `admin_reauth_failed`) use `db`. Actions are `auditActions` in `constants.ts`. The table is **append-only in the database**: triggers (`20261107063859_audit_events_append_only`) refuse `UPDATE` always and `DELETE`/`TRUNCATE` outside `withAuditMaintenance` (`audit.ts`; `seed:activity --clear` and the tests' `resetDatabase`, as the owner), and in production the API connects as **`ckauth_api`** (`20261107081824_api_database_role`), which has only `SELECT`/`INSERT` on `audit_events` and can't drop triggers. Pruning calls `prune_audit_events()`, a `SECURITY DEFINER` function with the retention periods written in (keep them equal to `audit.ts`'s constants). `ensure_api_role()` (re)creates the role and its grants; `migrate.ts` runs it on every deploy and sets the role's password from `API_DB_PASSWORD`. Never edit or delete an event any other way, and a new append-only table needs its own `REVOKE` in `ensure_api_role()`. An event that writes on every call needs a rate limit on its endpoint (`PATCH /auth/me` has one for `profile_updated`), or one session can flood a year-long table. Actor and target are plain ids (no foreign keys) so rows outlive accounts; a deleted account's email goes in `details`. `pruneAuditEvents` (90 days for `sign_in`/`sign_in_failed`/`admin_reauth`, a year for the rest; the Privacy Policy states both) runs at start-up and daily from `src/index.ts`. `src/scripts/seed-activity.ts` fakes data for development
-- `src/scripts/manage-users.ts` (`pnpm admin …` locally, `docker exec ckauth-api-1 node dist/scripts/manage-users.js …` on the VPS, from any folder; `~/Authentication` there is only a git clone, the stack is `/opt/ckauth`): the only way to make, demote or delete an admin, on purpose (see `docs/DEPLOYMENT.md`, "Admins")
+- `src/scripts/manage-users.ts` (`pnpm admin …` locally, `docker exec ckauth-api-1 node dist/scripts/manage-users.js …` on the VPS, from any folder; `~/Authentication` there is only a git clone, the stack is `/opt/ckauth`): the only way to make, demote or delete an admin, on purpose (see `docs/DEPLOYMENT.md`, "Admins"). `mfa <email>` is the only way to set up or replace an admin's second factor; it asks for a code, so it needs `docker exec -it`
 - `src/app/middlewares/`: cross-cutting Express middleware (error handler, uploads, `rate-limit.ts`, `request-logger.ts`: pino-http, mounted first, one line per request at a level from `logLevelFor`, `X-Request-Id` on every response; the error handler hands 5xx errors to it as `res.err`). Every endpoint that checks a password, sends an email or takes a single-use token gets a limiter in `routes.ts`, keyed per IP, email or user; keep `docs/API.md`'s rate-limit table in sync
 - `src/utils/`: `ApiError`, `ApiResponse`, `logger.ts` (the one pino logger: JSON lines always, `LOG_LEVEL`, default `info`; `pnpm dev` pipes it through pino-pretty; `errorSerializer`, the allow-list every logged error goes through, tested in `test/log-errors.test.ts`), `mail.ts`, `imagekit.ts` (third-party clients live here). `mail.ts` has a `MAIL_TRANSPORT=memory` switch for the tests; production never sets it
 - Emails are three files: `emails.ts` (what each says, as data), `email-layout.ts` (one HTML layout for all, with dark mode: `prefers-color-scheme` plus Outlook's `[data-ogsc]`; Gmail ignores both and recolours on its own, so the light palette must survive inversion) and `mail.ts` (sending). Icons are PNGs in `frontend/public/email/`, rendered from `frontend/email-icons/*.svg`, which `frontend/scripts/email-icons.mjs` builds from lucide (Gmail strips SVG). The design is "spotlight" (a tinted top with a big centred icon and title, a pill button); the colour theme is `midnight` (the site's own slate and ember, picked 6 Nov 2026); `emailThemes` stays a list so a new candidate can be compared on `/dev/emails`

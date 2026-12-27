@@ -1,5 +1,5 @@
 import {z} from 'zod'
-import { emailModel, existingPasswordModel, firstNameModel, lastNameModel } from '../auth/models.js'
+import { emailModel, existingPasswordModel, firstNameModel, lastNameModel, totpCodeModel } from '../auth/models.js'
 import { availableAuditActions } from '../auth/utils/constants.js'
 
 // query strings are always text, so coerce the numbers; limit is capped so one request can't read the whole table
@@ -22,7 +22,8 @@ export const inviteUserPayloadModel = z.object({
 }).strict()
 
 export const reauthPayloadModel = z.object({
-  password: existingPasswordModel
+  password: existingPasswordModel,
+  code: totpCodeModel
 })
 
 export const userIdParamsModel = z.object({

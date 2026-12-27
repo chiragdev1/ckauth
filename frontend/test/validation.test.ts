@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
 import { ApiRequestError } from '../src/lib/api.ts'
-import { describeError, passwordRequirements, validateConfirmation, validateEmail, validateFirstName, validateNewPassword } from '../src/lib/validation.ts'
+import { describeError, passwordRequirements, validateCode, validateConfirmation, validateEmail, validateFirstName, validateNewPassword } from '../src/lib/validation.ts'
 
 // the inline errors every form shows; they mirror the api's rules (src/app/auth/models.ts) so mistakes show before a request
 describe('field rules', () => {
@@ -32,6 +32,19 @@ describe('field rules', () => {
     assert.ok(validateConfirmation('', 'secret12'))
     assert.ok(validateConfirmation('secret13', 'secret12'))
     assert.equal(validateConfirmation('secret12', 'secret12'), undefined)
+  })
+})
+
+describe('sign-in codes', () => {
+  test('six digits, with or without the space apps show', () => {
+    for(const good of ['123456', '123 456', ' 000000 ']) assert.equal(validateCode(good), undefined, good)
+    for(const bad of ['', '   ', '12345', '1234567', '12345a']) assert.ok(validateCode(bad), bad)
+  })
+
+  test('the api\'s own words are kept: they say how long to wait, or that codes can\'t be checked', () => {
+    for(const [status, code] of [[403, 'MFA_INVALID'], [429, 'MFA_LOCKED'], [503, 'MFA_UNAVAILABLE']] as const) {
+      assert.equal(describeError(new ApiRequestError(status, 'the api says so', code)).formError, 'the api says so')
+    }
   })
 })
 

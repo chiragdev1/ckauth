@@ -699,6 +699,18 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Found while building:** disconnecting at the moment the account is deleted could deadlock; the two now take turns. A new permission was stored with a "last changed" date, because Drizzle's `$onUpdate` also runs on the first save.
 - **Checks:** 22 API tests, 6 browser tests in four browser setups, and 47 deliberate breaks of the code, each caught by a test. The home page's test count is 600, from the same day's coverage run (621). The Privacy Policy is dated 27 December 2026.
 
+## 27 Dec 2026 · A second factor for admins
+**In short:** admins sign in with a password and a six-digit code from an authenticator app, so a stolen password no longer opens `/admin` ([spec 06](docs/specs/06-admin-mfa.md)). One migration and one new setting, `TOTP_ENCRYPTION_KEY`.
+
+- **Set up only on the server,** with `manage-users mfa <email>`. No page or API can set up, show, replace or remove one, so a thief with the password can't enrol their own phone. Running the command again is also the way back after losing the phone.
+- **Codes are counted before they're checked,** in Postgres. Of 200 guesses sent at once, five are compared; then nothing is accepted for 15 minutes and the admin gets one email. It holds with Redis down.
+- **Each code works once.** It is used up in the same transaction that starts the session. Pressing "Sign in" twice signs in once and costs no try.
+- **`/admin` needs a session that was started with a code,** even to read. Inviting and deleting ask for the password and a new code.
+- **The secret is encrypted** with a key only the server's settings hold, and bound to the account. Without the key the API still starts and ordinary people sign in; admins can't.
+- **The way in is guarded twice.** `startSession`, which every sign-in goes through, refuses an account with a second factor unless a code was accepted.
+- **Found while building:** signing in from a page that needed it could land on the dashboard instead of that page. And "Allow" on the consent screen locked rows in a different order from the new command, which could have blocked both. "Cancel" in the admin's password dialog could be missed, because an error pushed it away during the click.
+- **Checks:** 58 new API tests, 2 browser tests in four browser setups (140 of 140 in all), and 54 deliberate breaks of the code, each caught by a test. Five weak tests were found that way and made stronger. The home page's test count is 650, from the same day's coverage run (679).
+
 ---
 
 ## Lessons

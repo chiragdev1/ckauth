@@ -87,7 +87,7 @@ Plain definitions of the terms used across CKAuth's docs ([README](../README.md)
 
 **RBAC (role-based access control).** Granting permissions to roles rather than to individual people, then checking the role on each request. CKAuth's `authorizeRoles('admin')` middleware is a small example.
 
-**Re-authentication / sudo mode.** Asking for the password again before a dangerous action, even in a valid session, and trusting it for a short while afterwards. CKAuth's admins confirm their password before inviting or deleting users, and it stays confirmed for 15 minutes. GitHub uses the same pattern.
+**Re-authentication / sudo mode.** Asking for the password again before a dangerous action, even in a valid session, and trusting it for a short while afterwards. CKAuth's admins confirm their password and a code before inviting or deleting users, and it stays confirmed for 15 minutes. GitHub uses the same pattern.
 
 **Invite.** Creating an account for someone else without choosing their password: they get a link to set it themselves, so only they ever know it.
 
@@ -145,9 +145,11 @@ Plain definitions of the terms used across CKAuth's docs ([README](../README.md)
 
 **Magic bytes.** The first bytes of a file, which reveal its real type (a PNG always starts with the same bytes). CKAuth trusts these, not the file name or the type the browser claims.
 
-**TOTP.** The six-digit codes from an authenticator app, used for two-factor sign-in.
+**TOTP (time-based one-time password).** The six-digit codes from an authenticator app (RFC 6238). The app and the server share a secret, and each works out the same code from it and the current time, so the phone needs no connection. A new code appears every 30 seconds. CKAuth asks its admins for one, accepts each once, and stores the secret encrypted.
 
-**MFA (multi-factor authentication).** Proving who you are with two different things, such as a password plus a code from an app on your phone, so a stolen password alone isn't enough. CKAuth doesn't have it yet; sudo mode is the interim protection for admin actions.
+**Second factor.** The second thing asked for besides the password; in CKAuth, an admin's TOTP code. **Enrolling** is setting one up: the secret goes into the app, and a first code proves that it works.
+
+**MFA (multi-factor authentication).** Proving who you are with two different things, such as a password plus a code from an app on your phone, so a stolen password alone isn't enough. CKAuth requires it of its admins; ordinary users can't turn it on yet.
 
 **Passkey (WebAuthn).** Signing in with the device's fingerprint, face or PIN instead of a password. Passkeys resist phishing.
 
