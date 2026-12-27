@@ -61,7 +61,9 @@ Plain definitions of the terms used across CKAuth's docs ([README](../README.md)
 
 **CORP (Cross-Origin-Resource-Policy).** A response header that says which sites may embed a file, such as an image. CKAuth sends `same-origin` except on email icons and the link-preview image, which other sites' pages (mail apps, chat apps) load on purpose.
 
-**CORS (Cross-Origin Resource Sharing).** Rules that let a page on one origin call an API on another. CKAuth doesn't need CORS, because the web app and the API share one origin.
+**CORS (Cross-Origin Resource Sharing).** Rules that let a page on one origin call an API on another. CKAuth's own web app doesn't need it, because it shares one origin with the API. Apps that sign people in with CKAuth do, so `/oauth/token`, `/oauth/userinfo` and `/oauth/revoke` allow the origins those apps registered. CORS only decides who may *read* an answer; it doesn't stop a request from being sent.
+
+**Preflight.** The `OPTIONS` request a browser sends by itself before some cross-origin requests, to ask whether the real one is allowed (see CORS). A plain form is sent without one.
 
 **HTTPS / TLS.** Encrypted HTTP. TLS is the encryption protocol, and a certificate proves the server owns its domain.
 

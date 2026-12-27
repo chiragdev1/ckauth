@@ -8,18 +8,20 @@ import { insertedRow } from '../../utils/inserted-row.js'
 import { oidcIssuer } from '../oidc/controller.js'
 import { getSigningKey } from '../oidc/keys.js'
 import { parseAuthorizeParams, singleParam } from './authorize-params.js'
-import { bindBrowser, findBrowserSession, PENDING_REQUEST_LIFETIME_SECONDS } from './browser.js'
+import { bindBrowser, findBrowserSession, PENDING_REQUEST_LIFETIME_SECONDS, type BrowserSession } from './browser.js'
 import { clientRedirectUrl, issueCode, needsConsent, needsFreshSignIn, uuidFormat, type GrantRequest } from './grant.js'
+import { readIdTokenHint } from './id-token-hint.js'
 import { isRegisteredRedirectUri } from './redirect-uri.js'
+import { existingSubject } from './subjects.js'
 
 // the longest redirect uri oauth_requests and oauth_codes store (their redirect_uri checks in schema.ts). the test that
 // saves a 2048-character one fails if the two ever differ
 const MAX_URI_LENGTH = 2048
 
 // the errors shown on ckauth's own page, because until the client and redirect uri checks pass there is no address it's
-// safe to send the browser back to (rule 5): those two checks failing, the rate limit (which runs before either), and a
-// fault before they finished. the page explains a fixed code and never shows text from the request
-type ErrorPageCode = 'invalid_client' | 'invalid_redirect_uri' | 'invalid_logout' | 'temporarily_unavailable' | 'server_error'
+// safe to send the browser back to (rule 5): those two checks failing, a posted form that can't be read, the rate limit
+// (which runs before either), and a fault before they finished. the page explains a fixed code and never shows text from the request
+export type ErrorPageCode = 'invalid_client' | 'invalid_redirect_uri' | 'invalid_request' | 'invalid_logout' | 'temporarily_unavailable' | 'server_error'
 
 // where a later fault is answered, saved in res.locals once both checks have passed
 type ClientAnswer = {redirectUri: string, state: string | undefined}
@@ -32,6 +34,13 @@ function redirectToClient(res: Response, redirectUri: string, answer: Record<str
   return res.redirect(clientRedirectUrl(redirectUri, answer, state))
 }
 
+// prompt=none with an id_token_hint: the app asks to go on silently as one person, the one the hint was issued about. true
+// only if this browser's session is theirs, by the sub this app knows them by; it never makes one (docs/specs/02, R13)
+async function isHintedPerson(hint: string, session: BrowserSession, client: {id: string, sector: string}) {
+  const hinted = await readIdTokenHint(hint)
+  return hinted !== null && hinted.clientId === client.id && hinted.subject === await existingSubject(db, session.userId, client.sector)
+}
+
 export class OauthController {
 
   // the front door of sign in with ckauth (docs/OIDC.md, steps 2–5). the checks run in a fixed order: the client, then
@@ -42,7 +51,7 @@ export class OauthController {
 
     const clientId = singleParam(req.query, 'client_id')
     const [client] = clientId !== undefined && uuidFormat.test(clientId)
-      ? await db.select({id: oauthClientsTable.id, redirectUris: oauthClientsTable.redirectUris, allowedScopes: oauthClientsTable.allowedScopes})
+      ? await db.select({id: oauthClientsTable.id, redirectUris: oauthClientsTable.redirectUris, allowedScopes: oauthClientsTable.allowedScopes, sector: oauthClientsTable.sector})
         .from(oauthClientsTable)
         .where(and(eq(oauthClientsTable.id, clientId), eq(oauthClientsTable.status, 'active')))
         .limit(1)
@@ -70,11 +79,15 @@ export class OauthController {
 
     const session = await findBrowserSession(req)
     const request: GrantRequest = {clientId: client.id, redirectUri, ...params}
-    const signInNeeded = !session || needsFreshSignIn(session, request)
+    const silent = params.prompt.includes('none')
+    // without prompt=none the hint is ignored: the person may choose another account, and the app compares the sub
+    const hint = silent ? singleParam(req.query, 'id_token_hint') || undefined : undefined
+    // someone else signed in here is the same answer as nobody: the app doesn't learn which
+    const signInNeeded = !session || needsFreshSignIn(session, request) || (hint !== undefined && !await isHintedPerson(hint, session, client))
     const consentNeeded = session !== null && !signInNeeded && await needsConsent(session.userId, request)
 
     // prompt=none: the app asks to know without showing anything, so the answer is a code or an error, never a page
-    if(params.prompt.includes('none') && (signInNeeded || consentNeeded)) {
+    if(silent && (signInNeeded || consentNeeded)) {
       const answer = signInNeeded
         ? {error: 'login_required', error_description: 'The user must sign in to CKAuth'}
         : {error: 'consent_required', error_description: 'The user has not allowed this app yet'}

@@ -23,7 +23,7 @@ export async function answerPendingRequest(id: string, allow: boolean) {
 }
 
 // the codes /authorize/error explains; anything else in its url gets the generic text, never shown as it came
-export const oauthErrorCodes = ['invalid_client', 'invalid_redirect_uri', 'temporarily_unavailable', 'server_error', 'request_expired', 'invalid_logout'] as const
+export const oauthErrorCodes = ['invalid_client', 'invalid_redirect_uri', 'invalid_request', 'temporarily_unavailable', 'server_error', 'request_expired', 'invalid_logout'] as const
 export type OauthErrorCode = typeof oauthErrorCodes[number]
 
 // where a failed call sends the person. the session ended (401: signed out in another tab, or expired): sign in again,

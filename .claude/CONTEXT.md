@@ -36,13 +36,13 @@ browser ──/api/*──▶ edge Caddy (deploy/ckauth.caddy: strips /api, CSP 
     /metrics src/app/metrics/routes.ts   metricsVisitPerIp → MetricsController.handleVisit
     /health  src/app/health/routes.ts    no auth, no limiter → check.ts: select 1, 2s timeout, one shared answer per 5s (503 when the db is down; GET / never asks it)
     /.well-known src/app/oidc/routes.ts  only when isOidcEnabled() (OIDC_ENABLED === 'true'); no auth, no limiter → OidcController
-    /oauth   src/app/oauth/routes.ts     same switch, not behind refuseCrossSite (other sites navigate here); oauthAuthorizePerIp → OauthController
+    /oauth   src/app/oauth/routes.ts     same switch, not behind refuseCrossSite (other sites navigate here); oauthAuthorizePerIp → OauthController; post → `formToGet('invalid_request')` (form-post.ts): a 303 to the get
              /oauth/requests/*            refuseCrossSite → authenticateToken → oauthConsentPerUser → OauthRequestsController (json)
-             /oauth/token                 tokenBody (urlencoded, this route only) → oauthTokenPerIp (failures) → authenticateClient → oauthTokenPerClient (successes) → OauthTokenController → handleTokenFailure (rfc 6749 json)
+             /oauth/token                 allowBrowserApps (cors.ts, on every method: Vary, preflight, allow header) → tokenBody (urlencoded, this route only) → oauthTokenPerIp (failures) → authenticateClient → refuseOtherOrigins → oauthTokenPerClient (successes) → OauthTokenController → handleTokenFailure (rfc 6749 json)
              /oauth/revoke                the same chain as /token with oauthRevokePerClientIp → OauthRevokeController
-             /oauth/logout (get+post)     get: oauthLogoutPerIp → OauthLogoutController; post: logoutBody (text) → 303 to the get; both → handleLogoutFailure. changes nothing
+             /oauth/logout (get+post)     get: oauthLogoutPerIp → OauthLogoutController → handleAuthorizeFailure; post: formToGet('invalid_logout') (form-post.ts, text) → 303 to the get. changes nothing
              /oauth/logout/request, /confirm  requireSameOrigin (a read, refused to other sites before its limit counts) / refuseCrossSite, no authenticateToken (works after the access token expired); request: oauthLogoutPagePerIp, confirm: no limit
-             /oauth/userinfo (get+post)   authenticateAccessToken → oauthUserinfoPerClient → OauthUserinfoController → handleBearerFailure (rfc 6750 json + WWW-Authenticate)
+             /oauth/userinfo (get+post)   allowBrowserApps → authenticateAccessToken → hideFromOtherOrigins (leaves the header out, refuses nothing) → oauthUserinfoPerClient → OauthUserinfoController → handleBearerFailure (rfc 6750 json + WWW-Authenticate)
     /dev     src/app/dev/routes.ts       only when NODE_ENV !== 'production'
     errorHandler (src/app/middlewares/error-handler.ts) last
 handler: parseOrThrow(model, req.body) → db query → check → db.transaction(tx → write + recordEvent(tx)) → send*Mail().catch → ApiResponse.ok
@@ -88,16 +88,16 @@ Controller line = where `handleX` starts. "Audit" is the `auditActions` key writ
 | GET /health | inline (health/routes.ts) | none (public; answer shared for 5 s) | none | none | none | none (uptime monitor) | health, request-logger | 1205 |
 | GET /.well-known/openid-configuration | handleDiscovery (oidc 16) | none (public, no db) | none | none | none | none (client libraries) | oidc | n/a (not yet) |
 | GET /.well-known/jwks.json | handleJwks (oidc 52) | none (public, no db) | none | none | none | none (client libraries) | oidc | n/a (not yet) |
-| GET /oauth/authorize | handleAuthorize (oauth 38) | oauthAuthorizePerIp | none (`authorize-params.ts`, query not body) | none | none | none (apps redirect browsers here) | oauth-authorize, oauth-authorize-fuzz | yes |
+| GET+POST /oauth/authorize | handleAuthorize (oauth 38) | oauthAuthorizePerIp (GET; the POST only redirects to it) | none (`authorize-params.ts`, query not body) | none | none | none (apps redirect browsers here) | oauth-authorize, oauth-authorize-fuzz | yes |
 | GET /oauth/requests/:id | handleShow (requests-controller 101) | oauthConsentPerUser (+ refuseCrossSite, authenticateToken) | none (id + binding cookie) | none | none | pages/oauth-consent.tsx | oauth-consent | yes |
 | POST /oauth/requests/:id/continue | handleContinue (110) | oauthConsentPerUser | none | none | none | pages/sign-in.tsx (continue mode) | oauth-consent | yes |
 | POST /oauth/requests/:id/consent | handleConsent (130) | oauthConsentPerUser | `consentPayloadModel` (oauth/models.ts, strict) | CONSENT_GRANTED tx `{clientId, scopes}` (only when the consent widened) | none | pages/oauth-consent.tsx | oauth-consent | yes |
 | POST /oauth/token | handleToken (token-controller 91) | oauthTokenPerIp (failures only), oauthTokenPerClient (successes only, after `authenticateClient`) | none (form body: `formParam`, `requestedScopes`; client auth in `client-auth.ts`) | TOKEN_REUSE_DETECTED tx `{clientId, grant, revoked}` (reused code/refresh token, or another app's refresh token) | none | none (apps' servers call it) | oauth-token | 843 |
-| POST /oauth/revoke | handleRevoke (revoke-controller) | oauthTokenPerIp (failures, shared with /token), oauthRevokePerClientIp | none (form body: `formParam`) | TOKEN_REUSE_DETECTED tx (another app's refresh token) | none | none (apps' servers call it) | oauth-revoke | yes |
-| GET+POST /oauth/logout | handleLogout, handleLogoutPost (logout-controller) | oauthLogoutPerIp (GET; the POST only redirects to it) | none (query; the hint in `id-token-hint.ts`) | none | none | none (apps send browsers here) | oauth-logout, e2e oauth-logout | yes |
+| POST /oauth/revoke | handleRevoke (revoke-controller) | oauthTokenPerIp (failures, shared with /token), oauthRevokePerClientIp | none (form body: `formParam`) | TOKEN_REUSE_DETECTED tx (another app's refresh token) | none | none (apps call it: servers, and pages through cors.ts) | oauth-revoke, oauth-browser-apps | yes |
+| GET+POST /oauth/logout | handleLogout (logout-controller), `formToGet` (form-post.ts) | oauthLogoutPerIp (GET; the POST only redirects to it) | none (query; the hint in `id-token-hint.ts`) | none | none | none (apps send browsers here) | oauth-logout, e2e oauth-logout | yes |
 | GET /oauth/logout/request | handleShow (logout-controller) | oauthLogoutPagePerIp (+ requireSameOrigin) | none | none | none | pages/oauth-logout.tsx | oauth-logout | yes |
 | POST /oauth/logout/confirm | handleConfirm (logout-controller) | none on purpose, like /auth/logout (+ refuseCrossSite) | `logoutConfirmPayloadModel` (strict) | none | none | pages/oauth-logout.tsx | oauth-logout | yes |
-| GET+POST /oauth/userinfo | handleUserinfo (userinfo-controller) | oauthUserinfoPerClient (after `authenticateAccessToken`, so only tokens ckauth signed count) | none (bearer header only, `bearer.ts`; `?access_token` refused) | none (read-only) | none | none (apps' servers call it) | oauth-userinfo | 921 |
+| GET+POST /oauth/userinfo | handleUserinfo (userinfo-controller) | oauthUserinfoPerClient (after `authenticateAccessToken`, so only tokens ckauth signed count) | none (bearer header only, `bearer.ts`; `?access_token` refused) | none (read-only) | none | none (apps call it: servers, and pages through cors.ts) | oauth-userinfo, oauth-browser-apps | yes |
 | GET /dev/emails, /dev/emails/:id, /dev/outbox | inline in dev/routes.ts | none | inline zod | none | none | pages/dev-emails.tsx, e2e/fixtures.ts | emails | n/a |
 
 `ROLE_CHANGED` and a CLI `USER_DELETED` are written only by `src/scripts/manage-users.ts` (lines 31, 53, `source: 'cli'`).
@@ -183,7 +183,7 @@ an upsert whose no-op DO UPDATE returns the race winner's sub).
 `revokeStolenFamily` = that + the event; `revokeAllApps(tx, req, userId, reason)`: every consent and refresh token on a
 password change or reset, one CONSENT_REVOKED per app, **after** the sessions are deleted), `revoke-controller.ts` (rfc 7009:
 refresh tokens only, unknown → 200, a JWT → `unsupported_token_type`). `browser.ts`'s `holdSession` locks the session during Allow, so a
-password change waits for it. `logout-controller.ts` + `id-token-hint.ts` are `/oauth/logout` (spec 01): it only asks, and confirm checks the app and address again.
+password change waits for it. `cors.ts` (`allowBrowserApps`, `refuseOtherOrigins`, `hideFromOtherOrigins`) and `form-post.ts` are spec 02's. `needsConsent` always asks for a non-https redirect; `readIdTokenHint` also serves `prompt=none`. `logout-controller.ts` + `id-token-hint.ts` are `/oauth/logout` (spec 01): it only asks, and confirm checks the app and address again.
 **M3b, `/oauth/userinfo`:** `bearer.ts` (`BearerError(code, description, noCredentials)`; `authenticateAccessToken`: the
 Authorization header only (`?access_token` → invalid_request), jose `jwtVerify` with ES256, our `kid` only (key function, never
 jwk/jku; the key is loaded before the try, so everything caught is a refusal), `typ at+jwt`, iss = aud = issuer, `maxTokenAge`
@@ -196,7 +196,7 @@ the client is active and still allowed the scopes; claims from `scopeClaims` (sh
 (`oauthRouter`, with `requestsRouter` at `/requests`; keep each limited route on one line for check-repo).
 
 **`src/app/middlewares/`**: `rate-limit.ts` [142] (`createRateLimiter({name, windowMs, limit, key, failuresOnly, successesOnly})`,
-keys `ipKey`/`emailKey`/`userKey`/`clientKey`/`clientIpKey` (`res.locals.oauthClient`, after `authenticateClient`), Redis store with `passOnStoreError` + in-memory fallback, `rateLimits` object at 92,
+keys `ipKey`/`emailKey`/`userKey`/`clientKey`/`clientIpKey`, `ipAndOriginKey` (unregistered origins counted apart: `res.locals.unknownOrigin`) and `visitKey` (images and frames counted apart); a new key goes in check-repo.js's `keyKinds` (`res.locals.oauthClient`, after `authenticateClient`), Redis store with `passOnStoreError` + in-memory fallback, `rateLimits` object at 92,
 `closeRateLimitStore`), `request-logger.ts` [72] (`routeOf`, `requestFields` allow-list, `logLevelFor`, `requestLogger`),
 `upload-multer.ts` [87] (`AVATAR_MAX_FILE_SIZE` 2 MB, memory storage, magic-byte sniff), `error-handler.ts` [21],
 `refuse-cross-site.ts` [25] (`refuseCrossSite`: a non-GET/HEAD/OPTIONS request with `Sec-Fetch-Site` other than `same-origin`, or
@@ -362,6 +362,7 @@ commit the PNGs (check-dist compares the embedded SHA-256) → `docs/BRAND.md` "
 | `/oauth/authorize`: every error path, redirect matching, prompt/max_age, consent, binding cookie, hostile input | oauth-authorize; seeded property tests (replay a failure with `FUZZ_SEED=<n> pnpm test:only oauth-authorize-fuzz`): oauth-authorize-fuzz |
 | `/oauth/requests/*`: binding, expiry, disabled app, cross-site, strict body, single use and races, consent widening + event, freshness after sign-in, switch account, rate limit | oauth-consent |
 | `/oauth/token`: client auth (basic, public, rotation), form rules, code exchange (one try, reuse → family revoked + event, races), refresh rotation, narrowing, theft by another app, grant re-check, pairwise sub, both limits, 503/500, prune | oauth-token |
+| CORS, foreign origins refused before a code is spent, what another site can use up | oauth-browser-apps; a single-page app with `openid-client` and a cross-site form post in four browsers: e2e/oauth-browser-app.spec.ts (clear the fixture's X-Forwarded-For there, or chromium preflights) |
 | `/oauth/revoke`, apps cut off by a password change or reset, and the races (forced with held row locks, `untilBlocked`) | oauth-revoke |
 | `/oauth/logout`: changes nothing by itself, hints (forged, expired, wrong type), return addresses, the page's two calls, a sign-out racing a renewal | oauth-logout; the page in four browsers: e2e/oauth-logout.spec.ts |
 | OIDC discovery, JWKS, signing key, `OIDC_ENABLED` switched off | oidc (`withSwitchedOffApp` builds a second app; it closes its own server, since `startApp`'s `after` also ends the db pool) |
@@ -395,6 +396,9 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
   runs in OIDC files (paths with oauth/oidc/openid/consent/connected-apps, `src/app/admin/`, `src/scripts/`, admin pages,
   `schema.ts`, `drizzle/*.sql`, `OIDC_*` env keys); elsewhere only consent/pkce/pairwise and auto-approve. Its own tests:
   `scripts/checks/oidc-flags.test.js` (`node --test 'scripts/checks/*.test.js'`, a `check:pr` step before check-repo).
+- Public addresses and CORS (spec 02, R1, R2, R9): `scripts/checks/oidc-routes.js`, called from `check-repo.js`; `oidc-routes.test.js`
+  breaks the real files. `caddy.test.js` runs both real caddy files in front of a stand-in api, only when `caddy` is on the PATH or
+  in `CADDY_BIN` (skipped otherwise); `live-headers.test.js` breaks a stand-in site for `check-live-headers.js`.
 - Backups: `deploy/backup.sh` (dump → restic upload → cleanup by date → check → heartbeat); tests with stand-in commands in
   `scripts/checks/backup.test.js`.
   A false positive: fix the detector and add the name to the test's "left alone" list; never add an exemption.
@@ -431,9 +435,9 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
 - Admin delete mails only verified users; admins can't delete admins or themselves (controller line ~190).
 - `/dev/*` exists only when `NODE_ENV !== 'production'`; `/dev/outbox` also needs `MAIL_TRANSPORT=memory`.
 - Sign in with CKAuth's routes exist only when `OIDC_ENABLED` is exactly `true` (tests set it in `test/env.ts`); unset or
-  anything else is a 404, not a 503. The discovery document already lists `/oauth/*` endpoints that don't exist yet
-  (`/logout`), and `deploy/ckauth.caddy` doesn't route `/.well-known/*` or `/oauth/*` to the api yet (M5); in dev,
-  Vite proxies only `/api`.
+  anything else is a 404, not a 503. Seven exact addresses reach the api without `/api`, listed three times: `@oidc` in
+  `deploy/ckauth.caddy`, `frontend/vite.config.ts` (dev and e2e) and `publicOidcRoutes` in `src/app/index.ts` (no json parsing
+  there). `scripts/checks/oidc-routes.js` compares them. A new public address goes in all three; other `/oauth/…` routes stay under `/api`.
 - `src/db/index.ts` gives every connection its own `error` listener on the pool's `connect` event: the pool listens
   only while a connection is idle, so a connection Postgres drops during a `db.transaction()` would otherwise crash the
   API. It also gives up on a connection after 10 s.

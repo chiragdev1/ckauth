@@ -2,7 +2,7 @@
 
 One spec per feature, written and reviewed **before** any code. The design and the 33 security rules stay in [OIDC.md](../OIDC.md); a spec says how one piece must behave and how we'll know it does.
 
-**Status (20 Dec 2026):** designed and reviewed twice. Built: 01 and 03 (27 Dec 2026; 03 still has to be practised on staging).
+**Status (20 Dec 2026):** designed and reviewed twice. Built: 01, 02 and 03 (27 Dec 2026; 03 still has to be practised on staging).
 
 ## The order
 
@@ -45,7 +45,9 @@ Staging and the demo app have their own plan, outside this repository.
 
 ## What the reviews found
 
-### Already in today's code (off in production, so nobody is affected)
+### Already in the code when the specs were written (off in production, so nobody is affected)
+
+Rows naming spec 02 were fixed on 27 Dec 2026.
 
 | Severity | Gap | Fixed in |
 |---|---|---|

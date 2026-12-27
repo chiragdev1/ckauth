@@ -63,9 +63,11 @@ export function needsFreshSignIn(session: BrowserSession, request: Pick<GrantReq
 }
 
 // a stored consent covers this request only if it includes every scope asked for: an app asking for more than the person
-// allowed shows the screen again (rule 29). prompt=consent always shows it
-export async function needsConsent(userId: string, request: Pick<GrantRequest, 'clientId' | 'scopes' | 'prompt'>) {
-  if(request.prompt.includes('consent')) {
+// allowed shows the screen again (rule 29). prompt=consent always shows it.
+// and only an https address belongs to one app: any program on the device can listen on 127.0.0.1 or claim a private scheme
+// and pose as the app, so there an earlier allow proves nothing and the person is asked every time (rfc 8252 §8.6)
+export async function needsConsent(userId: string, request: Pick<GrantRequest, 'clientId' | 'redirectUri' | 'scopes' | 'prompt'>) {
+  if(request.prompt.includes('consent') || !request.redirectUri.startsWith('https://')) {
     return true
   }
   const [consent] = await db.select({scopes: oauthConsentsTable.scopes}).from(oauthConsentsTable)

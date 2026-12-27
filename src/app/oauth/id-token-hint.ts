@@ -7,10 +7,11 @@ import { uuidFormat } from './grant.js'
 // the longest name and email still make an id token well under this
 const MAX_HINT_LENGTH = 4096
 
-// which app an id_token_hint was issued to, or null when it isn't an id token ckauth signed. it proves the app, never who
-// is signed in: only the session cookie says that. its expiry is ignored (an id token lasts 5 minutes, a session days), as
-// rp-initiated logout 1.0 §4 recommends. every failure is the same null, a server without a key included: no proof, no more
-export async function appOfIdTokenHint(hint: string): Promise<string | null> {
+// what an id_token_hint says: which app it was issued to, and which person that app knew (its pairwise sub). null when it
+// isn't an id token ckauth signed. it never proves who is signed in: only the session cookie says that. its expiry is
+// ignored (an id token lasts 5 minutes, a session days), as rp-initiated logout 1.0 §4 recommends. every
+// failure is the same null, a server without a key included: no proof, no more
+export async function readIdTokenHint(hint: string): Promise<{clientId: string, subject: string} | null> {
   if(hint.length > MAX_HINT_LENGTH) {
     return null
   }
@@ -24,7 +25,8 @@ export async function appOfIdTokenHint(hint: string): Promise<string | null> {
       // jose always checks exp. judged at the epoch, nothing has expired yet
       currentDate: new Date(0),
     })
-    return typeof payload.aud === 'string' && uuidFormat.test(payload.aud) ? payload.aud : null
+    // jose has already refused a sub that is missing or isn't a string
+    return typeof payload.aud === 'string' && uuidFormat.test(payload.aud) ? {clientId: payload.aud, subject: payload.sub as string} : null
   } catch {
     return null
   }

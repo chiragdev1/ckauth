@@ -2,6 +2,8 @@
 
 **Milestone:** M5 · **Needs first:** spec 01 · **Migration:** none · **Rules:** 5, 9, 11, 16, 22–25; ASVS 5 10.7.1; RFC 8252 §8.6, RFC 10017
 
+**Built:** 27 Dec 2026
+
 ## Goal
 
 The OIDC addresses answer at `https://ckauth.chiragdev.com`, apps that run in the browser can call them, and three gaps in `/oauth/authorize` are closed. It all stays invisible while `OIDC_ENABLED` is off.
@@ -30,11 +32,12 @@ The OIDC addresses answer at `https://ckauth.chiragdev.com`, apps that run in th
 | # | CKAuth must |
 |---|---|
 | R6 | On `/oauth/token`, `/oauth/userinfo` and `/oauth/revoke`, answer a preflight (`OPTIONS`) with permission only if the `Origin` is registered to **some active public app**. A preflight doesn't say which app is calling |
-| R7 | On the real request, once the app is known, allow the origin only if it is registered to **that** app. A public app's request from any other origin is refused (`invalid_request`) **before a code or refresh token is spent**. `/oauth/userinfo` spends nothing, so there the header is just left out. A confidential app's answer never carries an allow header |
+| R7 | On the real request, once the app is known, allow the origin only if it is registered to **that** app. A public app's request from any other origin is refused (`invalid_request`) **before a code or refresh token is spent**. Until the app is known (a body that can't be read, failed authentication, a `429`), R6's rule decides, so its developer can read the error. `/oauth/userinfo` spends nothing, so there the header is just left out. A confidential app's answer never carries an allow header |
 | R8 | Let a permitted origin read errors too, so a developer sees `invalid_grant`, not a vague "CORS error" |
 | R9 | Always send `Vary: Origin` on these three. Never send `Access-Control-Allow-Credentials`, `*` or an unregistered origin. `Origin: null` is never allowed |
 | R10 | Allow only the methods each route has, the request headers `Authorization` and `Content-Type`, and expose `WWW-Authenticate` and `Retry-After`. Preflights may be cached for 10 minutes |
 | R11 | Leave requests without an `Origin` header exactly as they are today: servers and mobile apps don't send one |
+| R11a | Count another site's requests apart, so its page can't use up its visitor's limits: at `/oauth/token` and `/oauth/revoke`, requests from an origin no active public app registered; at `/oauth/authorize` and `/oauth/logout`, requests the browser marks as an image or a frame (`Sec-Fetch-Dest`). Added while building: browser apps share their visitor's IP address with every page the visitor opens |
 
 ### Gaps in `/oauth/authorize` found while writing this
 
