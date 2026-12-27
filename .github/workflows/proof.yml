@@ -202,6 +202,10 @@ jobs:
     permissions:
       contents: read
       security-events: write
+    env:
+      # the whole code on a pull request too: left alone, the action looks only at the lines the pull request changes
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"
+      CODEQL_OVERLAY_DATABASE_MODE: none
     steps:
       - uses: actions/checkout@v7
         with:
@@ -213,11 +217,9 @@ jobs:
       - uses: github/codeql-action/analyze@v4
         with:
           category: proof
+          output: ${{ runner.temp }}/codeql
       - name: No high or critical finding that isn't explained
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REF: ${{ github.ref }}
-        run: node scripts/proof/codeql.js
+        run: node scripts/proof/codeql.js "$RUNNER_TEMP/codeql"
 
   # secrets ever committed, and known vulnerabilities in what we install (P10)
   secrets-and-packages:

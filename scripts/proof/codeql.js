@@ -1,10 +1,12 @@
-// counts codeql's open findings of high or critical severity on this branch, leaving out the ones explained below, which were
+// counts codeql's findings of high or critical severity in the whole code, leaving out the ones explained below, which were
 // each read (docs/specs/07-proof.md, P10), and expecting exactly as many of each. the log is public, so it says how many are
-// left and never which: those are in the repo's private Security tab. runs in .github/workflows/proof.yml, with GH_TOKEN and REF
-import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+// left and never which: those are in the repo's private Security tab. runs in .github/workflows/proof.yml:
+//   node scripts/proof/codeql.js <the folder the analyze step wrote its .sarif files to>
+// the files and not github's list of alerts, which on a pull request holds only those in the lines it changes
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 
-import { unansweredFindings } from '../checks/proof-answers.js'
+import { findingsIn, unansweredFindings } from '../checks/proof-answers.js'
 
 // rule, file, how many, and why it's not a problem. codeql knows neither this app's limiter (a function that makes one) nor its
 // guard against other sites' posts. a route it names for having no limit is judged by scripts/checks/unlimited-routes.js, which
@@ -22,12 +24,16 @@ const explained = [
 ]
 for(const { file } of explained) if(!existsSync(file)) throw new Error(`codeql.js explains a file that's gone: ${file}`)
 
-const { GITHUB_REPOSITORY: repo, REF: ref } = process.env
-// the analysis just uploaded takes a moment to be read
-await new Promise(resolve => setTimeout(resolve, 30_000))
-const { status, stdout, stderr } = spawnSync('gh', ['api', '--paginate', `repos/${repo}/code-scanning/alerts?state=open&ref=${ref}&per_page=100`, '--jq', '.[] | [.rule.security_severity_level, .rule.id, .most_recent_instance.location.path] | @json'], { encoding: 'utf8' })
-if(status !== 0) throw new Error(stderr)
-const alerts = stdout.split('\n').filter(Boolean).map(line => JSON.parse(line))
-const { serious, left, wrongCount } = unansweredFindings(alerts, explained)
-console.log(`open findings: ${alerts.length}. high or critical: ${serious}, of which not explained in scripts/proof/codeql.js: ${left}. explanations whose number of findings changed: ${wrongCount.length}`)
+const folder = process.argv[2]
+const files = folder ? readdirSync(folder).filter(name => name.endsWith('.sarif')) : []
+if(!files.length) throw new Error('no .sarif file to read: give the folder the analyze step wrote to')
+const findings = files.flatMap(name => {
+  const text = readFileSync(path.join(folder, name), 'utf8')
+  let sarif
+  // a parse error quotes the text around it, and this log is public
+  try { sarif = JSON.parse(text) } catch { throw new Error('a .sarif file is not json') }
+  return findingsIn(sarif)
+})
+const { serious, left, wrongCount } = unansweredFindings(findings, explained)
+console.log(`findings: ${findings.length}. high or critical: ${serious}, of which not explained in scripts/proof/codeql.js: ${left}. explanations whose number of findings changed: ${wrongCount.length}`)
 process.exitCode = left || wrongCount.length ? 1 : 0

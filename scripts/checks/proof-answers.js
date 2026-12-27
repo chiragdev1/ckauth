@@ -10,6 +10,23 @@ export function unansweredFindings(findings, explained) {
   return {serious: serious.length, left, wrongCount}
 }
 
+// the same, from a sarif file as codeql's analyze step writes it. a query's severity is its security-severity, a score out of
+// 10: 9 and up is critical, 7 and up high. its errors reach a public log, so they never name a rule or a file
+export function findingsIn(sarif) {
+  if(!sarif.runs?.length) throw new Error('the sarif file holds no analysis')
+  return sarif.runs.flatMap(({tool, results}) => {
+    const rules = new Map([tool.driver, ...tool.extensions ?? []].flatMap(part => part.rules ?? []).map(rule => [rule.id, rule]))
+    if(!rules.size || !results) throw new Error('the sarif file holds no analysis')
+    return results.map(result => {
+      const rule = rules.get(result.ruleId)
+      if(!rule) throw new Error('a result names a rule that the sarif file does not describe')
+      const score = Number(rule.properties?.['security-severity'] ?? 0)
+      const severity = score >= 9 ? 'critical' : score >= 7 ? 'high' : 'other'
+      return [severity, rule.id, result.locations?.[0]?.physicalLocation?.artifactLocation?.uri ?? '']
+    })
+  })
+}
+
 // the conformance suite. a result is a known failure only if every condition that failed is one the entry names, and the test
 // came to its end: {conditions, why}
 export function isKnownFailure({result, status, trouble, failed}, known) {

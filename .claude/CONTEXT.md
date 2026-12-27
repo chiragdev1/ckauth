@@ -422,7 +422,7 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
 - Proof (spec 07): `scripts/checks/oidc-proof.js` (every rule in OIDC.md's "Proof of the rules" and every spec row in OIDC-PROOF.md
   names a test that exists and runs; renaming a test means renaming it there), `unlimited-routes.js` (every route without a limiter before its
   handler, listed by router, method and path with its reason; no `.use()` on a router but admin's guard; `src/app/index.ts` mounts only
-  its `MOUNTS`, each router from a `routes.ts` that was read, so a new mount is added there), both called from `check-repo.js`; `proof-answers.js` (what counts as an explained CodeQL finding or a known conformance failure).
+  its `MOUNTS`, each router from a `routes.ts` that was read, so a new mount is added there), both called from `check-repo.js`; `proof-answers.js` (reads CodeQL's SARIF; what counts as an explained finding or a known conformance failure).
 - Backups: `deploy/backup.sh` (dump → restic upload → cleanup by date → check → heartbeat); tests with stand-in commands in
   `scripts/checks/backup.test.js`.
   A false positive: fix the detector and add the name to the test's "left alone" list; never add an exemption.
@@ -434,7 +434,8 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
 `deploy/deploy.sh` on the VPS. `proof.yml` (pull requests touching the code, Wednesdays, by hand; no secrets, no deploy) →
 `scripts/proof/`: `breaks.js` + `break-list.js` (each rule taken out: its test must fail; the `find` texts must match the code),
 `log-search.js`, `stryker.config.js` + `mutation-score.js` + `survivors.js` (a surviving change is killed or explained; `STRICT` files),
-`codeql.js`, `zap.js`, `site.js` (the built app behind the real Caddy files), `conformance.js`. Big counts by env: `RACE_ROUNDS`, `FUZZ_CASES`,
+`codeql.js` (counts the SARIF files the analyze step writes, not GitHub's alert list; the job turns diff-informed analysis
+off, or a pull request is judged on its changed lines only), `zap.js`, `site.js` (the built app behind the real Caddy files), `conformance.js`. Big counts by env: `RACE_ROUNDS`, `FUZZ_CASES`,
 `TEST_LOG_LEVEL`. `perf.yml` weekly → `scripts/perf/`.
 
 ## 8. Docs map

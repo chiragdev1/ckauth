@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { explainsSurvivor, isKnownFailure, unansweredFindings } from './proof-answers.js'
+import { explainsSurvivor, findingsIn, isKnownFailure, unansweredFindings } from './proof-answers.js'
 
 const explained = [{rule: 'js/missing-rate-limiting', file: 'src/routes.ts', count: 2, why: 'x'}]
 const finding = ['high', 'js/missing-rate-limiting', 'src/routes.ts']
@@ -18,6 +18,35 @@ test('one more of the same kind in the same file does, and so does one fewer', (
 test('another rule or another file is not explained', () => {
   for(const other of [['critical', 'js/sql-injection', 'src/routes.ts'], ['high', 'js/missing-rate-limiting', 'src/other.ts']]) {
     assert.equal(unansweredFindings([finding, finding, other], explained).left, 1)
+  }
+})
+
+// the shape codeql writes: the queries' rules sit in an extension, the results name them by id
+const sarif = (results, rules) => ({runs: [{tool: {driver: {name: 'CodeQL'}, extensions: [{rules: []}, {rules}]}, results}]})
+const rule = (id, score) => ({id, properties: score === undefined ? {} : {'security-severity': score}})
+const result = (ruleId, uri) => ({ruleId, locations: [{physicalLocation: {artifactLocation: {uri}}}]})
+
+test('a sarif file gives each result its severity, rule and file', () => {
+  const rules = [rule('js/top', '9.0'), rule('js/high', '7.0'), rule('js/under', '6.9'), rule('js/style')]
+  const found = findingsIn(sarif(rules.map(each => result(each.id, 'src/a.ts')), rules))
+  assert.deepEqual(found, [['critical', 'js/top', 'src/a.ts'], ['high', 'js/high', 'src/a.ts'], ['other', 'js/under', 'src/a.ts'], ['other', 'js/style', 'src/a.ts']])
+  assert.deepEqual(unansweredFindings(found, [{rule: 'js/high', file: 'src/a.ts', count: 1, why: 'x'}]).left, 1)
+})
+
+test('counts are by rule and file, over a sarif file\'s results', () => {
+  const rules = [rule('js/missing-rate-limiting', '7.5')]
+  const found = findingsIn(sarif([result(rules[0].id, 'src/routes.ts'), result(rules[0].id, 'src/routes.ts')], rules))
+  assert.deepEqual(unansweredFindings(found, explained), {serious: 2, left: 0, wrongCount: []})
+})
+
+test('a sarif file that can\'t be judged fails, without naming anything', () => {
+  for(const [file, message] of [
+    [{runs: []}, /no analysis/],
+    [sarif([], []), /no analysis/],
+    [{runs: [{tool: {driver: {rules: [rule('js/a', '8')]}}}]}, /no analysis/],
+    [sarif([result('js/secret-rule', 'src/secret.ts')], [rule('js/a', '8')]), /^[^:]*does not describe$/],
+  ]) {
+    assert.throws(() => findingsIn(file), error => message.test(error.message) && !error.message.includes('secret'))
   }
 })
 
