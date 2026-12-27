@@ -35,7 +35,7 @@ export function oidcApp(baseUrl: string) {
     const identity: Record<string, string> = app.secret === null ? {} : {authorization: `Basic ${Buffer.from(`${app.id}:${app.secret}`).toString('base64')}`}
     const response = await fetch(`${baseUrl}/oauth/token`, {
       method: 'POST',
-      headers: {'x-forwarded-for': `10.212.${ipCount >> 8}.${ipCount & 255}`, 'content-type': 'application/x-www-form-urlencoded', ...identity, ...headers},
+      headers: {'x-forwarded-for': `10.${212 + (ipCount >> 16)}.${(ipCount >> 8) & 255}.${ipCount & 255}`, 'content-type': 'application/x-www-form-urlencoded', ...identity, ...headers},
       body: new URLSearchParams(app.secret === null ? {client_id: app.id, ...form} : form).toString(),
     })
     return {status: response.status, body: await response.json() as any, headers: response.headers}

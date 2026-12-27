@@ -6,9 +6,11 @@ import path from 'node:path'
 
 import { checkBetaBadge } from './checks/beta-badge.js'
 import { findOidcFlags, scopeOf } from './checks/oidc-flags.js'
+import { checkOidcProof } from './checks/oidc-proof.js'
 import { checkOidcRoutes } from './checks/oidc-routes.js'
 import { checkSecondFactorEnrolment } from './checks/second-factor.js'
 import { checkSpecs } from './checks/specs.js'
+import { breaks } from './proof/break-list.js'
 
 const failures = []
 const warnings = []
@@ -193,6 +195,16 @@ failures.push(...checkSecondFactorEnrolment(new Map(apiSources.map(file => [file
 
 // each spec hands on what building it taught (docs/specs/README.md)
 failures.push(...checkSpecs(new Map(committable.filter(file => /^docs\/specs\/\d\d-[\w-]+\.md$/.test(file) && existsSync(file)).map(file => [file, readFileSync(file, 'utf8')]))))
+
+// every rule of docs/OIDC.md and every row of the built specs names a test that exists and runs (docs/specs/07-proof.md, P1)
+failures.push(...checkOidcProof({
+  oidc: readFileSync('docs/OIDC.md', 'utf8'),
+  proof: readFileSync('docs/OIDC-PROOF.md', 'utf8'),
+  specs: new Map(committable.filter(file => /^docs\/specs\/0[1-6]-[\w-]+\.md$/.test(file)).map(file => [file, readFileSync(file, 'utf8')])),
+  read: file => existsSync(file) ? readFileSync(file, 'utf8') : null,
+  workflow: existsSync('.github/workflows/proof.yml') ? readFileSync('.github/workflows/proof.yml', 'utf8') : '',
+  breaks,
+}))
 
 // cross-origin isolation in deploy/ckauth.caddy (docs/OIDC.md, rule 9): COOP on every page except the sign-in chain,
 // which popup sign-in needs. every oidc page in app.tsx (/authorize/…) and both sign-in pages must stay outside COOP,

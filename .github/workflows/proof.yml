@@ -1,0 +1,132 @@
+name: Proof
+
+# the slow proofs that sign in with ckauth is safe (docs/OIDC-PROOF.md, docs/specs/07-proof.md): too long for the api and web
+# workflows, which run the same tests with small counts. nothing here deploys, reads a secret or touches the live site.
+# this repo is public and so are these logs: a scanner here says how many problems it has, never which
+on:
+  # to run it before there is a pull request; removed before the merge
+  push:
+    branches: [feat/oidc-proof]
+  pull_request:
+    paths: &proof-paths
+      - src/**
+      - test/**
+      - drizzle/**
+      - scripts/proof/**
+      - scripts/checks/**
+      - deploy/ckauth.caddy
+      - package.json
+      - pnpm-lock.yaml
+      - .github/workflows/proof.yml
+  schedule:
+    # wednesdays 02:30 utc, 08:00 in india: new vulnerabilities and new scanner rules arrive without a commit
+    - cron: '30 2 * * 3'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/ckauth_test
+
+jobs:
+  # each security rule taken out of the code, one at a time: the test named for it must fail
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    services: &postgres
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CADDY_BIN: /tmp/caddy
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # the same caddy production runs, for the tests of the real site file
+      - name: Take caddy out of its image
+        run: |
+          id=$(docker create caddy:2-alpine)
+          docker cp "$id:/usr/bin/caddy" "$CADDY_BIN"
+          docker rm "$id"
+          "$CADDY_BIN" version
+      - run: node --test scripts/checks/caddy.test.js
+      - run: node scripts/proof/breaks.js --shard ${{ matrix.shard }}/6
+
+  # every pair of actions that fight over the same rows, 100 rounds each, and in the worst order (P7)
+  races:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    services: *postgres
+    env:
+      RACE_ROUNDS: 100
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:only oidc-races oauth-app-locks connected-apps
+
+  # 10,000 generated cases for each property (P8)
+  generated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services: *postgres
+    env:
+      FUZZ_CASES: 10000
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:only oidc-generated oauth-authorize-fuzz
+
+  # every line the whole test run logs, searched for secrets and emails (P14)
+  logs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services: *postgres
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/proof/log-search.js

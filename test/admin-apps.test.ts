@@ -5,6 +5,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm'
 
 import { db } from '../src/db/index.js'
 import { auditEventsTable, oauthClientsTable, oauthConsentsTable, oauthRefreshTokensTable, oauthRequestsTable } from '../src/db/schema.js'
+import { adminRouter } from '../src/app/admin/routes.js'
 import { logger } from '../src/utils/logger.js'
 import { outbox } from '../src/utils/mail.js'
 import { captureLogs, Client, createAdmin, createUser, freshCode, mailsTo, resetDatabase, sha256, signIn, startApp } from './helpers.js'
@@ -219,6 +220,16 @@ describe('who may do any of this (row 2)', () => {
     assert.equal((await appEvents()).length, 0)
     await settle()
     assert.equal(outbox.length, 0)
+  })
+
+  // an admin decides which apps exist, never what someone allows: a new endpoint here has to be added on purpose, and none of
+  // these makes a consent, a code or a token
+  test('rule 28: every admin endpoint is one of these, and none acts for someone', () => {
+    const routes = adminRouter.stack.flatMap(({route}) => route ? [`${route.stack[0]!.method.toUpperCase()} ${route.path}`] : [])
+    assert.deepEqual(routes, [
+      'GET /stats', 'GET /users', 'GET /activity', 'POST /reauth', 'POST /users', 'DELETE /users/:id',
+      'GET /apps', 'GET /apps/:id', 'POST /apps', 'PATCH /apps/:id', 'POST /apps/:id/secret', 'POST /apps/:id/disable', 'POST /apps/:id/enable',
+    ])
   })
 
   test('reading needs the second factor too, but not sudo mode', async () => {

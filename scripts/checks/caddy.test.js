@@ -1,6 +1,7 @@
 // the two real caddy files in front of a stand-in api (docs/specs/02-public-routes.md, rows 1, 2 and 11): only the site's
 // name and the upstreams' addresses are changed. needs caddy itself, on the PATH or in CADDY_BIN; skipped without it, and
-// then scripts/checks/oidc-routes.js still reads the same rules from the file's text
+// then scripts/checks/oidc-routes.js still reads the same rules from the file's text. a CADDY_BIN that doesn't work fails
+// instead, so the proof workflow, which sets it, can't skip this by accident
 import assert from 'node:assert/strict'
 import { execFile, spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -28,7 +29,7 @@ async function freePort() {
   return port
 }
 
-describe('the real caddy files', { skip: missing && 'caddy is not installed (set CADDY_BIN)' }, () => {
+describe('the real caddy files', { skip: missing && !process.env.CADDY_BIN && 'caddy is not installed (set CADDY_BIN)' }, () => {
   let api, child, dir, site
   let logs = ''
   const reached = []

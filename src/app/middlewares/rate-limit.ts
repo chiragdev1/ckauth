@@ -13,7 +13,17 @@ const HOUR = 60 * MINUTE
 // with REDIS_URL every instance shares one count; without it each process counts on its own, which is fine for local development.
 // disableOfflineQueue: while redis is unreachable a command fails at once instead of waiting in a queue, so the limiter's
 // fail-open (passOnStoreError) lets the request through straight away; queued, every limited request stalled for ~5 s
-const redisClient = process.env.REDIS_URL ? createClient({url: process.env.REDIS_URL, disableOfflineQueue: true}) : null
+const redisClient = process.env.REDIS_URL ? createRedisClient(process.env.REDIS_URL) : null
+
+function createRedisClient(url: string) {
+  try {
+    return createClient({url, disableOfflineQueue: true})
+  } catch {
+    // node's own error carries the whole address, password included, and an uncaught one is printed with it. the api still
+    // stops here, as it did before: a limiter that silently counts in memory would hide the typo
+    throw new Error('REDIS_URL is not a valid redis address')
+  }
+}
 
 if(redisClient) {
   // without an error listener a lost connection would crash the process; the client reconnects on its own

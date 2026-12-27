@@ -13,8 +13,9 @@ process.env.RESEND_API_KEY = 're_test_unused'
 process.env.EMAIL_FROM = 'CKAuth <no-reply@ckauth.test>'
 process.env.FRONTEND_URL = 'http://ckauth.test'
 
-// no request lines in the test output; request-logger.test.ts tests what would be logged directly
-process.env.LOG_LEVEL = 'silent'
+// no request lines in the test output; request-logger.test.ts tests what would be logged directly.
+// scripts/proof/log-search.js turns them on, to search them
+process.env.LOG_LEVEL = process.env.TEST_LOG_LEVEL ?? 'silent'
 
 // no redis: each test file counts rate limits in its own memory, starting from zero
 process.env.REDIS_URL = ''

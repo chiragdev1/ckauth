@@ -582,8 +582,9 @@ export class AuthController {
     const result = await db.transaction(async (tx) => {
       const [updated] = await tx.update(usersTable).set({password: hashedNewPassword}).where(eq(usersTable.id, userInDb.id)).returning({id: usersTable.id})
 
+      // the account was deleted from another device while the password was being checked
       if(!updated) {
-        throw ApiError.internal('Could not update password in db')
+        throw ApiError.unauthorized('User not found')
       }
 
       // sessions before apps: the order matters (see revokeAllApps)

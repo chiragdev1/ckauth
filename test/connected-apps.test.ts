@@ -361,7 +361,7 @@ describe('DELETE /auth/apps/:clientId', () => {
 })
 
 describe('disconnecting races', () => {
-  test('row 3: 50 refreshes running while the app is disconnected leave no working token', async () => {
+  test('row 3: refreshes running while the app is disconnected, 50 rounds, leave no working token', async () => {
     const app = await registerApp()
     for(let round = 0; round < 50; round++) {
       const {user, browser} = await person()
