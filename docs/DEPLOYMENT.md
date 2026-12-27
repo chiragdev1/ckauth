@@ -307,6 +307,7 @@ Paste the sample's contents and fill in each empty value:
 | `IMAGEKIT_PRIVATE_KEY` | From ImageKit → Developer → API keys, or leave empty to run without avatars |
 | `OIDC_ENABLED` | Leave `false`. This **kill switch** (a setting that turns a feature off without a code change) keeps Sign in with CKAuth unmounted while it's built; only the exact value `true` turns it on. It changes at the Beta launch ([docs/OIDC.md](OIDC.md)) |
 | `OIDC_SIGNING_KEY` | The private key that signs Sign in with CKAuth's **id tokens** (the signed note that tells another site who signed in). Make it on the VPS with `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \| awk 'NF {printf "%s\\n", $0}'` and paste the single line it prints (the `\n`s are the PEM file's line breaks, which the API restores). ES256 (P-256) only; another curve is refused. Can stay empty while `OIDC_ENABLED` is off |
+| `OIDC_EXTRA_PUBLIC_KEYS` | Leave empty. Used only while [changing the signing key](#changing-the-oidc-signing-key) |
 
 **6d. Lock both files** so only the `deploy` group (you and GitHub Actions) can read them. 🖥️ VPS:
 
@@ -318,7 +319,7 @@ chmod 660 .env api.env
 
 ```bash
 cd /opt/ckauth
-grep -E '^[A-Z_]+=$' .env api.env | grep -v IMAGEKIT     # lists any setting you left empty
+grep -E '^[A-Z_]+=$' .env api.env | grep -vE 'IMAGEKIT|OIDC_'     # lists any setting you left empty
 ls -l .env api.env | grep -v -- '-rw-rw---- .* deploy'   # lists any file that isn't locked to the deploy group
 ```
 
@@ -565,7 +566,7 @@ Change a secret if it may have leaked, or as routine hygiene.
 | `ACCESS_TOKEN_SECRET_KEY` / `REFRESH_TOKEN_SECRET_KEY` | New value (`openssl rand -hex 64`) in `api.env` → `docker compose up -d api` | **Everyone is signed out** |
 | `RESEND_API_KEY` | Create a new key in Resend → update `api.env` → `up -d api` → delete the old key in Resend | None |
 | `IMAGEKIT_PRIVATE_KEY` | Same pattern | None |
-| `OIDC_SIGNING_KEY` | Not yet: before launch, a new key (same command as step 6c) in `api.env` → `up -d api`. After launch, rotate in two steps so tokens already handed out still verify ([docs/OIDC.md](OIDC.md), rule 15) | None today; after launch, a one-step swap breaks every other site's sign-in check until their key cache refreshes |
+| `OIDC_SIGNING_KEY` | While `OIDC_ENABLED` is off: a new key (same command as step 6c) in `api.env` → `up -d api`. After launch: [Changing the OIDC signing key](#changing-the-oidc-signing-key) | None when done in steps; swapping it in one go breaks every other site's sign-in until it fetches the key list again |
 | `POSTGRES_PASSWORD` | See below (two places must change together) | A few seconds of downtime |
 | `API_DB_PASSWORD` | New value (`openssl rand -hex 32`) in `.env` → `docker compose run --rm migrate` (sets it in the database) → `docker compose up -d api` | A few seconds of API errors between the two commands |
 | The GitHub deploy key | [VPS-ACCESS.md, Part 3](VPS-ACCESS.md#part-3-github-actions--vps) with a new key, update `VPS_SSH_KEY`, remove the old line from `/home/deploy/.ssh/authorized_keys` | None |
@@ -578,6 +579,71 @@ docker compose exec db psql -U ckauth -c "ALTER USER ckauth PASSWORD '$NEW'"
 sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$NEW/" .env
 docker compose up -d api
 ```
+
+### Changing the OIDC signing key
+
+`OIDC_SIGNING_KEY` signs the tokens that tell other sites who signed in. Those sites check them with the matching **public** key, from the list at `/.well-known/jwks.json`, and keep a copy of that list for a while. So a planned change publishes the new public key **before** using it, and keeps the old one published **after**. Do it once a year, or at once if the key leaks.
+
+Only one private key is ever on the server. The other public keys go in `OIDC_EXTRA_PUBLIC_KEYS`, a one-line list of at most 3.
+
+Every step runs on the 🖥️ VPS, in `/opt/ckauth`. Each `up -d api` interrupts the API for a few seconds.
+
+**The check** (after every restart). It prints the ID (`kid`) of each published key, the one that signs first:
+
+```bash
+docker exec ckauth-api-1 node -e "fetch('http://localhost:8080/.well-known/jwks.json').then(r => r.json()).then(b => console.log(b.keys ? b.keys.map(k => k.kid) : b))"
+docker compose logs --since 5m api | grep 'oidc keys unusable'   # should print nothing
+```
+
+If it prints `Sign in with CKAuth is not available right now`, the log line says what's wrong with which setting. The rest of CKAuth keeps working; put the previous two values back, run `up -d api`, and start the step again.
+
+#### The planned change
+
+**1. Make the new key.** This keeps it out of files and out of the shell's history:
+
+```bash
+NEW_KEY=$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | awk 'NF {printf "%s\\n", $0}')
+printf '%s\n' "$NEW_KEY"                                                                    # the private key
+printf '%s' "$NEW_KEY" | docker exec -i ckauth-api-1 node dist/scripts/oidc-public-key.js   # its public half
+unset NEW_KEY
+```
+
+Save the first line (the long one with `\n` in it) in your password manager: that's the offline copy, and the only one until step 3. Copy the second line (`{"kty":"EC",…}`), which isn't secret. Then `clear` the terminal.
+
+**2. Publish the new public key.** In `api.env`, put the second line between square brackets, with no quotes around it:
+
+```
+OIDC_EXTRA_PUBLIC_KEYS=[{"kty":"EC",…}]
+```
+
+`docker compose up -d api`, then the check: **two** IDs, the old one first. **Wait 24 hours**, so every site has fetched the list again.
+
+**3. Sign with the new key.** First print the old key's public half:
+
+```bash
+grep '^OIDC_SIGNING_KEY=' api.env | cut -d= -f2- | docker exec -i ckauth-api-1 node dist/scripts/oidc-public-key.js
+```
+
+Then change **both** settings in `api.env` before restarting:
+
+- `OIDC_SIGNING_KEY=` the new private key, from your password manager
+- `OIDC_EXTRA_PUBLIC_KEYS=[…]` the line just printed, **replacing** the new key's, which would now be listed twice and refused
+
+`docker compose up -d api`, then the check: the same two IDs, the **new** one first. **Wait 24 hours.**
+
+**4. Retire the old key.** Set `OIDC_EXTRA_PUBLIC_KEYS=` (empty), `docker compose up -d api`, then the check: **one** ID, the new one. Delete the old private key from your password manager.
+
+#### If the key has leaked
+
+Don't wait and don't keep the old key: whoever has it can sign in to other sites as anyone.
+
+1. **Make a new key** as in step 1 above. The public half isn't needed.
+2. In `api.env`, set `OIDC_SIGNING_KEY=` to it and `OIDC_EXTRA_PUBLIC_KEYS=` to nothing, then `docker compose up -d api`. The check shows **one** ID, the new one. CKAuth refuses every token the old key signed from this moment.
+3. **Tell every app's owner:** fetch the key list again now (usually by restarting the app), since their copy still trusts the old key, and distrust sign-ins since the leak.
+4. **If the whole `api.env` leaked,** or someone got into the server, change every secret in the table above too.
+5. Delete the old private key from your password manager.
+
+Sign-ins at apps fail until each app fetches the new list. That's the price of stopping the thief at once.
 
 ### Database changes (migrations)
 

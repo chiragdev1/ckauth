@@ -138,8 +138,10 @@ Lines in brackets are file sizes, so you know whether to read the whole file.
 
 **`src/app/oidc/`** (Sign in with CKAuth, being built; design and the 33 rules in `docs/OIDC.md`):
 `enabled.ts` [6] (`isOidcEnabled(value = process.env.OIDC_ENABLED)`: exact `'true'` only, fail closed; read once in
-`createExpressApplication`), `keys.ts` [40] (`OIDC_SIGNING_ALG` = `'ES256'`, `getSigningKey()` lazy and not cached on
-failure (503 without a key), `kid` = RFC 7638 thumbprint, `resetSigningKeyForTests`), `controller.ts` [58]
+`createExpressApplication`), `keys.ts` [160] (`OIDC_SIGNING_ALG` = `'ES256'`; `loadOidcKeys()` called at app creation when OIDC is
+on, never rejects, result kept, a failure logged once as `oidc keys unusable` with fixed text only, since JSON.parse quotes its input;
+`getSigningKey()`, `getPublishedJwks()` (signing key first, then `OIDC_EXTRA_PUBLIC_KEYS`) and `ownKeyForKid()` throw a 503 when unusable;
+`publicJwkOf(pem)` for `src/scripts/oidc-public-key.ts`; `kid` = RFC 7638 thumbprint; `resetSigningKeyForTests`), `controller.ts` [58]
 (`oidcIssuer()` = `FRONTEND_URL` without trailing slash, never the Host header; `OidcController.handleDiscovery`,
 `handleJwks`, plain JSON, not the `ApiResponse` envelope, `Cache-Control: public, max-age=300`), `routes.ts` [12]
 (`wellKnownRouter`).
@@ -151,7 +153,7 @@ RFC 8252; no URL parser), `authorize-params.ts` [138] (`parseAuthorizeParams(que
 `singleParam`, `promptValues`), `browser.ts` [69] (`findBrowserSession`: read-only, from the `refresh_token` cookie,
 verified user, `authTime` = later of createdAt and reauthenticatedAt; `sessionOf(userId, sessionId)`, the same for a route behind authenticateToken; `bindBrowser` → `{hash, setCookie}`, the cookie set only after the row is saved; `browserBindingHash(req)`; `browserBindingCookieName()`,
 `__Host-oauth_binding` in production, `oauth_binding` on plain http; `PENDING_REQUEST_LIFETIME_SECONDS` 600),
-`grant.ts` (shared by both controllers: `CODE_LIFETIME_SECONDS` 60, `uuidFormat`, `GrantRequest`, `clientRedirectUrl` appends to
+`grant.ts` (shared by both controllers; `issueCode` answers 503 without usable keys: `CODE_LIFETIME_SECONDS` 60, `uuidFormat`, `GrantRequest`, `clientRedirectUrl` appends to
 the registered text and always adds `iss`, `needsFreshSignIn(session, request, startedAt?)` (a sign-in after `startedAt`
 counts as fresh), `needsConsent(userId, request)`, `issueCode(executor, session, request)` the one place a code is made; its grantId is a subquery on the covering consent, so none → the not-null column refuses),
 `controller.ts` [120] (`OauthController.handleAuthorize`: client → redirect uri (both to `/authorize/error`, never the app)
@@ -211,11 +213,11 @@ one `sendXMail` per email, 50–91), `emails.ts` [174] (`emails.<name>(...)` →
 
 **`src/db/`**: `schema.ts` [120], `index.ts` (`db` from `DATABASE_URL`), `migrate.ts` (production migrations).
 **`src/scripts/`**: `manage-users.ts` [107] (promote/demote/delete admins; the only path to an admin),
-`seed-activity.ts` [157] (dev data, `--clear`).
+`seed-activity.ts` [157] (dev data, `--clear`), `oidc-public-key.ts` (private key on stdin → public JWK).
 
 Env vars (`.env.sample`; prod: `deploy/api.env.sample`): PORT, NODE_ENV, DATABASE_URL, ACCESS_/REFRESH_TOKEN_SECRET_KEY,
 ACCESS_/REFRESH_TOKEN_EXPIRY, REDIS_URL, APP_NAME, RESEND_API_KEY, EMAIL_FROM, FRONTEND_URL, IMAGEKIT_PRIVATE_KEY, OIDC_ENABLED (`false` in
-production until the Beta), OIDC_SIGNING_KEY (ES256 PKCS #8 PEM on one line with `\n` escapes); prod only: API_DB_PASSWORD;
+production until the Beta), OIDC_SIGNING_KEY (ES256 PKCS #8 PEM on one line with `\n` escapes), OIDC_EXTRA_PUBLIC_KEYS (one-line JSON list of public JWKs, at most 3, only during a key change); prod only: API_DB_PASSWORD;
 test/dev only: MAIL_TRANSPORT, LOG_LEVEL, TEST_DATABASE_URL.
 
 ## 4. Data model
@@ -363,6 +365,7 @@ commit the PNGs (check-dist compares the embedded SHA-256) → `docs/BRAND.md` "
 | `/oauth/revoke`, apps cut off by a password change or reset, and the races (forced with held row locks, `untilBlocked`) | oauth-revoke |
 | `/oauth/logout`: changes nothing by itself, hints (forged, expired, wrong type), return addresses, the page's two calls, a sign-out racing a renewal | oauth-logout; the page in four browsers: e2e/oauth-logout.spec.ts |
 | OIDC discovery, JWKS, signing key, `OIDC_ENABLED` switched off | oidc (`withSwitchedOffApp` builds a second app; it closes its own server, since `startApp`'s `after` also ends the db pool) |
+| changing the signing key (spec 03): the planned steps and the leak through `openid-client`, bad `OIDC_EXTRA_PUBLIC_KEYS`, unusable keys at every endpoint, nothing private in logs or the command's output | oidc-keys (`restartWith(signing, extras)`) |
 | units | models, jwt-token, error-handler, request-logger; `test.todo` gaps: known-gaps |
 
 **Frontend unit tests** `frontend/test/` (`cd frontend && pnpm test`): api, device, time, validation, oauth-scopes,

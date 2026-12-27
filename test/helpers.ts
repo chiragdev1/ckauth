@@ -5,6 +5,7 @@ import { after } from 'node:test'
 import { createHash } from 'node:crypto'
 import bcrypt from 'bcrypt'
 import { eq, sql } from 'drizzle-orm'
+import { pino, type Logger } from 'pino'
 
 import { createExpressApplication } from '../src/app/index.js'
 import { withAuditMaintenance } from '../src/app/auth/utils/audit.js'
@@ -199,4 +200,22 @@ export async function sessionsOf(userId: string) {
 
 export function mailsTo(email: string) {
   return outbox.filter((sent) => sent.to === email)
+}
+
+// pino writes every line to its stream, and children share their parent's, so swapping it on one logger catches the
+// lines of that logger and every child made from it
+export function captureLogs(target: Logger) {
+  const loggerWithStream = target as unknown as Record<symbol, unknown>
+  const previous = {stream: loggerWithStream[pino.symbols.streamSym], level: target.level}
+  const lines: string[] = []
+  loggerWithStream[pino.symbols.streamSym] = {write: (line: string) => { lines.push(line) }}
+  target.level = 'info'
+  return {
+    lines,
+    entries: () => lines.map((line) => JSON.parse(line)),
+    restore() {
+      loggerWithStream[pino.symbols.streamSym] = previous.stream
+      target.level = previous.level
+    },
+  }
 }

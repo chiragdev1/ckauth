@@ -126,17 +126,17 @@ describe('GET /.well-known/jwks.json', () => {
   test('a failed key load is remembered, not retried on every request', async () => {
     process.env.OIDC_SIGNING_KEY = 'not a pem'
     resetSigningKeyForTests()
-    assert.equal((await getJson('/.well-known/jwks.json')).status, 500)
+    assert.equal((await getJson('/.well-known/jwks.json')).status, 503)
     // a good key appearing in the environment changes nothing until the process restarts: no re-import per hit
     process.env.OIDC_SIGNING_KEY = testKey
-    assert.equal((await getJson('/.well-known/jwks.json')).status, 500)
+    assert.equal((await getJson('/.well-known/jwks.json')).status, 503)
   })
 
   test('a key on the wrong curve (p-384) is refused rather than published', async () => {
     const {generateKeyPairSync} = await import('node:crypto')
     process.env.OIDC_SIGNING_KEY = generateKeyPairSync('ec', {namedCurve: 'P-384'}).privateKey.export({type: 'pkcs8', format: 'pem'}) as string
     resetSigningKeyForTests()
-    assert.equal((await getJson('/.well-known/jwks.json')).status, 500)
+    assert.equal((await getJson('/.well-known/jwks.json')).status, 503)
   })
 })
 

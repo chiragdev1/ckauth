@@ -215,7 +215,9 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 
 **Algorithm confusion.** An attack on verifiers that let the token choose its own algorithm: the attacker signs an HS256 token using the public key as if it were the shared secret. Prevented by always naming the accepted algorithm.
 
-**JWKS (JSON Web Key Set).** The provider's public keys, published at `/.well-known/jwks.json`. Each key has a **`kid`** (key ID), so keys can be replaced without breaking tokens that are still valid.
+**JWKS (JSON Web Key Set).** The provider's public keys, published at `/.well-known/jwks.json`. Each key has a **`kid`** (key ID), so keys can be replaced without breaking tokens that are still valid. CKAuth's `kid` is the key's **thumbprint** (RFC 7638): a SHA-256 hash of the public key itself, so the same key always has the same ID.
+
+**Signing key rotation.** Replacing the key that signs tokens, once a year or after a leak. The new public key is published first and the old one stays published for a while, because apps keep copies of the key list and old tokens are still in use. After a leak there's no waiting: the old key is removed at once.
 
 **ML-DSA.** A digital-signature algorithm designed to resist quantum computers, standardised by NIST in 2024 (FIPS 204). It could one day replace ES256 for signing CKAuth's tokens; its signatures are much bigger (about 3.3 KB for ML-DSA-65 against 64 bytes for ES256).
 

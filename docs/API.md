@@ -724,7 +724,7 @@ The discovery document (OpenID Connect Discovery 1.0): a client library needs on
 
 ### `GET /.well-known/jwks.json`
 
-The JWKS (JSON Web Key Set, RFC 7517): the public half of every key a valid CKAuth token can be signed with. Each key's `kid` (key ID) is its RFC 7638 thumbprint.
+The JWKS (JSON Web Key Set, RFC 7517): the public half of every key a valid CKAuth token can be signed with. Each key's `kid` (key ID) is its RFC 7638 thumbprint. Usually there's one; while CKAuth changes its signing key there are more, the one that signs first. **Pick the key by the token's `kid`, never by its position,** and fetch the list again when you meet a `kid` you don't know. Client libraries do both.
 
 **Response: `200`**
 
@@ -736,8 +736,7 @@ The JWKS (JSON Web Key Set, RFC 7517): the public half of every key a valid CKAu
 
 | Status | When |
 |---|---|
-| `503` | `OIDC_SIGNING_KEY` isn't set (`Sign in with CKAuth is not configured`). Set it in `/opt/ckauth/api.env` and run `docker compose up -d api`; the key is read once per process. |
-| `500` | `OIDC_SIGNING_KEY` isn't a valid P-256 (ES256) private key in PKCS #8 PEM format. |
+| `503` | The server's keys are unusable (`Sign in with CKAuth is not available right now`): `OIDC_SIGNING_KEY` is missing or isn't an ES256 (P-256) private key in PKCS #8 PEM format, or `OIDC_EXTRA_PUBLIC_KEYS` has a mistake. The reason is in the API's log, once, at start (`oidc keys unusable`), never in the answer. Keys are read once per process, so fix `/opt/ckauth/api.env` and run `docker compose up -d api`. |
 
 ### `GET /oauth/authorize`
 
@@ -771,7 +770,7 @@ Other parameters are ignored, unless repeated.
 5. **Signed in but not yet allowed** (no stored consent, a new scope, or `prompt=consent`) → `/authorize/consent?request=<request id>`.
 6. **`prompt=none`** → never a page: a code as in 3, or back to the app with `error=login_required` or `error=consent_required`.
 
-If CKAuth itself fails (a database fault), the browser still gets a redirect: back to the app with `error=server_error` once steps 1's checks have passed, or to `/authorize/error?error=server_error` before. So CKAuth's error page shows one of four fixed codes: `invalid_client`, `invalid_redirect_uri`, `temporarily_unavailable`, `server_error`.
+If the server's signing keys are unusable, the app gets `error=temporarily_unavailable` right after step 2, before anyone is asked to sign in, because no code could be exchanged. If CKAuth itself fails (a database fault), the browser still gets a redirect: back to the app with `error=server_error` once steps 1's checks have passed, or to `/authorize/error?error=server_error` before. So CKAuth's error page shows one of four fixed codes: `invalid_client`, `invalid_redirect_uri`, `temporarily_unavailable`, `server_error`.
 
 "Signed in" means the browser's `refresh_token` cookie names a session that hasn't expired, of a verified user. Nothing about the session is changed or extended.
 
@@ -784,6 +783,7 @@ In 4 and 5 the validated request is saved for 10 minutes (an hourly job deletes 
 | `invalid_scope` | No `openid`, or a scope the app isn't registered for |
 | `request_not_supported` · `request_uri_not_supported` · `registration_not_supported` | The parameter of that name was sent |
 | `login_required` · `consent_required` | `prompt=none` and the person would have to sign in or allow the app |
+| `temporarily_unavailable` | Sign in with CKAuth is off for now because of a problem with its signing keys; try later |
 | `server_error` | CKAuth failed while answering; try again |
 
 `error_description` is a fixed English sentence from CKAuth, never text from the request.
@@ -845,6 +845,7 @@ Exactly that field, a boolean; anything else is `400`. Both answers use the requ
 | `401` / `403` | Not signed in, or unverified (as for [`GET /auth/me`](#get-authme)); `403` also for a cross-site write |
 | `404` | See above |
 | `429` | See [Rate limits](#rate-limits) |
+| `503` | The server's signing keys are unusable, so no code is made, here or in `…/continue`. Nothing is saved or used up; Cancel still works |
 
 ### `POST /oauth/token`
 
@@ -920,7 +921,7 @@ Every refresh **rotates** the token: the old one is used up, and the answer carr
 | `400` | `unsupported_grant_type` | `grant_type` is anything but `authorization_code` or `refresh_token` |
 | `400` | `invalid_scope` | A refresh asked for more scopes than the token has, an unknown one, or none without `openid` |
 | `429` | `temporarily_unavailable` | See [Rate limits](#rate-limits) |
-| `503` | `temporarily_unavailable` | `OIDC_SIGNING_KEY` isn't set. Nothing is used up. |
+| `503` | `temporarily_unavailable` | The server's signing keys are missing or wrong. Nothing is used up. |
 | `500` | `server_error` | CKAuth failed; nothing is half-issued, so trying again with the same code works |
 
 ### `GET /oauth/userinfo`
@@ -936,7 +937,7 @@ Authorization: Bearer eyJ…
 
 **What's checked, on every call:**
 
-1. **The token itself:** an ES256 signature from CKAuth's key (the `kid` must be the current key's; a key the token names or links to, through `jwk` or `jku`, is never used), `typ: at+jwt` (so an ID token is refused), `iss` and `aud` both CKAuth's issuer URL, not expired, signed at most 10 minutes ago, and `sub`, `client_id`, `gid`, `scope`, `iat`, `exp` and `jti` all present.
+1. **The token itself:** an ES256 signature from one of CKAuth's published keys (the one its `kid` names; a key the token names or links to, through `jwk` or `jku`, is never used), `typ: at+jwt` (so an ID token is refused), `iss` and `aud` both CKAuth's issuer URL, not expired, signed at most 10 minutes ago, and `sub`, `client_id`, `gid`, `scope`, `iat`, `exp` and `jti` all present.
 2. **The grant behind it, in the database** ([OIDC.md](OIDC.md#security-requirements), rule 19). The app is still active and still allowed the token's scopes, the person is still verified, and their consent to the app still covers the token's scopes **and is the same consent the token came from** (its `gid`, matched exactly). So a token stops working the moment its consent is gone, the account is deleted or the app is disabled, not 10 minutes later, and allowing the app again doesn't bring back tokens issued before. (A way for people to withdraw consent themselves comes with "Connected apps"; until then, deleting the account is the way.)
 
 **Response: `200`**
@@ -961,7 +962,7 @@ Authorization: Bearer eyJ…
 | `401` | `invalid_token` | No `Authorization` header (the header is then just `Bearer realm="ckauth"`, as RFC 6750 §3.1 asks); a token that fails any check above, all with the same description, so an app learns only that it must sign the person in again |
 | `400` | `invalid_request` | Another scheme (`Basic …`), a malformed bearer value, or `access_token` in the URL |
 | `429` | `temporarily_unavailable` | See [Rate limits](#rate-limits) |
-| `503` | `temporarily_unavailable` | `OIDC_SIGNING_KEY` isn't set |
+| `503` | `temporarily_unavailable` | The server's signing keys are missing or wrong |
 | `500` | `server_error` | CKAuth failed |
 
 **Browser apps:** there's no CORS yet, so a single-page app can't call this endpoint from the browser. It's planned with the other production edges (OIDC rule 25); until then, call it from a server.

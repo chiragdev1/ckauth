@@ -6,6 +6,7 @@ import { oauthClientsTable, oauthRequestsTable } from '../../db/schema.js'
 import { ApiError } from '../../utils/api-error.js'
 import { insertedRow } from '../../utils/inserted-row.js'
 import { oidcIssuer } from '../oidc/controller.js'
+import { getSigningKey } from '../oidc/keys.js'
 import { parseAuthorizeParams, singleParam } from './authorize-params.js'
 import { bindBrowser, findBrowserSession, PENDING_REQUEST_LIFETIME_SECONDS } from './browser.js'
 import { clientRedirectUrl, issueCode, needsConsent, needsFreshSignIn, uuidFormat, type GrantRequest } from './grant.js'
@@ -64,6 +65,9 @@ export class OauthController {
     const {params} = parsed
     res.locals.authorizeAnswer = {redirectUri, state: params.state} satisfies ClientAnswer
 
+    // without a usable key no code could be redeemed, so say so before asking anyone to sign in (issueCode checks again)
+    await getSigningKey()
+
     const session = await findBrowserSession(req)
     const request: GrantRequest = {clientId: client.id, redirectUri, ...params}
     const signInNeeded = !session || needsFreshSignIn(session, request)
@@ -117,6 +121,9 @@ export function handleAuthorizeFailure(err: unknown, _req: Request, res: Respons
   if(answer === undefined) {
     return showErrorPage(res, 'server_error')
   }
-  // rfc 6749 §4.1.2.1 defines server_error for this: a 500 can't reach the app through a redirect
+  // rfc 6749 §4.1.2.1 defines both codes for this: a 503 or a 500 can't reach the app through a redirect
+  if(err instanceof ApiError && err.statusCode === 503) {
+    return redirectToClient(res, answer.redirectUri, {error: 'temporarily_unavailable', error_description: 'Sign in with CKAuth is not available right now'}, answer.state)
+  }
   return redirectToClient(res, answer.redirectUri, {error: 'server_error', error_description: 'CKAuth could not finish the request, please try again'}, answer.state)
 }

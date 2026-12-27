@@ -4,7 +4,7 @@ import * as jose from 'jose'
 import { ApiError } from '../../utils/api-error.js'
 import { oidcScopes } from '../oidc/constants.js'
 import { oidcIssuer } from '../oidc/controller.js'
-import { getSigningKey, OIDC_SIGNING_ALG, ownKeyForKid } from '../oidc/keys.js'
+import { OIDC_SIGNING_ALG, ownKeyForKid } from '../oidc/keys.js'
 import type { OidcScope } from './authorize-params.js'
 import { uuidFormat } from './grant.js'
 import { ACCESS_TOKEN_LIFETIME_SECONDS } from './issue-tokens.js'
@@ -79,8 +79,8 @@ function presentedToken(req: Request) {
 // api can't either. no clock tolerance: ckauth both signs and checks, on one clock
 export async function authenticateAccessToken(req: Request, res: Response, next: NextFunction) {
   const token = presentedToken(req)
-  // loaded before the token is looked at, so a fault here is a 500, and everything the try below throws is about the token
-  const keyForKid = await ownKeyForKid(await getSigningKey())
+  // loaded before the token is looked at, so unusable keys are a 503, and everything the try below throws is about the token
+  const keyForKid = await ownKeyForKid()
   const issuer = oidcIssuer()
   let payload: jose.JWTPayload
   try {

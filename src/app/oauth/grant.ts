@@ -6,6 +6,7 @@ import { insertedRow } from '../../utils/inserted-row.js'
 import { createTempToken } from '../auth/utils/tokens.js'
 import type { Executor } from '../auth/utils/sessions.js'
 import { oidcIssuer } from '../oidc/controller.js'
+import { getSigningKey } from '../oidc/keys.js'
 import type { OidcScope, PromptValue } from './authorize-params.js'
 import type { BrowserSession } from './browser.js'
 
@@ -78,6 +79,9 @@ export async function needsConsent(userId: string, request: Pick<GrantRequest, '
 // request; the code names that consent's grant id, read in the same statement, so a consent withdrawn in between leaves
 // it null, which the not-null column refuses: no code without a grant
 export async function issueCode(executor: Executor, session: BrowserSession, request: GrantRequest) {
+  // a request can wait up to 10 minutes for its person, across a restart that broke the keys: a 503 here rolls back the
+  // caller's transaction, rather than handing out a code /token can't redeem
+  await getSigningKey()
   const {token: code, hashedToken} = createTempToken()
   insertedRow(await executor.insert(oauthCodesTable).values({
     codeHash: hashedToken,
