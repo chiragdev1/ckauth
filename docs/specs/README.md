@@ -2,7 +2,7 @@
 
 One spec per feature, written and reviewed **before** any code. The design and the 33 security rules stay in [OIDC.md](../OIDC.md); a spec says how one piece must behave and how we'll know it does.
 
-**Status (20 Dec 2026):** designed and reviewed twice. Built: 01 (27 Dec 2026).
+**Status (20 Dec 2026):** designed and reviewed twice. Built: 01 and 03 (27 Dec 2026; 03 still has to be practised on staging).
 
 ## The order
 

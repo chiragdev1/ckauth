@@ -10,6 +10,7 @@ import { devRouter } from './dev/routes.js';
 import { wellKnownRouter } from './oidc/routes.js';
 import { oauthRouter } from './oauth/routes.js';
 import { isOidcEnabled } from './oidc/enabled.js';
+import { loadOidcKeys } from './oidc/keys.js';
 import { errorHandler } from './middlewares/error-handler.js';
 import { requestLogger } from './middlewares/request-logger.js';
 import { refuseCrossSite } from './middlewares/refuse-cross-site.js';
@@ -44,6 +45,8 @@ export function createExpressApplication(): Express {
   // so a switched-off server looks like one that never had the feature. also not public yet: deploy/ckauth.caddy
   // doesn't route /.well-known or /oauth to the api (M5)
   if(isOidcEnabled()) {
+    // not awaited: requests wait for the same promise, and it never rejects
+    void loadOidcKeys()
     app.use('/.well-known', wellKnownRouter)
     app.use('/oauth', oauthRouter)
   }

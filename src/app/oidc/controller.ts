@@ -1,5 +1,5 @@
 import type {Request, Response} from 'express'
-import { getSigningKey, OIDC_SIGNING_ALG } from './keys.js'
+import { getPublishedJwks, OIDC_SIGNING_ALG } from './keys.js'
 import { oidcScopes } from './constants.js'
 import { getFrontendUrl } from '../auth/utils/constants.js'
 
@@ -53,13 +53,13 @@ export class OidcController {
     return res.status(200).json(discovery)
   }
 
-  // rfc 7517: the public half of every key a valid token can be signed with. one today; during a rotation the next
-  // key is listed here before it signs anything (docs/OIDC.md, rule 15)
+  // rfc 7517: the public half of every key a valid token can be signed with, the signing key first. during a rotation
+  // the next key is listed here before it signs anything, and the last one until its tokens expire (docs/OIDC.md, rule 15)
   public async handleJwks(req: Request, res: Response) {
-    const {publicJwk} = await getSigningKey()
+    const keys = await getPublishedJwks()
     // a few minutes, so a new key reaches clients soon after it's published
     res.set('Cache-Control', 'public, max-age=300')
     res.set('Access-Control-Allow-Origin', '*')
-    return res.status(200).json({keys: [publicJwk]})
+    return res.status(200).json({keys})
   }
 }

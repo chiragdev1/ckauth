@@ -6,7 +6,7 @@ import * as jose from 'jose'
 
 import { db } from '../src/db/index.js'
 import { oauthClientsTable, oauthConsentsTable, usersTable } from '../src/db/schema.js'
-import { getSigningKey, resetSigningKeyForTests } from '../src/app/oidc/keys.js'
+import { getPublishedJwks, getSigningKey, resetSigningKeyForTests } from '../src/app/oidc/keys.js'
 import { handleBearerFailure } from '../src/app/oauth/bearer.js'
 import { createUser, resetDatabase, sha256, signIn, startApp } from './helpers.js'
 
@@ -218,7 +218,7 @@ describe('only an access token ckauth signed for itself passes (rule 14)', () =>
     const claims = {iss: ISSUER, sub: grant.subject, aud: ISSUER, client_id: grant.clientId, gid: grant.grantId, scope: 'openid', iat: now, exp: now + 600, jti: crypto.randomUUID()}
     // the public key in every form a confused verifier might use as an hmac secret
     const publicPem = generateKeyPairSync('ec', {namedCurve: 'P-256'}).publicKey.export({type: 'spki', format: 'pem'}) as string
-    for(const secret of [JSON.stringify(signing.publicJwk), publicPem]) {
+    for(const secret of [JSON.stringify((await getPublishedJwks())[0]), publicPem]) {
       const hs = await new jose.SignJWT(claims).setProtectedHeader({alg: 'HS256', kid: signing.kid, typ: 'at+jwt'}).sign(new TextEncoder().encode(secret))
       assertRefused(await userinfo(hs), 401, 'invalid_token')
     }

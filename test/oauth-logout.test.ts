@@ -3,7 +3,7 @@ import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { beforeEach, describe, test } from 'node:test'
 import * as jose from 'jose'
 
-import { resetSigningKeyForTests, getSigningKey } from '../src/app/oidc/keys.js'
+import { getPublishedJwks, resetSigningKeyForTests, getSigningKey } from '../src/app/oidc/keys.js'
 import { requestFields } from '../src/app/middlewares/request-logger.js'
 import { db } from '../src/db/index.js'
 import { oauthClientsTable, oauthConsentsTable, oauthRefreshTokensTable } from '../src/db/schema.js'
@@ -199,7 +199,8 @@ describe('/oauth/logout: which app, and where it may return to', () => {
 
   test('row 3: a hint ckauth did not sign as an id token proves nothing', async () => {
     const clientId = await registerApp()
-    const {publicJwk, kid} = await getSigningKey()
+    const {kid} = await getSigningKey()
+    const [publicJwk] = await getPublishedJwks()
     const foreign = await jose.generateKeyPair('ES256')
     const good = await hintFor(clientId)
     const [, payload = '', signature = ''] = good.split('.')
