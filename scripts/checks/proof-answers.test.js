@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { isKnownFailure, unansweredFindings } from './proof-answers.js'
+import { explainsSurvivor, isKnownFailure, unansweredFindings } from './proof-answers.js'
 
 const explained = [{rule: 'js/missing-rate-limiting', file: 'src/routes.ts', count: 2, why: 'x'}]
 const finding = ['high', 'js/missing-rate-limiting', 'src/routes.ts']
@@ -34,4 +34,11 @@ test('a known failure is known only for the condition it names', () => {
 test('nor is one that stopped early or lost its browser', () => {
   assert.equal(isKnownFailure({...run, status: 'WAITING'}, known), false)
   assert.equal(isKnownFailure({...run, trouble: 'the browser stopped'}, known), false)
+})
+
+test('an explained survivor excuses that change and no wider one on the same line', () => {
+  const entry = {file: 'a.ts', line: 'if(a !== b || c)', from: 'a !== b', to: 'false', why: 'x'}
+  const mutant = {file: 'a.ts', line: 'if(a !== b || c) {', from: 'a !== b', replacement: 'false'}
+  assert.equal(explainsSurvivor(entry, mutant), true)
+  for(const other of [{from: 'a !== b || c'}, {from: 'c'}, {replacement: 'true'}, {file: 'b.ts'}]) assert.equal(explainsSurvivor(entry, {...mutant, ...other}), false)
 })

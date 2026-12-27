@@ -24,7 +24,8 @@ export default {
   coverageAnalysis: 'perTest',
   // each needs a database of its own, and there are four
   concurrency: 4,
-  timeoutMS: 30_000,
+  // long: a timeout counts as caught, and a slow machine must not catch what the tests didn't
+  timeoutMS: 120_000,
   reporters: ['clear-text', 'json'],
   clearTextReporter: { logTests: false, allowColor: false, reportTests: false, reportScoreTable: true },
   jsonReporter: { fileName: 'reports/mutation.json' },

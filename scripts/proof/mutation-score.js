@@ -5,11 +5,12 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
+import { explainsSurvivor } from '../checks/proof-answers.js'
 import { STRICT, survivors as explained } from './survivors.js'
 
 const folder = process.argv[2]
 const reports = readdirSync(folder, { recursive: true }).filter(file => file.endsWith('.json')).map(file => JSON.parse(readFileSync(path.join(folder, file), 'utf8')))
-const counts = { caught: 0, survived: 0 }
+const counts = { caught: 0, survived: 0, timeouts: 0 }
 const unexplained = []
 const used = new Set()
 const seen = new Set()
@@ -21,13 +22,14 @@ for(const { files } of reports) {
       if(['CompileError', 'Ignored'].includes(status)) continue
       if(['Killed', 'Timeout', 'RuntimeError'].includes(status)) {
         counts.caught++
+        if(status === 'Timeout') counts.timeouts++
         continue
       }
       counts.survived++
       const line = lines[start.line - 1].trim()
       // the same change again, by the text it changed: line numbers move
       const from = start.line === end.line ? lines[start.line - 1].slice(start.column - 1, end.column - 1) : `${lines[start.line - 1].slice(start.column - 1)}…`
-      const known = explained.findIndex(each => each.file === file && line.includes(each.line) && (each.to === undefined || each.to === replacement))
+      const known = explained.findIndex(entry => explainsSurvivor(entry, { file, line, from, replacement }))
       if(known !== -1) used.add(known)
       else unexplained.push({ file, start, from, replacement, mutatorName, strict: STRICT.includes(file) })
     }
@@ -48,5 +50,5 @@ const all = ['src/app/oauth', 'src/app/oidc'].flatMap(dir => readdirSync(dir).fi
 const absent = [...all, ...STRICT.filter(file => !all.includes(file))].filter(file => !seen.has(file))
 for(const file of absent) console.log(`FAIL  ${file} was not mutated`)
 const failed = unexplained.filter(({ strict }) => strict).length + stale.length + absent.length
-console.log(`${counts.caught} of ${total} changes caught (${score.toFixed(1)}%), ${counts.survived} survived: ${counts.survived - unexplained.length} explained, ${unexplained.length} not, ${unexplained.filter(({ strict }) => strict).length} of those in a file where each must be`)
+console.log(`${counts.caught} of ${total} changes caught (${score.toFixed(1)}%), ${counts.timeouts} of them by never finishing; ${counts.survived} survived: ${counts.survived - unexplained.length} explained, ${unexplained.length} not, ${unexplained.filter(({ strict }) => strict).length} of those in a file where each must be`)
 process.exitCode = failed || score < 90 ? 1 : 0

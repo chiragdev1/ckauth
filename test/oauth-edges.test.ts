@@ -3,8 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { mock, test } from 'node:test'
 import * as jose from 'jose'
 
+import { addressIssues } from '../src/app/oauth/app-addresses.js'
 import { parseAuthorizeParams } from '../src/app/oauth/authorize-params.js'
 import { BearerError, handleBearerFailure } from '../src/app/oauth/bearer.js'
+import { browserBindingHash } from '../src/app/oauth/browser.js'
 import { needsFreshSignIn } from '../src/app/oauth/grant.js'
 import { readIdTokenHint } from '../src/app/oauth/id-token-hint.js'
 import { isRegisteredRedirectUri } from '../src/app/oauth/redirect-uri.js'
@@ -18,7 +20,7 @@ import { insertApp, oidcApp } from './oidc-app.js'
 // what mutation testing changed without any other test noticing (docs/OIDC-PROOF.md, gate P9): the exact edges of a few
 // checks, and the exact words an app's developer reads when something is refused
 const baseUrl = await startApp()
-const {authorize} = oidcApp(baseUrl)
+const {authorize, token, userinfo} = oidcApp(baseUrl)
 
 // what a failure handler answered, without a server
 function answerOf(handler: typeof handleBearerFailure, fault: unknown) {
@@ -116,4 +118,34 @@ test('response_mode=query is the default said out loud, and is accepted', () => 
   const query = {response_type: 'code', scope: 'openid', code_challenge: 'a'.repeat(43), code_challenge_method: 'S256'}
   assert.equal(parseAuthorizeParams({...query, response_mode: 'query'}, ['openid']).ok, true)
   assert.equal(parseAuthorizeParams({...query, response_mode: 'fragment'}, ['openid']).ok, false)
+})
+
+// a pattern read when the program starts makes the mutation run try every file, which can end in a timeout and look caught
+test('nothing before or after: the Basic and Bearer headers, and the browser\'s own cookie', async () => {
+  await resetDatabase()
+  const app = await insertApp()
+  const credentials = Buffer.from(`${app.id}:${app.secret}`).toString('base64')
+  // known credentials and an unknown token: invalid_grant means they were read
+  const errorFor = async (authorization: string) => (await token(app, {grant_type: 'refresh_token', refresh_token: 'f'.repeat(64)}, {authorization})).body.error
+  assert.equal(await errorFor(`Basic   ${credentials} `), 'invalid_grant')
+  for(const header of [`XBasic ${credentials}`, `Basic ${credentials} more`]) {
+    assert.equal(await errorFor(header), 'invalid_client', header)
+  }
+  // "Bearer" has to come first: anything else is the wrong kind of header, not a bad token
+  assert.equal(await userinfo('x'), 401)
+  assert.equal((await fetch(`${baseUrl}/oauth/userinfo`, {headers: {authorization: 'XBearer x'}})).status, 400)
+
+  const value = 'ab'.repeat(32)
+  const hashOf = (cookie: string) => browserBindingHash({cookies: {oauth_binding: cookie}} as any)
+  assert.ok(hashOf(value))
+  for(const cookie of [`x${value}`, `${value}x`]) assert.equal(hashOf(cookie), null, cookie)
+})
+
+test('an address with an empty label in its scheme or half a %-code is refused', () => {
+  const problems = (uri: string) => addressIssues({type: 'public', redirectUris: [uri], postLogoutRedirectUris: []}, 'ckauth.example').length
+  assert.equal(problems('com.example.app:/cb'), 0)
+  assert.equal(problems('https://shop.example/%41?a=%41'), 0)
+  for(const uri of ['com..example.app:/cb', 'com.example.app.:/cb', 'https://shop.example/%4z', 'https://shop.example/cb?a=%4z']) {
+    assert.equal(problems(uri), 1, uri)
+  }
 })

@@ -232,9 +232,11 @@ const report = (run, knownAs) => {
   const { name, status, result, failed, trouble } = run
   const fine = status === 'FINISHED' && ['PASSED', 'WARNING', 'REVIEW', 'SKIPPED'].includes(result)
   const expected = !fine && isKnownFailure(run, knownAs)
+  // a known failure that passes is news too: a refusal is gone, or the entry is out of date
+  const surprise = fine && Boolean(knownAs)
   if(expected) known++
-  else if(!fine) bad++
-  console.log(`${fine ? 'ok   ' : expected ? 'known' : 'FAIL '}  ${result.padEnd(8)} ${name}${expected ? `: ${knownAs.why}` : ''}${trouble ? ` (${trouble})` : ''}`)
+  else if(!fine || surprise) bad++
+  console.log(`${surprise ? 'FAIL ' : fine ? 'ok   ' : expected ? 'known' : 'FAIL '}  ${result.padEnd(8)} ${name}${expected ? `: ${knownAs.why}` : surprise ? ', which was known to fail' : ''}${trouble ? ` (${trouble})` : ''}`)
   if(!fine) for(const { condition, message } of failed.slice(0, 4)) console.log(`          ${`${condition}: ${message}`.slice(0, 260)}`)
 }
 
@@ -243,6 +245,7 @@ try {
   for(const [name, variant] of [['oidcc-config-certification-test-plan', null], ['oidcc-basic-certification-test-plan', basic]]) {
     const plan = await makePlan(name, variant)
     console.log(`\n${name}: ${plan.modules.length} tests`)
+    if(!plan.modules.length) throw new Error(`${name} has no tests`)
     const results = []
     for(const module of plan.modules) {
       const result = await runModule(plan.id, module)
@@ -258,10 +261,6 @@ try {
   const plan = await makePlan('oidcc-basic-certification-test-plan', basic)
   const refused = await runModule(plan.id, plan.modules.find(({ testModule }) => testModule === 'oidcc-server'))
   report(refused, WITHOUT_PKCE)
-  if(refused.result === 'PASSED') {
-    bad++
-    console.log('FAIL   an app without pkce was let in')
-  }
 } finally {
   await browser.close()
   await database.end()

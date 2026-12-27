@@ -16,3 +16,8 @@ export function isKnownFailure({result, status, trouble, failed}, known) {
   return Boolean(known) && result === 'FAILED' && ['FINISHED', 'INTERRUPTED'].includes(status) && !trouble
     && failed.length > 0 && failed.every(({condition}) => known.conditions.includes(condition))
 }
+
+// mutation testing. an explained survivor is one exact change: {file, line, from, to, why}
+export function explainsSurvivor(entry, {file, line, from, replacement}) {
+  return entry.file === file && line.includes(entry.line) && entry.from === from && entry.to === replacement
+}

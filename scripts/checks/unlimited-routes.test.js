@@ -30,3 +30,9 @@ test('an entry that no longer applies fails', () => {
   assert.equal(check([limited]).length, 1)
   assert.equal(checkUnlimitedRoutes(new Map(), {[FILE]: {}}).length, 1)
 })
+
+test('a route on the app itself fails, except the one that says node is running', () => {
+  const failures = checkUnlimitedRoutes(new Map(), {}, "  app.get('/', hello)\n  app.post('/shop', buy)\n")
+  assert.equal(failures.length, 1)
+  assert.match(failures[0], /post \/shop/)
+})

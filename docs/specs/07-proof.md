@@ -58,8 +58,8 @@ any blocker is red, any blocker was skipped, or a result can't be reproduced fro
 |---|---|
 | 01 | The independent review was done by an agent that wrote none of the code. It found ten things the author's rounds had missed |
 | Q2 | Two tabs, in P4 and P7 |
-| Q4 | Every limit's key is in P2's table. One case is an accepted risk: a window sent to `/oauth/authorize` again and again |
+| Q4 | Every limit and its key is in [API.md](../API.md). One case is an accepted risk in P2: a window sent to CKAuth's pages again and again |
 | Q7 | P14 starts the API with each secret setting broken. `REDIS_URL` printed its password |
-| Q9 | Mutation testing found 33 changes in the strict files that no test noticed; 24 more are harmless, each with its reason |
+| Q9 | Mutation testing found 36 changes in the strict files that a new test now notices; 21 more are harmless, each with its reason |
 | Q10 | The Caddy tests run in the proof workflow, with production's own Caddy |
 | Q12 | Pairs that delete or insert the same rows are forced with a held lock, in `test/oidc-races.test.ts` |

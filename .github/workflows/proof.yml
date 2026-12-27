@@ -14,8 +14,8 @@ on:
       - test/**
       - e2e/**
       - drizzle/**
-      - scripts/proof/**
-      - scripts/checks/**
+      - scripts/**
+      - tsconfig.json
       - deploy/**
       - package.json
       - pnpm-lock.yaml

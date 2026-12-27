@@ -177,6 +177,9 @@ describe('the client proves who it is first (rule 8)', () => {
     const other = await registerApp({redirectUris: ['https://other.example/cb'], sector: 'other.example'})
     const mismatch = await exchange(got, {client_id: other})
     assertTokenError(mismatch, 400, 'invalid_request')
+    // with nothing before the colon the ids differ too, and without a colon there are no credentials to compare
+    assertTokenError(await exchange(got, {client_id: got.clientId}, {authorization: `Basic ${Buffer.from(`:${SECRET}`).toString('base64')}`}), 400, 'invalid_request')
+    assertTokenError(await exchange(got, {client_id: got.clientId}, {authorization: `Basic ${Buffer.from(SECRET).toString('base64')}`}), 401, 'invalid_client')
     assert.equal(mismatch.body.error_description, 'The client_id in the body differs from the Authorization header')
     assert.equal((await exchange(got, {client_id: got.clientId})).status, 200)
   })

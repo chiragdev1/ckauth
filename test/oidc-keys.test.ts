@@ -227,6 +227,9 @@ describe('OIDC_EXTRA_PUBLIC_KEYS', () => {
     const parsed = dotenv.parse(file)
     restartWith(parsed.OIDC_SIGNING_KEY, parsed.OIDC_EXTRA_PUBLIC_KEYS)
     assert.deepEqual((await getJwks()).body.keys, [signing.jwk, extra.jwk])
+    // a line break left in front or behind is no mistake
+    restartWith(`\n ${signing.pem} \n`)
+    assert.deepEqual((await getJwks()).body.keys, [signing.jwk])
   })
 
   // each: the setting, and what the log must say about it

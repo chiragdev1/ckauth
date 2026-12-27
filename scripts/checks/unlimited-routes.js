@@ -33,8 +33,8 @@ export const UNLIMITED = {
   'src/app/dev/routes.ts': { 'get /emails': DEV, 'get /emails/:id': DEV, 'get /outbox': DEV },
 }
 
-// sources: Map of path → text for every routes.ts
-export function checkUnlimitedRoutes(sources, allowed = UNLIMITED) {
+// sources: Map of path → text for every routes.ts. index: the text of src/app/index.ts
+export function checkUnlimitedRoutes(sources, allowed = UNLIMITED, index) {
   const failures = []
   for(const [file, source] of sources) {
     const listed = allowed[file] ?? {}
@@ -51,6 +51,10 @@ export function checkUnlimitedRoutes(sources, allowed = UNLIMITED) {
     const written = (source.match(/\.(get|post|patch|put|delete|all|route)\(/g) ?? []).length
     if(read !== written) failures.push(`${file}: ${written} routes, of which the rate-limit check could read ${read}: keep each on one line as router.<method>('path', …)`)
     for(const name of Object.keys(listed)) if(!found.has(name)) failures.push(`scripts/checks/unlimited-routes.js lists "${name}" of ${file}, which has a limit now or is gone`)
+  }
+  // the app itself has one: anything else belongs in a routes.ts, where it is read
+  for(const [, method, route] of (index ?? '').matchAll(/\bapp\.(get|post|patch|put|delete|all)\(\s*['"`]([^'"`]*)/g)) {
+    if(`${method} ${route}` !== 'get /') failures.push(`src/app/index.ts: "${method} ${route}" belongs in a routes.ts, where its rate limit is checked`)
   }
   for(const file of Object.keys(allowed)) if(!sources.has(file)) failures.push(`scripts/checks/unlimited-routes.js lists ${file}, which is gone`)
   return failures
