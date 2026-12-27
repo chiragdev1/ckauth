@@ -736,7 +736,7 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 ## 27 Dec 2026 · OIDC M8, the parts that need no server
 **In short:** everything [spec 08](docs/specs/08-launch.md) asks for that can be done without a server: a developer guide, a way to report security problems, and written steps for bad days. **The launch isn't cleared**, and `OIDC_ENABLED` stays off in production. No migration, no new settings.
 
-- **A developer guide,** [docs/OIDC-GUIDE.md](docs/OIDC-GUIDE.md): quickstarts for a server, browser and mobile app, every error and what to do. The server quickstart was run against the real app; the browser and mobile ones weren't.
+- **A developer guide,** [docs/OIDC-GUIDE.md](docs/OIDC-GUIDE.md): quickstarts for a server, browser and mobile app, every error and what to do. The server and browser quickstarts and the version 5 setting were run against the real app (the browser one in Node, not in a browser); the mobile one wasn't. An independent review found a request that ended the server example's process, and a sign-out in the browser example that a refresh in another tab could undo; both are fixed.
 - **Reporting security problems:** [SECURITY.md](SECURITY.md) and `/.well-known/security.txt`, with a repo check that fails when the file's expiry date is near or too far off.
 - **Runbooks** (written steps for a bad moment) in [DEPLOYMENT.md](docs/DEPLOYMENT.md), none practised yet.
 - **A restore no longer brings things back:** two SQL files withdraw again the permissions people had withdrawn and switch off apps changed since the backup. They're tested from the files.

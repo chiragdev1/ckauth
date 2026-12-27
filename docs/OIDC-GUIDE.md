@@ -216,8 +216,9 @@ async function signOut(req, res) {
 }
 
 http.createServer(async (req, res) => {
-  const { pathname } = new URL(req.url, ORIGIN)
   try {
+    // inside the try: a request for "//" isn't a valid address, and would otherwise end the whole process
+    const { pathname } = new URL(req.url, ORIGIN)
     if (pathname === '/sign-in') return await signIn(res)
     if (pathname === '/callback') return await callback(req, res)
     // POST only: another site's form can't send this cookie, so it can't sign your visitor out
@@ -292,24 +293,29 @@ export async function signIn() {
   }).href
 }
 
+// every change to the stored tokens takes this lock, so only one tab at a time makes one
+const inTurn = (work) => navigator.locks.request('ckauth-tokens', work)
+
 // call this when your app loads on /callback
-export async function finishSignIn() {
-  const flow = JSON.parse(sessionStorage.getItem('flow') ?? 'null')
-  sessionStorage.removeItem('flow')
-  if (!flow) throw new Error('This sign-in has expired. Start again.')
-  const address = new URL(location.href)
-  history.replaceState(null, '', '/') // take the code out of the address bar
-  const tokens = await client.authorizationCodeGrant(config, address, {
-    pkceCodeVerifier: flow.verifier, expectedState: flow.state, expectedNonce: flow.nonce, idTokenExpected: true,
+export function finishSignIn() {
+  return inTurn(async () => {
+    const flow = JSON.parse(sessionStorage.getItem('flow') ?? 'null')
+    sessionStorage.removeItem('flow')
+    if (!flow) throw new Error('This sign-in has expired. Start again.')
+    const address = new URL(location.href)
+    history.replaceState(null, '', '/') // take the code out of the address bar
+    const tokens = await client.authorizationCodeGrant(config, address, {
+      pkceCodeVerifier: flow.verifier, expectedState: flow.state, expectedNonce: flow.nonce, idTokenExpected: true,
+    })
+    save(tokens)
+    return client.fetchUserInfo(config, tokens.access_token, tokens.claims().sub)
   })
-  save(tokens)
-  return client.fetchUserInfo(config, tokens.access_token, tokens.claims().sub)
 }
 
 // an access token that still works, or null when the person has to sign in again.
-// the lock lets one tab refresh at a time, and the others then read what it saved
+// one tab refreshes at a time, and the others then read what it saved
 export function accessToken() {
-  return navigator.locks.request('ckauth-refresh', async () => {
+  return inTurn(async () => {
     const saved = load()
     if (!saved) return null
     if (Date.now() < saved.expiresAt - 30_000) return saved.accessToken
@@ -325,12 +331,20 @@ export function accessToken() {
   })
 }
 
-export async function signOut() {
-  const saved = load()
-  if (!saved) return
-  localStorage.removeItem('ckauth')
-  await client.tokenRevocation(config, saved.refreshToken)
-  location.href = client.buildEndSessionUrl(config, { id_token_hint: saved.idToken, post_logout_redirect_uri: `${location.origin}/` }).href
+// waits for a refresh that's under way: otherwise it would save new tokens after you removed the old ones
+export function signOut() {
+  return inTurn(async () => {
+    const saved = load()
+    if (!saved) return
+    localStorage.removeItem('ckauth')
+    try {
+      await client.tokenRevocation(config, saved.refreshToken)
+    } catch (error) {
+      // offline, or CKAuth is down: the person is still signed out here
+      console.warn('CKAuth did not revoke the refresh token', error.error ?? error.name)
+    }
+    location.href = client.buildEndSessionUrl(config, { id_token_hint: saved.idToken, post_logout_redirect_uri: `${location.origin}/` }).href
+  })
 }
 ```
 
@@ -375,8 +389,22 @@ await revoke(config, { tokenToRevoke: renewed.refreshToken, sendClientId: true }
 - Keep tokens in the iOS Keychain or the Android Keystore.
 - Read the person's profile with `GET https://ckauth.chiragdev.com/oauth/userinfo` and `Authorization: Bearer <access token>`.
 - Check that your library verifies the [ID token](#check-the-id-token) and accepts `ES256`.
-- If your **own server** has to know who signed in, send it the ID token once, right after sign-in, and let the server do every check below, the signature included. Then the server starts its own session.
+- If your **own server** has to know who signed in, see below.
 - People are asked to allow your app **every time they sign in** (see [below](#other-things-that-behave-differently)). Use `offline_access` so they sign in rarely.
+
+### When your own server has to know who signed in
+
+A signature only proves that CKAuth made a token, not that it was made for *this* sign-in. Someone who got hold of an older ID token of yours could send it to your server again. So your server chooses the **nonce** (a value used once), and refuses any token that doesn't carry one it's waiting for.
+
+1. Before signing in, the app asks your server for a nonce. The server makes a long random one and remembers it for a few minutes.
+2. The app passes it to the library, which sends it with the request (the library's documentation says to use `additionalParameters.nonce`):
+
+   ```js
+   const result = await authorize({ ...config, additionalParameters: { nonce } })
+   // send result.idToken to your server
+   ```
+
+3. The server does every [check below](#check-the-id-token), the signature included. The token's `nonce` must be one the server made and hasn't used. It **deletes it on first use**, then starts its own session.
 
 ## Check the ID token
 
@@ -390,7 +418,7 @@ The ID token is a **JWT** (JSON Web Token): signed JSON. A good library does the
 | `aud` | Your client ID |
 | `exp` | Not passed. Allow at most one minute of clock difference. An ID token lasts 5 minutes |
 | `nonce` | The value you sent for this sign-in. A token from a refresh has none |
-| `auth_time` | If you asked for `max_age`: when the person last typed their password. Allow up to 10 extra minutes for the time they spent on CKAuth's pages |
+| `auth_time` | When the person last typed their password. Check it if you need a recent one: with `prompt=login`, not before you started this sign-in (allow a minute of clock difference); with `max_age`, no older than that, plus up to 10 minutes for the time they spent on CKAuth's pages |
 | `sub` | Present. On a refresh, the same as before |
 
 The token may also hold `name` (with `profile`), and `email` and `email_verified: true` (with `email`). `iat` says when it was made.
@@ -444,7 +472,9 @@ A person can disconnect your app from their CKAuth dashboard at any moment. The 
 | `/oauth/token` with the refresh token | `400` `invalid_grant` |
 | `/oauth/userinfo` with an access token | `401` `invalid_token` |
 
-**What to do then:**
+A `401` alone doesn't say they've left: the access token may only have run out. **Refresh once.** If that works, carry on. If it answers `invalid_grant`, they have. If it answers `invalid_client`, keep your sessions ([below](#disconnection-a-person-can-leave-at-any-time)): the trouble is with your app, not with this person.
+
+**What to do on `invalid_grant`:**
 
 1. End your own session for that person.
 2. Delete the tokens you hold for them.
@@ -475,6 +505,7 @@ Step 3 shows a page that asks the person. They may choose to stay signed in to C
 - **Silent sign-in in a hidden iframe doesn't work.** The browser doesn't send CKAuth's cookie into a frame, so `prompt=none` there always answers `login_required`. Ask for `offline_access` and refresh instead.
 - **A popup window works** for sign-in.
 - **`prompt`** may be `login` (ask for the password), `consent` (ask again), `select_account` (same as `login`) or `none` (never show a page). **`max_age`** asks for the password if it was typed longer ago than that many seconds.
+- **Asking isn't checking.** The request goes through the person's browser, so they can take `prompt=login` or `max_age` out of the address and still get back to your app. If something needs a fresh password, check [`auth_time`](#check-the-id-token) in the ID token.
 - **`id_token_hint`** is read only with `prompt=none`. Without it the person may pick another account, so compare `sub` yourself.
 - **The signed-in person may not be the one you expect.** Always go by the `sub` in the answer.
 - Not supported: the implicit and hybrid flows, `response_mode` other than `query`, request objects (`request`, `request_uri`), self-registration, and the `claims` parameter (ignored).
@@ -579,7 +610,7 @@ The same JSON, plus a `WWW-Authenticate: Bearer …` header.
 - [ ] `state`, `nonce` and the PKCE verifier are new for each sign-in, and tied to the browser that started it.
 - [ ] Accounts are keyed on `iss` + `sub`, and `sub` is compared on every answer.
 - [ ] Refreshes run one at a time per session, and the new token is saved at once.
-- [ ] `invalid_grant` and `401` end your session and ask the person to sign in again.
+- [ ] `invalid_grant` ends your session and asks the person to sign in again. A `401` from `/oauth/userinfo` means refresh once first. `invalid_client` keeps sessions.
 - [ ] You can delete a person's data when they ask.
 - [ ] The access token is treated as a meaningless string.
 - [ ] Secrets and tokens never reach a log, an address bar or a public repository. A client secret lives only on your server.
