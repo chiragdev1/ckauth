@@ -74,7 +74,10 @@ function argsFrom(text, start) {
   return args.map(arg => arg.trim()).filter(Boolean)
 }
 
-const usesIn = text => [...text.matchAll(/\.use\s*\(/g)].map(match => argsFrom(text, match.index + match[0].length))
+// every way a line can call one of these, a type in angle brackets included
+const callsOf = methods => new RegExp(String.raw`\.(${methods})\s*[(<]`, 'g')
+
+const usesIn = text => [...text.matchAll(/\.use\s*(?:<[^(]*)?\(/g)].map(match => argsFrom(text, match.index + match[0].length))
 
 // a limiter counts only where it runs: before the handler that answers. what follows that handler is for errors
 function isLimited(args) {
@@ -100,25 +103,41 @@ export function checkUnlimitedRoutes(sources, allowed = UNLIMITED, index) {
       if(!Object.hasOwn(listed, name)) failures.push(`${file}: "${name}" has no rate limit. add one before its handler, or list it with the reason in scripts/checks/unlimited-routes.js`)
     }
     // a route written any other way (split over lines, .route(), another quote) would be skipped
-    const written = (source.match(new RegExp(String.raw`\.(${METHODS}|route)\s*\(`, 'g')) ?? []).length
+    const written = (source.match(callsOf(`${METHODS}|route`)) ?? []).length
     if(read !== written) failures.push(`${file}: ${written} routes, of which the rate-limit check could read ${read}: keep each on one line as router.<method>('path', …)`)
+    // a router handed to a function, renamed or taken from another file could be given routes where this check can't see them
+    const made = [...source.matchAll(/^export const (\w+): Router = express\.Router\(\)$/gm)].map(([, name]) => name)
+    const makes = (source.match(/\bRouter\s*[(<]/g) ?? []).length
+    if(made.length !== makes) failures.push(`${file}: makes ${makes} routers, of which the rate-limit check could read ${made.length}: write each as export const <name>Router: Router = express.Router()`)
+    for(const name of new Set([...made, ...(source.match(/\b\w+Router\b/g) ?? [])])) {
+      const all = source.match(new RegExp(String.raw`\b${name}\b`, 'g')).length
+      const known = (source.match(new RegExp(String.raw`^${name}\.(${METHODS}|use)\b|^export const ${name}: Router = express\.Router\(\)$`, 'gm')) ?? []).length
+      if(!made.includes(name) || all !== known) failures.push(`${file}: ${name} may only be made here and given routes, each on its own line as ${name}.<method>('path', …)`)
+    }
     for(const args of usesIn(source)) {
       if(!ON_A_ROUTER[file]?.includes(args.join(', '))) failures.push(`${file}: use(…) may not add to a whole router, where no rate limit is checked. write each route as router.<method>('path', …), and mount a router in src/app/index.ts`)
     }
     for(const name of Object.keys(listed)) if(!found.has(name)) failures.push(`scripts/checks/unlimited-routes.js lists "${name}" of ${file}, which has a limit now or is gone`)
   }
-  // the app itself has one: anything else belongs in a routes.ts, where it is read
+  // the app itself has one: anything else belongs in a routes.ts, where it is read. so does a route put on a router here
   const app = withoutComments(index ?? '')
-  for(const [, method, route] of app.matchAll(new RegExp(String.raw`\bapp\.(${METHODS}|route)\s*\(\s*['"\`]([^'"\`]*)`, 'g'))) {
-    if(`${method} ${route}` !== 'get /') failures.push(`src/app/index.ts: "${method} ${route}" belongs in a routes.ts, where its rate limit is checked`)
-  }
+  const direct = (app.match(callsOf(`${METHODS}|route`)) ?? []).length
+  const root = (app.match(/^ {2}app\.get\("\/", /gm) ?? []).length
+  if(direct !== root || root > 1) failures.push(`src/app/index.ts: ${direct} routes are written here, and only app.get("/", …) may be: the others belong in a routes.ts, where their rate limit is checked`)
+  // nor may the app or a router be handed to something else that adds routes to it
+  const names = (app.match(/\bapp\b/g) ?? []).length
+  const knownNames = (app.match(/\bapp\.(use|set|disable|get)\b|\bconst app = express\(\)|\breturn app\b/g) ?? []).length
+  if(names !== knownNames) failures.push('src/app/index.ts: the app may only be made, set up, given its known mounts and returned')
+  const routersNamed = (app.replace(/^import .*$/gm, '').match(/\b\w+Router\b/g) ?? []).length
+  const routersMounted = usesIn(app).filter(args => args.at(-1)?.endsWith('Router')).length
+  if(routersNamed !== routersMounted) failures.push('src/app/index.ts: a router may only be imported and mounted with app.use')
   for(const args of usesIn(app)) {
     const mount = args.join(', ')
     if(!MOUNTS.includes(mount)) { failures.push(`src/app/index.ts: use(${mount}) is not a known mount. a route belongs in a routes.ts; a new router or middleware is added to MOUNTS in scripts/checks/unlimited-routes.js`); continue }
     const router = args.at(-1)
     if(!router.endsWith('Router')) continue
     const folder = new RegExp(String.raw`import \{ ${router} \} from '\./([\w-]+)/routes\.js'`).exec(app)?.[1]
-    if(!withoutComments(sources.get(`src/app/${folder}/routes.ts`) ?? '').includes(`export const ${router}`)) {
+    if(!withoutComments(sources.get(`src/app/${folder}/routes.ts`) ?? '').includes(`export const ${router}: Router = express.Router()`)) {
       failures.push(`src/app/index.ts: ${router} is mounted, but it doesn't come from a src/app/<folder>/routes.ts that the rate-limit check read`)
     }
   }

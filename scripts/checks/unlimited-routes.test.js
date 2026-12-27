@@ -6,7 +6,8 @@ import { checkUnlimitedRoutes } from './unlimited-routes.js'
 const FILE = 'src/app/shop/routes.ts'
 const limited = "shopRouter.post('/buy', rateLimits.buyPerUser, controller.handleBuy)"
 const open = "shopRouter.get('/list', controller.handleList)"
-const check = (lines, listed = {'shopRouter get /list': 'a public list'}) => checkUnlimitedRoutes(new Map([[FILE, lines.join('\n')]]), {[FILE]: listed})
+const made = 'export const shopRouter: Router = express.Router()'
+const check = (lines, listed = {'shopRouter get /list': 'a public list'}) => checkUnlimitedRoutes(new Map([[FILE, [made, ...lines].join('\n')]]), {[FILE]: listed})
 
 test('a limited route and a listed one are fine', () => {
   assert.deepEqual(check([limited, open]), [])
@@ -32,9 +33,14 @@ test('an entry that no longer applies fails', () => {
 })
 
 test('a route on the app itself fails, except the one that says node is running', () => {
-  const failures = checkUnlimitedRoutes(new Map(), {}, "  app.get('/', hello)\n  app.post('/shop', buy)\n  app.route('/x').get(look)\n")
-  assert.equal(failures.length, 2)
-  assert.match(failures[0], /post \/shop/)
+  const root = '  app.get("/", hello)'
+  assert.deepEqual(mounted([root]), [])
+  for(const route of [
+    "  app.post('/shop', buy)", "  app.route('/x').get(look)", '  app.post(PATH, buy)', "  app.post<Body>('/x', buy)", "  app.options('/x', buy)",
+    "  app.head('/x', buy)", "  app.get ('/x', buy)", root,
+  ]) {
+    assert.match(mounted([root, route]).join(), /only app\.get\("\/", …\) may be/, route)
+  }
 })
 
 test('a limiter that never runs is not a limit', () => {
@@ -64,19 +70,19 @@ test('an excuse belongs to one router', () => {
 })
 
 test('nothing is put on a whole router, a path or another router included', () => {
-  for(const use of ["shopRouter.use('/x', controller.handleX)", "shopRouter.use(\n  '/x', controller.handleX)", 'shopRouter.use(otherRouter)', 'shopRouter.use (controller.handleX)']) {
+  for(const use of ["shopRouter.use('/x', controller.handleX)", "shopRouter.use(\n  '/x', controller.handleX)", 'shopRouter.use(otherRouter)', 'shopRouter.use (controller.handleX)', "shopRouter.use<Body>('/x', controller.handleX)"]) {
     assert.match(check([open, use]).join(), /use\(…\) may not/, use)
   }
 })
 
 test('the other ways to write a route fail too', () => {
-  for(const route of ["shopRouter.options('/x', controller.handleX)", "shopRouter.head('/x', controller.handleX)", "shopRouter.get ('/x', controller.handleX)"]) {
+  for(const route of ["shopRouter.options('/x', controller.handleX)", "shopRouter.head('/x', controller.handleX)", "shopRouter.get ('/x', controller.handleX)", "shopRouter.post<Body>('/x', controller.handleX)"]) {
     assert.match(check([open, route]).join(), /could read|\/x" has no rate limit/, route)
   }
 })
 
 const AUTH = 'src/app/auth/routes.ts'
-const mounted = (lines, sources = new Map([[AUTH, 'export const authRouter = express.Router()']])) => checkUnlimitedRoutes(sources, {}, lines.join('\n'))
+const mounted = (lines, sources = new Map([[AUTH, 'export const authRouter: Router = express.Router()']])) => checkUnlimitedRoutes(sources, {}, lines.join('\n'))
 const importAuth = "import { authRouter } from './auth/routes.js';"
 const useAuth = "  app.use('/auth', refuseCrossSite, authRouter)"
 
@@ -96,4 +102,13 @@ test('a mounted router comes from a routes file that was read', () => {
   ]) {
     assert.match(mounted(lines, sources).join(), /authRouter is mounted, but/, lines.join(' '))
   }
+})
+
+test('a router is not handed to something that could add routes to it', () => {
+  for(const line of ['addRoutes(shopRouter)', 'const other = shopRouter', "shopRouter['post']('/x', controller.handleX)", 'export const giftRouter = importedRouter']) {
+    assert.match(check([open, line]).join(), /may only be made here/, line)
+  }
+  assert.match(check([open, 'const hidden = express.Router()']).join(), /makes 2 routers/)
+  for(const line of ["  authRouter.post('/x', buy)", '  addRoutes(authRouter)']) assert.match(mounted([importAuth, useAuth, line]).join(), /a router may only be imported and mounted/, line)
+  for(const line of ['  addRoutes(app)', "  app['post']('/x', buy)"]) assert.match(mounted([line]).join(), /the app may only be made/, line)
 })
