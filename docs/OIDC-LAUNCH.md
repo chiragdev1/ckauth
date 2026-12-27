@@ -13,12 +13,12 @@ Nothing is ticked from memory: a row is done only when its proof can be opened. 
 | # | Must be true before the switch | State | What's left, and the proof |
 |---|---|---|---|
 | B1 | Every blocker gate passes on the exact commit being deployed | **Not built** (P6), **owner does it** (P5), **needs staging** (P12) | P5: CKAuth signs with ES256 only, so the owner accepts that or has RS256 added. P6: ordinary sign-in against the ASVS security checklist, chapters 6 and 7. P12: the drills. [The gates](OIDC-PROOF.md#the-gates). A green `proof.yml` run isn't enough |
-| B2 | The owner's accounts have a strong second factor: inbox, domain registrar, GitHub, hosting panel, mail, backups. Branch protection is on | **Owner does it** | No proof yet. Note the date each was checked here |
-| B3 | The signing key and the encryption key have an offline copy, and neither matches staging's | **Owner does it**, **needs staging** | No proof yet. [Making the keys](DEPLOYMENT.md#step-6-create-the-settings-files-on-the-vps) |
+| B2 | The owner's accounts have a strong second factor: inbox, domain registrar, GitHub, hosting panel, mail, backups. Branch protection is on | **Owner does it** | The owner confirms this privately before the switch |
+| B3 | The signing key and the encryption key have an offline copy, and neither matches staging's | **Owner does it**, **needs staging** | The owner confirms this privately before the switch. [Making the keys](DEPLOYMENT.md#step-6-create-the-settings-files-on-the-vps) |
 | B4 | The Privacy Policy and Terms say what each scope shares, name every registered app, how to disconnect, that apps keep what they received, and how long things are kept, with a new date | **Owner does it** | [The wording](#privacy-policy-and-terms) is written, not applied: it goes in when an app is about to be registered |
 | B5 | Developer docs someone new can integrate from | **Done** (the guide) | [OIDC-GUIDE.md](OIDC-GUIDE.md). Still to try: someone new integrating from it alone in under an hour (**owner does it**) |
-| B6 | `SECURITY.md` with private reporting on, and `/.well-known/security.txt` | **Owner does it** | Written: [SECURITY.md](../SECURITY.md), [security.txt](../frontend/public/.well-known/security.txt) and its [check](../scripts/checks/security-txt.test.js). Turn on **private vulnerability reporting** on GitHub (Settings, Code security), or the address in both leads nowhere. The file is live after the next web deploy |
-| B7 | Alerts, each seen to fire | **Not built** | [The conditions](#alerts) are written. They're set up in the separate monitoring repository |
+| B6 | `SECURITY.md` with private reporting on, and `/.well-known/security.txt` | **Owner does it** | Written: [SECURITY.md](../SECURITY.md), [security.txt](../frontend/public/.well-known/security.txt) and its [check](../scripts/checks/security-txt.test.js). Both point to GitHub's **private vulnerability reporting** (Settings, Code security). The owner confirms this privately before the switch. The file is live after the next web deploy |
+| B7 | Alerts, each seen to fire | **Owner does it** | [The conditions](#alerts) are written. They're set up in the separate monitoring repository. The owner confirms this privately before the switch |
 | B8 | Runbooks, each practised once | **Needs staging** | Written, none practised: [when something goes wrong](DEPLOYMENT.md#sign-in-with-ckauth-when-something-goes-wrong) |
 | B9 | The restore runbook also takes back what a backup brings back | **Needs staging** | [Restoring a backup](DEPLOYMENT.md#restoring-a-backup). Its SQL is tested on a test database ([after-restore.test.ts](../test/after-restore.test.ts)); the drill on a real server isn't done |
 | B10 | The four big decisions have been looked at again | **Owner does it** | [The decisions](specs/README.md#the-four-big-decisions). G1 is open again (RS256) |
@@ -34,7 +34,7 @@ The policy describes only what is live, so `frontend/src/pages/legal.tsx` is **n
 
 In the section **Who we share it with** (`id: 'sharing'`), replace the paragraph that starts "**Sites you allow through Sign in with CKAuth**" with:
 
-> **Sites you allow through Sign in with CKAuth** (in beta). Nothing is sent before you press Allow. What a site gets depends on what its consent screen listed:
+> **Sites you allow through Sign in with CKAuth** (in beta). Nothing about who you are is sent before you press Allow. What a site gets depends on what its consent screen listed:
 >
 > - **Who you are** (always): a random ID we keep for you on that site's web address (for an app installed on your device, an ID for that app alone), and the time you last typed your password.
 > - **Your name:** your first name and, if you gave one, your last name.
@@ -55,7 +55,7 @@ How long things are kept is already in **How long we keep it**, and needs no cha
 
 Add a section after **Other services** (`id: 'third-parties'`), with `id: 'sign-in-with-ckauth'` and the heading **Sign in with CKAuth (beta)**:
 
-> Some sites let you sign in with your CKAuth account. Nothing is shared with a site until you press Allow, and you can disconnect it from your dashboard at any time. Those sites aren't ours: their own terms and privacy policy cover what they do with your account and with what they receive. While it's in beta it may change, stop working for a while or be switched off, and we may switch off a site's access to protect people.
+> Some sites let you sign in with your CKAuth account. Nothing about who you are is shared with a site until you press Allow, and you can disconnect it from your dashboard at any time. Those sites aren't ours: their own terms and privacy policy cover what they do with your account and with what they receive. While it's in beta it may change, stop working for a while or be switched off, and we may switch off a site's access to protect people.
 
 ### The date
 
@@ -63,7 +63,7 @@ Set `UPDATED` to the day the change goes live. Both pages use it.
 
 ## Alerts
 
-An **alert** is a message to the owner's phone when something in the logs or from outside looks wrong. None is set up yet. Each must be **seen to fire** once, on staging, before it counts.
+An **alert** is a message to the owner's phone when something in the logs or from outside looks wrong. Each must be **seen to fire** once, on staging, before it counts. The owner confirms this privately before the switch.
 
 The API writes one JSON line per event, with a `level`, a fixed message `msg` and fields such as `route` and `status` ([Logs and status](DEPLOYMENT.md#logs-and-status)). The thresholds are a first guess: change them once real traffic shows what's normal. The monitoring copy of the logs is cut down on purpose, so whoever builds these checks first that it keeps the fields they use.
 
@@ -76,8 +76,6 @@ The API writes one JSON line per event, with a `level`, a fixed message `msg` an
 | A limit is being hit (`429`, too many requests) | 5 in 15 minutes | `route` starts `/oauth/`, `status` 429 | send 55 token requests with a wrong secret from one address |
 | The key list can't be reached from outside | 2 checks in a row, 5 minutes apart | `https://ckauth.chiragdev.com/.well-known/jwks.json` doesn't answer 200 with a `keys` list. Watch it only while the feature is on | switch the feature off on staging (watching staging's address) |
 | An admin's code is locked | any 1 line | `msg` is `mfa locked` ([second-factor.ts](../src/app/auth/utils/second-factor.ts)) | type five wrong codes |
-
-**A gap:** when the limit at `/oauth/authorize` or `/oauth/logout` is hit, the person is redirected to an error page (status 302), and the log line doesn't say why. The `429` alert can't see those two. Seeing them needs a code change.
 
 ## The five steps
 

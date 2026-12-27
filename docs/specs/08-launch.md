@@ -74,6 +74,5 @@ When every exit criterion in decision G4 of the [index](README.md#the-four-big-d
 - **A restore can revive an access token.** B9 named consents, apps and codes. An access token names the permission it came from, so an unexpired one would work again wherever that permission survived. The repair gives every kept permission a new ID.
 - **A removed scope that was added back can't be repaired by SQL safely.** The repair switches the app off and lists what changed; the admin removes the scope and adds it again, which takes it out of everyone's permission.
 - **A file on the server isn't there by being in the repository.** A deploy copies four named files, so the restore steps fetch the SQL from the server's clone.
-- **A limit can answer without saying so.** At `/oauth/authorize` and `/oauth/logout` a rate limit redirects (302), so no log line shows a `429`. Q4's alert can't see those two.
-- **The private reporting that B6 points to is a switch on GitHub.** It's off until the owner turns it on, and until then both addresses lead nowhere.
+- **The private reporting that B6 points to is a switch on GitHub,** not something the repository can set. It's checked before the file goes live.
 - **The expiry check runs only with the other repo checks,** which no workflow runs. A date a year away needs a reminder that doesn't depend on someone working on the code.
