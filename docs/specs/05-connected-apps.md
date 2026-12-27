@@ -2,6 +2,8 @@
 
 **Milestone:** M6 · **Needs first:** nothing in code; ships before the switch goes on · **Migration:** none · **Rules:** 18, 19, 24, 30, 33; ASVS 5 10.4.9, 10.7.3
 
+**Built:** 27 Dec 2026
+
 ## Goal
 
 People see which apps they allowed and can cut one off as easily as they let it in. India's DPDP Act and the GDPR both expect withdrawing consent to be as easy as giving it.
@@ -20,6 +22,8 @@ People see which apps they allowed and can cut one off as easily as they let it 
 | C8 | Show each scope in the same words as the consent screen, from the same source |
 | C9 | List apps that are switched off too. Their consent still exists and can be withdrawn |
 | C10 | Once this page exists, say on the consent screen how long "Stay connected" lasts (30 days at most) and that any app can be disconnected from the dashboard. Today it says only "Even after you close it", and ASVS 5 10.7.2 asks for the duration |
+| C11 | Work while Sign in with CKAuth is switched off: what was allowed can still be seen and withdrawn. The answer says whether the feature is on, and the page hides an empty list when it isn't, so nothing is announced before the launch. Added while building |
+| C12 | Take turns with an account being deleted at the same moment. That removes the same rows in another order (codes, then consents), so disconnecting holds the person's row first. Added while building |
 
 ## It must not
 
@@ -39,10 +43,12 @@ People see which apps they allowed and can cut one off as easily as they let it 
 | 6 | From a sibling site, or signed out: refused | anything removed |
 | 7 | The ID of an unknown app and of one never allowed get the same success, with no event. A malformed ID is an ordinary `400` | a difference that shows which apps exist |
 | 8 | In a browser at 320 px and by keyboard: empty list, one app, ten apps with the longest names | overflow, or a trap |
+| 9 | With `OIDC_ENABLED` off: an allowed app is listed and can be disconnected, and an empty list shows no card | it can't be withdrawn, or the card shows in production before the launch |
+| 10 | Disconnect while the account is being deleted: both succeed | a deadlock, or an error |
 
 ## Touches
 
-`src/app/auth/` (routes, controller), `src/app/oauth/revoke.ts`, `rate-limit.ts` (30 per hour per user, since each call can write an event), `dashboard.tsx`, a new component, the consent screen (C10), `legal.tsx`, API.md. UI through `/ui-change`.
+`src/app/auth/` (routes, controller), `src/app/oauth/revoke.ts`, `rate-limit.ts` (30 per hour per user, since each call can write an event), `dashboard.tsx`, a new component (`oauth-connected-apps.tsx`), the consent screen (C10), `legal.tsx`, API.md. UI through `/ui-change`.
 
 ## Decisions
 
@@ -64,3 +70,10 @@ People see which apps they allowed and can cut one off as easily as they let it 
 | Q5 | If the list can't be loaded, or the limit is reached, the page says what still works: changing the password disconnects every app |
 | Q9 | For row 1, the refused token is valid in every way except that its app was disconnected |
 | 02, R12 | Apps on `127.0.0.1` or a private scheme are asked every time. The page and the consent screen must not promise them a quick return |
+
+## What building it taught
+
+- **Two ways to delete the same rows, in a different order, block each other.** Disconnecting while the account was being deleted could end in a database deadlock and an error. The forced test failed until the disconnect held the person's row first (new question Q12).
+- **A "last changed" date can fill itself in.** The database library also set it on the first save, so every new permission looked changed. A test that compares the whole answer, field by field, found it; now one also goes through the real consent screen.
+- **Both lists on the page depend on the password.** Changing it disconnects every app, so the list has to be loaded again too (Q1).
+- **The web app can go live before the API.** For those minutes the list's address is a `404`, and the page shows nothing instead of an error (Q11).

@@ -68,6 +68,8 @@ Controller line = where `handleX` starts. "Audit" is the `auditActions` key writ
 | GET /auth/sessions | handleListSessions (286) | none | none | none | none | dashboard.tsx useSessions | session | 447 |
 | DELETE /auth/sessions/:id | handleRevokeSession (304) | none | sessionIdParamsModel | SESSIONS_REVOKED tx `{count:1,current}` | none | dashboard.tsx SessionsCard | session | 475 |
 | DELETE /auth/sessions | handleRevokeOtherSessions (330) | none | none | SESSIONS_REVOKED tx `{count}` (only if ≥ 1) | none | dashboard.tsx SessionsCard | session | 494 |
+| GET /auth/apps | handleListApps | none | none | none | none | lib/oauth.ts `getConnectedApps` (components/oauth-connected-apps.tsx) | connected-apps | yes |
+| DELETE /auth/apps/:clientId | handleDisconnectApp → `disconnectApp` (oauth/revoke.ts) | disconnectAppPerUser | clientIdParamsModel | CONSENT_REVOKED tx `{clientId, reason: 'user'}` (only if there was a consent) | none | lib/oauth.ts `disconnectApp` | connected-apps, e2e connected-apps | yes |
 | POST /auth/forgot-password | handleForgotPassword (396) | forgotPasswordPerIp, forgotPasswordPerEmail | forgotPasswordPayloadModel | none | ResetPassword | pages/forgot-password.tsx | password | 585 |
 | POST /auth/reset-password/:token | handleResetPassword (427) | resetPasswordPerIp | resetPasswordPayloadModel | PASSWORD_RESET tx | none | pages/reset-password.tsx | password | 607 |
 | POST /auth/change-password | handleChangePassword (474) | changePasswordPerUser | changePasswordPayloadModel | PASSWORD_CHANGED tx | none | dashboard.tsx ChangePasswordCard | password | 636 |
@@ -181,7 +183,7 @@ issuer 10 min, both ES256 + kid; `issueRefreshToken(executor, {…, rotatedFrom}
 an upsert whose no-op DO UPDATE returns the race winner's sub).
 **M4, revoking:** `revoke.ts` (`deleteFamily` repeats until nothing is left, so a token added by a refresh in flight goes too;
 `revokeStolenFamily` = that + the event; `revokeAllApps(tx, req, userId, reason)`: every consent and refresh token on a
-password change or reset, one CONSENT_REVOKED per app, **after** the sessions are deleted), `revoke-controller.ts` (rfc 7009:
+password change or reset, one CONSENT_REVOKED per app, **after** the sessions are deleted; `disconnectApp(tx, req, userId, clientId)`: one app, from the dashboard: holds the user's row (a deleted account's cascade goes codes → consents), then consent → unused codes → refresh tokens), `revoke-controller.ts` (rfc 7009:
 refresh tokens only, unknown → 200, a JWT → `unsupported_token_type`). `browser.ts`'s `holdSession` locks the session during Allow, so a
 password change waits for it. `cors.ts` (`allowBrowserApps`, `refuseOtherOrigins`, `hideFromOtherOrigins`) and `form-post.ts` are spec 02's. `needsConsent` always asks for a non-https redirect; `readIdTokenHint` also serves `prompt=none`. `logout-controller.ts` + `id-token-hint.ts` are `/oauth/logout` (spec 01): it only asks, and confirm checks the app and address again.
 **M3b, `/oauth/userinfo`:** `bearer.ts` (`BearerError(code, description, noCredentials)`; `authenticateAccessToken`: the
@@ -267,7 +269,7 @@ Migrations: `drizzle/<timestamp>_<name>/migration.sql` (+ snapshot.json), 18 so 
 
 **Inside the big pages** (component → line):
 - `dashboard.tsx` [552]: `Dashboard` 27, `ProfileCard` 89 (avatar upload/remove), `EditProfileForm` 217,
-  `ChangeEmailForm` 248, `useSessions` ~285, `SessionsCard` 303, `RecentSessions` 351, `DeleteAccountCard` 416,
+  `ChangeEmailForm` 248, `useSessions` ~285, `SessionsCard` 303, `RecentSessions` 351, `ConnectedAppsCard` (its own file), `DeleteAccountCard` 416,
   `ConnectWebsiteCard` 463, `ChangePasswordCard` 493.
 - `admin.tsx` [472]: `Admin` 26, `UsersSection` 62, `ReauthProvider` 145 / `ReauthDialog` 171, `StatTiles` 224,
   `ReferralsCard` 259, `PeriodPicker` 312, `DeleteUserButton` 385, `InviteUserForm` 428. Activity log UI:
@@ -283,13 +285,13 @@ Migrations: `drizzle/<timestamp>_<name>/migration.sql` (+ snapshot.json), 18 so 
 (`AuthProvider`, `useAuth`: `user`, `reloadUser`, `sessionEnded`), `validation.ts` (`validate*` per field mirroring
 models.ts, `PASSWORD_MIN/MAX` 8/72, `parseInvalidFields`, `describeError` 80), `use-form.ts` (`useForm`), `theme.tsx`,
 `design-lab.tsx` (`looks`: `guard` only, so the panel is hidden), `referral.ts`, `device.ts`, `time.ts`
-(`timeAgo`), `password-strength.ts`, `oauth-scopes.ts` (`describeScopes`), `use-url-token.ts`, `use-document-title.ts`.
+(`timeAgo`), `password-strength.ts`, `oauth-scopes.ts` (`describeScopes`, `scopeLabels`), `use-url-token.ts`, `use-document-title.ts`.
 
 **components/**: `layout.tsx` (`Layout` 14, `SiteHeader` 77, `SiteFooter` 120, guards 143–162), `auth-shell.tsx`
 (`AuthShell`, `badge` prop), `form.tsx` (`TextField`, `PasswordField` with strength, `FormAlert`), `resend-email.tsx`,
 `avatar-cropper.tsx`, `avatar-lightbox.tsx`, `user-avatar.tsx`, `user-menu.tsx` (lazy, default export), `pager.tsx`,
 `brand.tsx` (`Crest`, `Logo`, `Spinner`), `theme-toggle.tsx`, `design-lab-panel.tsx`, `oauth-consent.tsx`
-(`ConsentScreen`), `beta-badge.tsx`, `ui/` (shadcn).
+(`ConsentScreen`), `oauth-connected-apps.tsx` (`useConnectedApps`, `ConnectedAppsCard`; hidden while OIDC is off and the list is empty), `when.tsx` (`When`), `beta-badge.tsx`, `ui/` (shadcn).
 
 **Build scripts** (`frontend/scripts/`): `prerender.js` (renders `/` → `dist/index.html`, writes `dist/app.html` and `dist/llms.txt`), `llms-txt.js`,
 `critical-css.js` (home-page CSS subset), `check-dist.js` (built-site rules, §7), `email-icons.mjs`.
@@ -364,6 +366,7 @@ commit the PNGs (check-dist compares the embedded SHA-256) → `docs/BRAND.md` "
 | `/oauth/token`: client auth (basic, public, rotation), form rules, code exchange (one try, reuse → family revoked + event, races), refresh rotation, narrowing, theft by another app, grant re-check, pairwise sub, both limits, 503/500, prune | oauth-token |
 | CORS, foreign origins refused before a code is spent, what another site can use up | oauth-browser-apps; a single-page app with `openid-client` and a cross-site form post in four browsers: e2e/oauth-browser-app.spec.ts (clear the fixture's X-Forwarded-For there, or chromium preflights) |
 | `/oauth/revoke`, apps cut off by a password change or reset, and the races (forced with held row locks, `untilBlocked`) | oauth-revoke |
+| `/auth/apps`: the list, disconnecting, its races with a refresh, a code exchange, an Allow, a second tab and the account's deletion | connected-apps; the card in four browsers: e2e/connected-apps.spec.ts |
 | `/oauth/logout`: changes nothing by itself, hints (forged, expired, wrong type), return addresses, the page's two calls, a sign-out racing a renewal | oauth-logout; the page in four browsers: e2e/oauth-logout.spec.ts |
 | OIDC discovery, JWKS, signing key, `OIDC_ENABLED` switched off | oidc (`withSwitchedOffApp` builds a second app; it closes its own server, since `startApp`'s `after` also ends the db pool) |
 | changing the signing key (spec 03): the planned steps and the leak through `openid-client`, bad `OIDC_EXTRA_PUBLIC_KEYS`, unusable keys at every endpoint, nothing private in logs or the command's output | oidc-keys (`restartWith(signing, extras)`) |

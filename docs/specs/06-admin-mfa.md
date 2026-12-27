@@ -79,3 +79,4 @@ A stolen admin password must not be enough to register an app that collects peop
 | Q8 | M10 ends sessions with other tabs open: each says "you've been signed out" and none calls sign-out itself |
 | Q9 | A wrong-code test uses the right password, a real secret and a live session: only the code is wrong |
 | Q11 | **The deploy can close `/admin`, so the order is the first line of the approval note:** key into `api.env`, deploy, run the command, sign in again |
+| Q12 | M1, M10 and M11 change the second factor and delete sessions. Hold the person's row (`users`) first, as disconnecting an app does, so they take turns with an account being deleted |

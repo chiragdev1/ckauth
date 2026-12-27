@@ -3,10 +3,10 @@ import type {Request, Response} from 'express'
 import bcrypt from 'bcrypt'
 import crypto from 'crypto'
 
-import { changeEmailPayloadModel, changePasswordPayloadModel, confirmEmailChangePayloadModel, deleteAccountPayloadModel, forgotPasswordPayloadModel, resendVerificationPayloadModel, resetPasswordPayloadModel, signinPayloadModel, signupPayloadModel, sessionIdParamsModel, updateProfilePayloadModel, verifyEmailPayloadModel } from './models.js';
+import { changeEmailPayloadModel, changePasswordPayloadModel, clientIdParamsModel, confirmEmailChangePayloadModel, deleteAccountPayloadModel, forgotPasswordPayloadModel, resendVerificationPayloadModel, resetPasswordPayloadModel, signinPayloadModel, signupPayloadModel, sessionIdParamsModel, updateProfilePayloadModel, verifyEmailPayloadModel } from './models.js';
 import { db } from '../../db/index.js';
-import { sessionsTable, usersTable } from '../../db/schema.js';
-import { and, desc, eq, gt, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
+import { oauthClientsTable, oauthConsentsTable, sessionsTable, usersTable } from '../../db/schema.js';
+import { and, asc, desc, eq, gt, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
 import { generateAccessToken, generateRefreshToken, getTokenExpiry, verifyRefreshToken } from './utils/jwt-token.js';
 import { clearSessionCookies, describeClient, endBrowserSession, setSessionCookies, startSession } from './utils/sessions.js';
 import { createTempToken, hashToken } from './utils/tokens.js';
@@ -16,7 +16,8 @@ import { ApiResponse } from '../../utils/api-response.js';
 import { parseOrThrow } from '../../utils/validate.js';
 import { auditActions, getFrontendUrl, PASSWORD_HASH_ROUNDS, userRolesEnum } from './utils/constants.js';
 import { recordEvent } from './utils/audit.js';
-import { revokeAllApps } from '../oauth/revoke.js';
+import { disconnectApp, revokeAllApps } from '../oauth/revoke.js';
+import { isOidcEnabled } from '../oidc/enabled.js';
 import { sendAccountDeletedMail, sendAccountExistsMail, sendConfirmEmailChangeMail, sendEmailChangedMail, sendPasswordChangedMail, sendEmailChangeRequestedMail, sendEmailTakenMail, sendNewSignInMail, sendEmailVerificationMail, sendResetPasswordMail, sendWelcomeMail } from '../../utils/mail.js';
 import { deleteImage, uploadImage } from '../../utils/imagekit.js';
 import { describeDevice } from '../../utils/device.js';
@@ -344,6 +345,38 @@ export class AuthController {
     })
 
     return ApiResponse.ok(res, 'Other sessions ended successfully', {count: revoked.length})
+  }
+
+  // the apps this person allowed through sign in with ckauth (docs/specs/05). theirs alone: admins have no way to see
+  // someone else's (docs/OIDC.md, rule 30). always mounted, unlike /oauth/*: if the feature is ever switched off, permissions
+  // already given can still be seen and withdrawn. available tells the dashboard whether to show an empty list at all
+  public async handleListApps(req: Request, res: Response) {
+    const userId = (req.user as any)?.id
+
+    const apps = await db.select({
+      clientId: oauthClientsTable.id,
+      name: oauthClientsTable.name,
+      host: oauthClientsTable.sector,
+      status: oauthClientsTable.status,
+      scopes: oauthConsentsTable.scopes,
+      allowedAt: oauthConsentsTable.createdAt,
+      changedAt: oauthConsentsTable.updatedAt,
+    }).from(oauthConsentsTable)
+      .innerJoin(oauthClientsTable, eq(oauthClientsTable.id, oauthConsentsTable.clientId))
+      .where(eq(oauthConsentsTable.userId, userId))
+      .orderBy(desc(oauthConsentsTable.createdAt), asc(oauthClientsTable.id))
+
+    return ApiResponse.ok(res, 'Connected apps fetched successfully', {available: isOidcEnabled(), apps})
+  }
+
+  public async handleDisconnectApp(req: Request, res: Response) {
+    const {clientId} = await parseOrThrow(clientIdParamsModel, req.params)
+
+    await db.transaction((tx) => disconnectApp(tx, req, (req.user as any)?.id, clientId))
+
+    // the same answer when there was nothing to remove: what the person wanted is true, a second click isn't an error, and
+    // a guessed id doesn't reveal which apps exist
+    return ApiResponse.ok(res, 'App disconnected successfully', {clientId})
   }
 
   public async handleRefresh(req: Request, res: Response) {

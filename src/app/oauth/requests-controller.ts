@@ -148,7 +148,9 @@ export class OauthRequestsController {
       // new ones (sorted in the enum's order, the one oidcScopes lists). when they already cover the request, the update
       // doesn't run and nothing comes back, so nothing is recorded (rule 24: only real changes)
       const [widened] = await tx.insert(oauthConsentsTable)
-        .values({userId: session.userId, clientId: request.clientId, scopes: request.scopes})
+        // null until it's widened: left out, the column's $onUpdate would fill it on the insert too, and the dashboard would
+        // call a new consent a changed one
+        .values({userId: session.userId, clientId: request.clientId, scopes: request.scopes, updatedAt: null})
         .onConflictDoUpdate({
           target: [oauthConsentsTable.userId, oauthConsentsTable.clientId],
           set: {

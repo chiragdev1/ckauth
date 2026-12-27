@@ -97,6 +97,10 @@ export const sessionIdParamsModel = z.object({
   id: z.uuid()
 })
 
+export const clientIdParamsModel = z.object({
+  clientId: z.uuid()
+})
+
 // the password again, like deleting: a stolen session alone mustn't be able to move the account to another inbox
 export const changeEmailPayloadModel = z.object({
   newEmail: emailModel,
