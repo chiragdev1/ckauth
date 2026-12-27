@@ -365,3 +365,13 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **A memory holding an instruction never ended.** A note said to pop a stash after a merge, and went on saying it after the stash was gone.
   → The note was removed.
   **Rule:** a memory that holds an instruction needs an end condition, and gets deleted when it is met.
+
+- **The author's review missed what the author assumed.** The sign-out work passed its tests, 14 checks and a read-through, and was merged. An independent review the same day found that one tab could sign another out.
+  → Every spec is reviewed in rounds until one is clean, before the merge, and the report says who reviewed. One independent review of all the OIDC code is now a launch gate.
+  **Rule:** tests prove what you thought of. Before merging security code, have someone who didn't write it ask "who else calls this, and what if two do it at once?"
+- **Re-running a cancelled deploy put the API back a version.** GitHub keeps one waiting deploy per group, so two merges close together cancelled the first one's. Re-running it later deployed the older image over the newer one, and every step was green.
+  → The version was found by checking behaviour only the new one has, and the newer deploy was run again.
+  **Rule:** a green deploy says "this image runs", not "the newest image runs". Never re-run an old deploy when a newer one exists, and check the live version after deploying.
+- **Lessons from new code weren't tried on old code.** Sign in with CKAuth was reviewed against a growing list of questions, while the ordinary sign-in, already live, never was. Asking it the same questions found gaps the same day.
+  → The questions are in the [specs index](docs/specs/README.md#what-building-taught-us), and ordinary sign-in is now reviewed against them too.
+  **Rule:** when a review teaches a new question, ask it of the code that is already live first.
