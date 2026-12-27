@@ -87,9 +87,14 @@ function isLimited(args) {
   return steps.slice(0, handler === -1 ? -1 : handler).some(step => /^rateLimits\.\w+$/.test(step))
 }
 
-// sources: Map of path → text for every routes.ts. index: the text of src/app/index.ts
-export function checkUnlimitedRoutes(sources, allowed = UNLIMITED, index) {
+// sources: Map of path → text for every routes.ts. index: the text of src/app/index.ts. others: the same Map for the rest of src
+export function checkUnlimitedRoutes(sources, allowed = UNLIMITED, index, others = new Map()) {
   const failures = []
+  for(const [file, text] of others) {
+    if(new RegExp(String.raw`\b\w+Router\b|\bRouter\s*[(<]|\bexpress\s*\(|\.(${METHODS}|route)\s*(?:<[^(]*)?\(\s*['"\`]/`).test(withoutComments(text))) {
+      failures.push(`${file}: makes or uses a router, the app or a route. those belong in a src/app/<area>/routes.ts, where the rate limit is checked`)
+    }
+  }
   for(const [file, text] of sources) {
     const source = withoutComments(text)
     const listed = allowed[file] ?? {}

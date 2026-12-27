@@ -112,3 +112,11 @@ test('a router is not handed to something that could add routes to it', () => {
   for(const line of ["  authRouter.post('/x', buy)", '  addRoutes(authRouter)']) assert.match(mounted([importAuth, useAuth, line]).join(), /a router may only be imported and mounted/, line)
   for(const line of ['  addRoutes(app)', "  app['post']('/x', buy)"]) assert.match(mounted([line]).join(), /the app may only be made/, line)
 })
+
+test('no other file touches a router or adds a route', () => {
+  const other = text => checkUnlimitedRoutes(new Map(), {}, '', new Map([['src/app/auth/extra.ts', text]]))
+  for(const text of ["import { authRouter } from './routes.js'", 'const r = express.Router()', 'const app = express()', "app.post('/x', buy)", "app.post<Body>(\n  '/x', buy)"]) {
+    assert.match(other(text).join(), /makes or uses a router/, text)
+  }
+  assert.deepEqual(other("const limit = store.get('key') // authRouter\nexport const x = 1"), [])
+})
