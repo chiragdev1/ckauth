@@ -4,7 +4,7 @@ import * as jose from 'jose'
 import { ApiError } from '../../utils/api-error.js'
 import { oidcScopes } from '../oidc/constants.js'
 import { oidcIssuer } from '../oidc/controller.js'
-import { getSigningKey, OIDC_SIGNING_ALG, type SigningKey } from '../oidc/keys.js'
+import { getSigningKey, OIDC_SIGNING_ALG, ownKeyForKid } from '../oidc/keys.js'
 import type { OidcScope } from './authorize-params.js'
 import { uuidFormat } from './grant.js'
 import { ACCESS_TOKEN_LIFETIME_SECONDS } from './issue-tokens.js'
@@ -35,15 +35,6 @@ const missingToken = () => new BearerError('invalid_token', 'Send an access toke
 // one answer for every way a presented token fails (a bad signature, the wrong typ, audience or issuer, expired, another
 // key's), so a caller learns nothing about which check it failed
 export const tokenRefused = () => new BearerError('invalid_token', 'The access token is invalid or expired')
-
-// the public half of the signing key as a key object, imported once per loaded key
-let verifyKey: {for: SigningKey, key: Promise<CryptoKey | Uint8Array>} | null = null
-function publicKeyOf(signing: SigningKey) {
-  if(verifyKey?.for !== signing) {
-    verifyKey = {for: signing, key: jose.importJWK(signing.publicJwk, OIDC_SIGNING_ALG)}
-  }
-  return verifyKey.key
-}
 
 // what the token is allowed to say. the signature proves ckauth wrote it, so a mismatch here is a bug or a key leak, and
 // is refused the same as a bad signature
@@ -88,16 +79,8 @@ function presentedToken(req: Request) {
 // api can't either. no clock tolerance: ckauth both signs and checks, on one clock
 export async function authenticateAccessToken(req: Request, res: Response, next: NextFunction) {
   const token = presentedToken(req)
-  const signing = await getSigningKey()
   // loaded before the token is looked at, so a fault here is a 500, and everything the try below throws is about the token
-  const publicKey = await publicKeyOf(signing)
-  // the key for our kid, and no other: no kid, or another one, is refused before any signature is checked
-  const keyForKid: jose.JWTVerifyGetKey = (header) => {
-    if(header.kid !== signing.kid) {
-      throw new jose.errors.JWKSNoMatchingKey()
-    }
-    return publicKey
-  }
+  const keyForKid = await ownKeyForKid(await getSigningKey())
   const issuer = oidcIssuer()
   let payload: jose.JWTPayload
   try {

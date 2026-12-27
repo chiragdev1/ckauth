@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import jwt from 'jsonwebtoken'
 
-import { generateAccessToken, generateRefreshToken, getTokenExpiry, verifyRefreshToken } from '../src/app/auth/utils/jwt-token.js'
+import { generateAccessToken, generateRefreshToken, getTokenExpiry, sessionOfRefreshToken, verifyRefreshToken } from '../src/app/auth/utils/jwt-token.js'
 import { ApiError } from '../src/utils/api-error.js'
 
 // the secrets and lifetimes are fixed by test/env.ts
@@ -44,6 +44,18 @@ describe('getTokenExpiry', () => {
     const {exp} = jwt.decode(token) as jwt.JwtPayload
 
     assert.equal(getTokenExpiry(token).getTime(), exp! * 1000)
+  })
+})
+
+describe('sessionOfRefreshToken', () => {
+  test('reads the session only from a live refresh token of ours', () => {
+    const payload = {userId: 'u1', sid: 's1'}
+    assert.equal(sessionOfRefreshToken(generateRefreshToken(payload)), 's1')
+    // issued before tokens carried the id
+    assert.equal(sessionOfRefreshToken(generateRefreshToken({userId: 'u1'})), null)
+    assert.equal(sessionOfRefreshToken(jwt.sign(payload, 'someone-elses-secret')), null)
+    assert.equal(sessionOfRefreshToken(jwt.sign(payload, REFRESH_SECRET, {expiresIn: '-1s'})), null)
+    assert.equal(sessionOfRefreshToken(generateAccessToken(payload)), null)
   })
 })
 

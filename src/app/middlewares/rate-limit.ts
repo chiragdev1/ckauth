@@ -140,6 +140,11 @@ export const rateLimits = {
   // the consent screen's three calls (read, continue, answer) per pending request, which /authorize already caps per ip.
   // an answer can write an activity-log row kept for a year, so one session can't flood it either
   oauthConsentPerUser: createRateLimiter({name: 'oauth-consent-user', windowMs: 15 * MINUTE, limit: 60, key: userKey}),
+  // signing out at ckauth on an app's request. per ip, since neither needs a session, and counted apart: any site can send
+  // browsers to the front door, and must not be able to use up what the page needs. the sign-out itself has no limit, like
+  // /auth/logout: being refused there would leave someone signed in on a shared computer
+  oauthLogoutPerIp: createRateLimiter({name: 'oauth-logout-ip', windowMs: 15 * MINUTE, limit: 100}),
+  oauthLogoutPagePerIp: createRateLimiter({name: 'oauth-logout-page-ip', windowMs: 15 * MINUTE, limit: 100}),
   // an app's server exchanges every user's codes from one address, so successes from an ip are never capped; only failures
   // (wrong secrets, dead codes), which also caps how often one address can write a token_reuse_detected event
   oauthTokenPerIp: createRateLimiter({name: 'oauth-token-ip', windowMs: 15 * MINUTE, limit: 50, failuresOnly: true}),

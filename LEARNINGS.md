@@ -38,6 +38,9 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **"Is this the same consent?" answered with a time.** `/userinfo` first checked `consent.created_at <= token.iat`, rounded to seconds. The consent's time came from Postgres and the token's from Node, so a database clock running ahead refused fresh tokens, and withdrawing and re-allowing in the same second let that second's old tokens back in.
   → A random `grant_id` on each consent, carried by every code, refresh token and access token (`gid`), matched exactly (`2ecaa18`).
   **Rule:** to ask "is this the same thing?", compare an identity, not a time. When times must be compared, take both from one clock.
+- **A sign-out that matched nothing said it worked.** Logout deleted the session by the refresh token's hash. Another tab renewing the session had just replaced that hash, so nothing was deleted, the answer was "logged out", and the session stayed alive.
+  → The refresh token carries the session ID, and signing out matches the hash or that signed ID.
+  **Rule:** when a value can be replaced at any moment, don't use it alone to find what must be deleted. A security action that changed nothing must not look like success.
 
 ## Account enumeration (revealing who has an account)
 
@@ -210,6 +213,9 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **A "break it once" check that didn't break anything.** To prove the audit row commits with its action, the event was written with `db` instead of `tx`, and the test still passed: the failing insert threw inside the transaction callback, so the transaction rolled back anyway. The way the guarantee really breaks is writing the record after the commit, and that version failed the test.
   → The proof now moves the write after the commit.
   **Rule:** break the code the way it would really go wrong, not just in some way; a break that leaves the test green proves nothing about the test.
+- **A worker number that wasn't unique.** To run test files side by side, each took the database matching `NODE_TEST_WORKER_ID`. Node hands those numbers out in turn, not when a worker is free, so a long file and a later one shared a database and emptied each other's tables. A trial with files of equal length looked fine.
+  → Each process claims a free database with a Postgres advisory lock and holds it until it exits.
+  **Rule:** to share a limited thing, claim it; don't infer who has it from a number. Test parallel code with uneven work, since even work hides the overlap.
 
 ## Performance
 

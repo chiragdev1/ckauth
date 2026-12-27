@@ -26,7 +26,7 @@ export type AuthorizeParseResult =
 
 // the columns hold 512; rfc 6749 limits state to printable ascii (VSCHAR), and nonce gets the same rule, so neither can
 // carry a control character into the database or back out in a url
-const printableValue = /^[\x20-\x7e]{1,512}$/
+export const printableValue = /^[\x20-\x7e]{1,512}$/
 // base64url(sha256(verifier)) is always 43 characters (rule 2)
 const s256Challenge = /^[A-Za-z0-9_-]{43}$/
 // a non-negative integer of at most 9 digits (about 31 years), so it fits the integer column

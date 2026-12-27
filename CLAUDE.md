@@ -27,7 +27,7 @@ pnpm db:migrate     # apply migrations
 cd frontend && pnpm build   # frontend type check + build (also run before every commit if frontend/ changed)
 pnpm brand:images   # render the brand SVGs: og.png, app icons, README banner, social kit (dark + light)
 pnpm docs:artifact  # bundle the docs into .docs-artifact/ckauth-docs.html, warn about broken links, say whether the published copy needs a republish (--published records one)
-pnpm test           # the test suite (needs Postgres; uses its own ckauth_test database)
+pnpm test           # the test suite (needs Postgres; 4 files at a time, each claiming its own database, ckauth_test_1..4)
 pnpm test:only session sign-in   # only those files (test/<name>.test.ts), same env and database as pnpm test; never tsx --test a file directly
 pnpm e2e            # browser end-to-end tests (Playwright; needs Postgres; builds both apps first)
 pnpm perf           # measure the live site (read-only); pnpm perf:report prints the report. Run weekly by perf.yml
@@ -37,7 +37,7 @@ pnpm seed:activity  # dev only, after pnpm build: six fake users and a month of 
 
 `src/utils/mail.ts` creates the Resend client at import, so the server won't start without `RESEND_API_KEY` or `EMAIL_FROM`. No mail domain is hard-coded anywhere; it's always `EMAIL_FROM`. `imagekit.ts` creates its client on first use, so a missing ImageKit key only breaks avatar uploads.
 
-**Tests** (`test/`, `node:test` through `tsx`; the full setup is in `.claude/CONTEXT.md` §11): integration tests drive the real app over HTTP against its own `ckauth_test` database, with mail kept in memory (`MAIL_TRANSPORT=memory`) and no Redis. Run them only through `pnpm test` or `pnpm test:only <names>`: `pnpm test <file>` doesn't narrow the run, and `tsx --test` on a file skips `test/env.ts` and wipes the dev database. One run at a time (two runs share `ckauth_test` and truncate each other's tables). Call `startApp()` at a file's top level, never in a hook. `pnpm test:coverage` fails below 95% lines / 83% branches / 85% functions, and CI runs it before building an image. A new endpoint or rule gets tests in the same change, and a check that can't fail proves nothing: break the code once and watch the test fail.
+**Tests** (`test/`, `node:test` through `tsx`; the full setup is in `.claude/CONTEXT.md` §11): integration tests drive the real app over HTTP against their own `ckauth_test_*` databases, with mail kept in memory (`MAIL_TRANSPORT=memory`) and no Redis. Run them only through `pnpm test` or `pnpm test:only <names>`: `pnpm test <file>` doesn't narrow the run, and `tsx --test` on a file skips `test/env.ts` and wipes the dev database. A run already works on four files at once; a second run only waits for free databases. Call `startApp()` at a file's top level, never in a hook. `pnpm test:coverage` fails below 95% lines / 83% branches / 85% functions, and CI runs it before building an image. A new endpoint or rule gets tests in the same change, and a check that can't fail proves nothing: break the code once and watch the test fail.
 
 For anything the suite can't cover (real emails, ImageKit, the browser), also run the real flow against a local server on a spare port (`PORT=8081 node dist/index.js`) so the user's dev server on 8080 is left alone, and clean up test users and uploaded files afterwards.
 

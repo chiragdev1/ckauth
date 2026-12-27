@@ -8,7 +8,7 @@ import { db } from '../../db/index.js';
 import { sessionsTable, usersTable } from '../../db/schema.js';
 import { and, desc, eq, gt, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
 import { generateAccessToken, generateRefreshToken, getTokenExpiry, verifyRefreshToken } from './utils/jwt-token.js';
-import { clearSessionCookies, describeClient, setSessionCookies, startSession } from './utils/sessions.js';
+import { clearSessionCookies, describeClient, endBrowserSession, setSessionCookies, startSession } from './utils/sessions.js';
 import { createTempToken, hashToken } from './utils/tokens.js';
 import { safeUserColumns } from './utils/user-columns.js';
 import { ApiError } from '../../utils/api-error.js';
@@ -277,16 +277,7 @@ export class AuthController {
 
   public async handleLogout(req: Request, res: Response) {
     // no auth middleware here, so logout still works after the access token has expired
-    const refreshToken = req.cookies?.refresh_token
-
-    // end this device's session; matching on the hash means only the owner of this token can end it. the access token
-    // carries the session id, so it stops working at once, and sudo mode (stored on the session) ends with it
-    if(refreshToken) {
-      await db.delete(sessionsTable).where(eq(sessionsTable.refreshTokenHash, hashToken(refreshToken)))
-    }
-
-    // cleared even with no session row, so a browser holding a dead cookie is fixed too
-    clearSessionCookies(res)
+    await endBrowserSession(req, res)
 
     return ApiResponse.ok(res, 'User logged out successfully')
   }
@@ -384,7 +375,7 @@ export class AuthController {
     }
 
     // rotate: the old refresh token stops working the moment this one is issued
-    const newRefreshToken = generateRefreshToken({userId})
+    const newRefreshToken = generateRefreshToken({userId, sid: found.session.id})
     const newAccessToken = generateAccessToken({userId, sid: found.session.id})
 
     // matching on the old hash means two refreshes racing with the same token can't both win

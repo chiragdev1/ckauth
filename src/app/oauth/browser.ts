@@ -48,6 +48,13 @@ export async function findBrowserSession(req: Request): Promise<BrowserSession |
   return {userId: session.userId, sessionId: session.sessionId, authTime: authTimeOf(session)}
 }
 
+// whether this browser holds a session cookie at all, dead or alive. cheaper and more cautious than findBrowserSession, which
+// can't tell a session that ended from one whose cookie another tab is replacing right now
+export function hasSessionCookie(req: Request) {
+  const token: unknown = req.cookies.refresh_token
+  return typeof token === 'string' && token !== ''
+}
+
 // auth_time is when the password was last typed: the sign-in that started this session, or a later sudo-mode check
 function authTimeOf({createdAt, reauthenticatedAt}: {createdAt: Date, reauthenticatedAt: Date | null}) {
   return reauthenticatedAt && reauthenticatedAt > createdAt ? reauthenticatedAt : createdAt

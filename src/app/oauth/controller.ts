@@ -18,12 +18,12 @@ const MAX_URI_LENGTH = 2048
 // the errors shown on ckauth's own page, because until the client and redirect uri checks pass there is no address it's
 // safe to send the browser back to (rule 5): those two checks failing, the rate limit (which runs before either), and a
 // fault before they finished. the page explains a fixed code and never shows text from the request
-type ErrorPageCode = 'invalid_client' | 'invalid_redirect_uri' | 'temporarily_unavailable' | 'server_error'
+type ErrorPageCode = 'invalid_client' | 'invalid_redirect_uri' | 'invalid_logout' | 'temporarily_unavailable' | 'server_error'
 
 // where a later fault is answered, saved in res.locals once both checks have passed
 type ClientAnswer = {redirectUri: string, state: string | undefined}
 
-function showErrorPage(res: Response, error: ErrorPageCode) {
+export function showErrorPage(res: Response, error: ErrorPageCode) {
   return res.redirect(`${oidcIssuer()}/authorize/error?error=${error}`)
 }
 

@@ -161,7 +161,7 @@ Open `http://localhost:3000`. The Vite dev server proxies `/api/*` to the API on
 | `pnpm seed:activity` | Development only, after `pnpm build`: adds six fake users (`@seed.example.com`) and a month of activity-log events, so `/admin` has something to show. `--clear` removes them. Refuses to run when `NODE_ENV=production`. |
 | `pnpm drizzle:studio` | Opens Drizzle Studio to browse the database. |
 | `pnpm test:coverage` | Runs the tests and fails if coverage drops below 95% of lines, 83% of branches or 85% of functions. CI runs this before every API deploy. |
-| `pnpm test` | Runs the test suite (its last line gives the count, plus a to-do for each known gap a test can describe; under a minute with coverage on 11 Nov 2026). Needs Postgres running (`pnpm db:up`); it creates and uses its own `ckauth_test` database, so your development data is never touched. |
+| `pnpm test` | Runs the test suite (its last line gives the count, plus a to-do for each known gap a test can describe; under a minute, 27 Dec 2026). Needs Postgres running (`pnpm db:up`); it runs four files at a time, each on its own database, created for you (`ckauth_test_1` to `_4`), so your development data is never touched. |
 | `pnpm test:only <names>` | Runs only some test files with the same setup as `pnpm test`, e.g. `pnpm test:only admin session`. |
 | `pnpm test:types` | Type checks the tests (the runner itself skips type checking). |
 | `cd frontend && pnpm test` | The frontend's unit tests (form rules, error messages, the API client's refresh). |

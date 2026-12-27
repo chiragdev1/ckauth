@@ -23,7 +23,7 @@ export async function answerPendingRequest(id: string, allow: boolean) {
 }
 
 // the codes /authorize/error explains; anything else in its url gets the generic text, never shown as it came
-export const oauthErrorCodes = ['invalid_client', 'invalid_redirect_uri', 'temporarily_unavailable', 'server_error', 'request_expired'] as const
+export const oauthErrorCodes = ['invalid_client', 'invalid_redirect_uri', 'temporarily_unavailable', 'server_error', 'request_expired', 'invalid_logout'] as const
 export type OauthErrorCode = typeof oauthErrorCodes[number]
 
 // where a failed call sends the person. the session ended (401: signed out in another tab, or expired): sign in again,
@@ -33,4 +33,21 @@ export function pageAfterFailure(status: number | undefined, id: string) {
   if(status === 401) return `/sign-in?continue=${id}`
   const code: OauthErrorCode = status === 404 ? 'request_expired' : status === 429 ? 'temporarily_unavailable' : 'server_error'
   return `/authorize/error?error=${code}`
+}
+
+// signing out at ckauth on an app's request (docs/specs/01-logout.md). the page's url is anyone's to write, so it only
+// passes the values on: the api decides which app this is and whether its address is one to go back to
+
+export type LogoutRequest = { app: { name: string, host: string } | null, signedInAs: string | null }
+
+// no `authed` on either: they work without a live access token, like /auth/logout
+export async function getLogoutRequest(params: URLSearchParams) {
+  return (await api<LogoutRequest>(`/oauth/logout/request?${params}`)).data
+}
+
+// null when there is no checked address: stay on ckauth
+export async function answerLogoutRequest(params: URLSearchParams, signOut: boolean) {
+  const value = (name: string) => params.get(name) ?? undefined
+  const body = { clientId: value('client_id'), postLogoutRedirectUri: value('post_logout_redirect_uri'), state: value('state'), signOut }
+  return (await api<{ redirectTo: string | null }>('/oauth/logout/confirm', { method: 'POST', body })).data.redirectTo
 }

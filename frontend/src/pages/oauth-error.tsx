@@ -18,8 +18,8 @@ const messages: Record<OauthErrorCode | 'unknown', { title: string, body: string
     body: 'The site asked CKAuth to send you to an address it never registered, so CKAuth stopped here instead of sending you somewhere unknown. Nothing was shared. Go back to the site and let its owner know.',
   },
   temporarily_unavailable: {
-    title: 'Too many sign-in attempts',
-    body: 'There have been a lot of sign-in attempts from your network or your account in the last few minutes. Wait about 15 minutes, then try again from the site you came from.',
+    title: 'Too many attempts',
+    body: 'There have been a lot of attempts from your network or your account in the last few minutes. Wait about 15 minutes, then try again from the site you came from.',
   },
   server_error: {
     title: 'Something went wrong on our side',
@@ -28,6 +28,10 @@ const messages: Record<OauthErrorCode | 'unknown', { title: string, body: string
   request_expired: {
     title: 'This sign-in has expired',
     body: 'A sign-in lasts 10 minutes, works once, and only in the browser that started it. Go back to the site you came from and sign in again.',
+  },
+  invalid_logout: {
+    title: 'This sign-out link doesn\'t work',
+    body: 'The site sent a sign-out request CKAuth couldn\'t read, so nothing changed. If you\'re signed in to CKAuth, you still are: you can sign out from the menu at the top of this page.',
   },
   unknown: {
     title: 'This sign-in can\'t continue',
