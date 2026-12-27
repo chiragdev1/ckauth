@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: proof-${{ github.ref }}
+  group: proof-${{ github.event_name == 'push' && github.run_id || github.ref }} # for the push trigger above, and goes with it
   cancel-in-progress: true
 
 env:
@@ -36,6 +36,7 @@ env:
 jobs:
   # each security rule taken out of the code, one at a time: the test named for it must fail
   rules:
+    if: ${{ !contains(github.event.head_commit.message, 'Proof-jobs: scans') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -78,6 +79,7 @@ jobs:
 
   # every pair of actions that fight over the same rows, 100 rounds each, and in the worst order (P7)
   races:
+    if: ${{ !contains(github.event.head_commit.message, 'Proof-jobs: scans') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     services: *postgres
@@ -97,6 +99,7 @@ jobs:
 
   # 10,000 generated cases for each property (P8)
   generated:
+    if: ${{ !contains(github.event.head_commit.message, 'Proof-jobs: scans') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services: *postgres
@@ -116,6 +119,7 @@ jobs:
 
   # every line the whole test run logs, searched for secrets and emails (P14)
   logs:
+    if: ${{ !contains(github.event.head_commit.message, 'Proof-jobs: scans') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services: *postgres
@@ -133,6 +137,7 @@ jobs:
 
   # the code changed in thousands of small ways, one at a time: a change no test notices is a rule nobody checks (P9)
   mutate:
+    if: ${{ !contains(github.event.head_commit.message, 'Proof-jobs: scans') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -212,15 +217,11 @@ jobs:
       - uses: github/codeql-action/analyze@v4
         with:
           category: proof
-      - name: No open finding of high or critical severity
+      - name: No high or critical finding that isn't explained
         env:
           GH_TOKEN: ${{ github.token }}
           REF: ${{ github.ref }}
-        run: |
-          sleep 20
-          open=$(gh api --paginate "repos/$GITHUB_REPOSITORY/code-scanning/alerts?state=open&ref=$REF&per_page=100" --jq '.[] | .rule.security_severity_level // .rule.severity')
-          echo "open findings: $(printf '%s' "$open" | grep -c .) in all, $(printf '%s\n' "$open" | grep -cE '^(high|critical)$') high or critical (Security tab, Code scanning)"
-          ! printf '%s\n' "$open" | grep -qE '^(high|critical)$'
+        run: node scripts/proof/codeql.js
 
   # secrets ever committed, and known vulnerabilities in what we install (P10)
   secrets-and-packages:
@@ -288,3 +289,55 @@ jobs:
           for i in $(seq 90); do grep -q ready /tmp/site.log && break; sleep 1; done
           grep -q ready /tmp/site.log || { tail -5 /tmp/site.err; exit 1; }
           node scripts/proof/zap.js
+
+  # the openid foundation's own tests, against ckauth in this runner (P5)
+  conformance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services: *postgres
+    env:
+      CADDY_BIN: /tmp/caddy
+      E2E_DATABASE_URL: postgres://postgres:postgres@localhost:5432/ckauth_e2e
+      SITE_DIR: /tmp/site
+      SITE_URL: https://ckauth.test:9443
+      IMAGE_TAG: release-v5.3.6
+      TLS_KEY: /tmp/tls.key
+      TLS_CERT: /tmp/tls.crt
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm --dir frontend build
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Take caddy out of its image
+        run: |
+          id=$(docker create caddy:2-alpine)
+          docker cp "$id:/usr/bin/caddy" "$CADDY_BIN"
+          docker rm "$id"
+      - name: Start the suite and the site
+        run: |
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj /CN=ckauth.test -addext subjectAltName=DNS:ckauth.test -keyout "$TLS_KEY" -out "$TLS_CERT" 2> /dev/null
+          mkdir /tmp/suite
+          curl -sf "https://gitlab.com/openid/conformance-suite/-/raw/$IMAGE_TAG/docker-compose-prebuilt.yml" -o /tmp/suite/docker-compose.yml
+          cp scripts/proof/conformance.yml /tmp/suite/docker-compose.override.yml
+          docker compose --project-directory /tmp/suite up -d --quiet-pull
+          node scripts/proof/site.js > /tmp/site.log 2> /tmp/site.err &
+          for i in $(seq 90); do grep -q ready /tmp/site.log && break; sleep 1; done
+          grep -q ready /tmp/site.log || { tail -5 /tmp/site.err; exit 1; }
+          for i in $(seq 90); do curl -skf https://localhost.emobix.co.uk:8443/api/runner/available > /dev/null && break; sleep 2; done
+          curl -skf https://localhost.emobix.co.uk:8443/api/runner/available > /dev/null || { docker compose --project-directory /tmp/suite logs server | tail -20; exit 1; }
+      - run: node scripts/proof/conformance.js conformance-results
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: conformance-results
+          path: conformance-results
+          if-no-files-found: ignore

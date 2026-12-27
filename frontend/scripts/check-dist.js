@@ -12,7 +12,7 @@ const failures = []
 // warnings don't fail the build; they say a budget is nearly used up while there's still time to plan for it
 const warnings = []
 const check = (ok, message) => { if(!ok) failures.push(message) }
-const decode = text => text.replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>')
+const decode = text => text.replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')
 const kib = bytes => (bytes / 1024).toFixed(1)
 
 // size limits in KiB, gzip. set just above today's numbers, so a regression fails the PR instead of slipping through.
