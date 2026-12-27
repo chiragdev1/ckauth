@@ -689,6 +689,16 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Lines that earlier work had made wrong or left out are corrected:** consent after re-enabling a local app (04), a broken encryption key and a double press at admin sign-in (06), one independent review and no skipped tests before launch (07), and a deploy that can't go backwards by accident (08).
 - **`check-repo.js`** fails if a built spec doesn't say what it taught, or an unbuilt one has no answers.
 
+## 27 Dec 2026 · OIDC M6 (part): see and disconnect your apps
+**In short:** the dashboard lists the apps a person allowed through Sign in with CKAuth, and cuts one off as easily as it was let in ([spec 05](docs/specs/05-connected-apps.md)). `OIDC_ENABLED` stays off in production, so the card is hidden there. No migration, no new settings.
+
+- **`GET /auth/apps` and `DELETE /auth/apps/:clientId`.** Disconnecting deletes the consent, the unused codes and the refresh tokens in one transaction, with one `consent_revoked` event (reason `user`). The app's next refresh or profile read is refused. The `sub` stays, so a site someone comes back to recognises them.
+- **Honest words:** the question says that the app keeps what it already received, and may keep the person signed in on its own site. If the list can't load or a disconnect fails, the card says what still works: changing the password disconnects every app.
+- **The consent screen** now says how long "Stay connected" lasts: up to 30 days. A test compares the number with the API's.
+- **Works while the feature is off,** so a permission given earlier can always be withdrawn.
+- **Found while building:** disconnecting at the moment the account is deleted could deadlock; the two now take turns. A new permission was stored with a "last changed" date, because Drizzle's `$onUpdate` also runs on the first save.
+- **Checks:** 22 API tests, 6 browser tests in four browser setups, and 47 deliberate breaks of the code, each caught by a test. The home page's test count is 600, from the same day's coverage run (621). The Privacy Policy is dated 27 December 2026.
+
 ---
 
 ## Lessons

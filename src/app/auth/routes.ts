@@ -29,6 +29,9 @@ authRouter.delete('/me', authenticateToken, rateLimits.deleteAccountPerUser, aut
 authRouter.get('/sessions', authenticateToken, authController.handleListSessions.bind(authController))
 authRouter.delete('/sessions', authenticateToken, authController.handleRevokeOtherSessions.bind(authController))
 authRouter.delete('/sessions/:id', authenticateToken, authController.handleRevokeSession.bind(authController))
+// the apps allowed through sign in with ckauth, and disconnecting one
+authRouter.get('/apps', authenticateToken, authController.handleListApps.bind(authController))
+authRouter.delete('/apps/:clientId', authenticateToken, rateLimits.disconnectAppPerUser, authController.handleDisconnectApp.bind(authController))
 authRouter.post('/change-email', authenticateToken, rateLimits.changeEmailPerUser, authController.handleChangeEmail.bind(authController))
 // no auth: the token from the link sent to the new address identifies the user
 authRouter.post('/confirm-email/:token', rateLimits.confirmEmailChangePerIp, authController.handleConfirmEmailChange.bind(authController))

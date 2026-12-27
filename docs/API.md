@@ -18,6 +18,7 @@ Everything a client needs in order to use the Authentication API. New to some of
   - [Resend verification email](#post-authresend-verification)
   - [Get current user](#get-authme) · [Edit profile](#patch-authme) · [Change email](#post-authchange-email) · [Confirm new email](#post-authconfirm-emailtoken) · [Upload avatar](#post-authupload-avatar) · [Remove avatar](#delete-authavatar) · [Delete account](#delete-authme)
   - [List devices](#get-authsessions) · [Sign out a device](#delete-authsessionsid) · [Sign out other devices](#delete-authsessions)
+  - [List connected apps](#get-authapps) · [Disconnect an app](#delete-authappsclientid)
   - [Forgot password](#post-authforgot-password) · [Reset password](#post-authreset-passwordtoken) · [Change password](#post-authchange-password)
 - [Metrics](#post-metricsvisit): count a visit from a tagged link
 - [Sign in with CKAuth (Beta)](#sign-in-with-ckauth-beta): [discovery](#get-well-knownopenid-configuration) · [signing keys](#get-well-knownjwksjson) · [authorize](#get-oauthauthorize) · [calling from a browser](#calling-from-a-browser-cors) · [the pending request: consent](#the-pending-request-consent-and-sign-in)
@@ -140,6 +141,7 @@ Every response from a limited endpoint carries the standard `RateLimit-Policy` a
 | `DELETE /auth/me` | 5 **wrong passwords** per 15 min | Signed-in user |
 | `POST /auth/change-email` | 5 per hour, right password or not | Signed-in user |
 | `POST /auth/confirm-email/:token` | 20 per 15 min | IP address |
+| `DELETE /auth/apps/:clientId` | 30 per hour | Signed-in user. Each app disconnected writes an activity-log event kept for a year. |
 | `POST /admin/users` and `DELETE /admin/users/:id` | 30 per 15 min, shared | Signed-in admin |
 | `POST /admin/reauth` | 5 **wrong passwords** per 15 min | Signed-in admin |
 | `POST /metrics/visit` | 30 per hour | IP address. A real visitor posts once per tab; this only stops a script inflating the counts. |
@@ -517,6 +519,63 @@ The user signs in with the new address from then on. Sessions stay signed in. Th
 ```json
 { "success": true, "message": "Other sessions ended successfully", "data": { "count": 2 } }
 ```
+
+---
+
+### `GET /auth/apps`
+
+🔒 **Auth required.** The apps this account allowed through [Sign in with CKAuth](#sign-in-with-ckauth-beta), newest first. Only the account's own: admins have no way to see someone else's.
+
+**Response: `200`**
+
+```json
+{
+  "success": true,
+  "message": "Connected apps fetched successfully",
+  "data": {
+    "available": true,
+    "apps": [
+      {
+        "clientId": "3f0c…",
+        "name": "Shop",
+        "host": "shop.example",
+        "status": "active",
+        "scopes": ["openid", "email", "offline_access"],
+        "allowedAt": "2026-12-20T09:12:00.000Z",
+        "changedAt": null
+      }
+    ]
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `available` | Whether this server has Sign in with CKAuth switched on (`OIDC_ENABLED`). While it's off, both `/auth/apps` endpoints still work, so permissions given earlier can be seen and withdrawn; use this to hide an empty list. |
+| `status` | `disabled` when CKAuth has switched the app off: it can't sign anyone in, but what was allowed is kept. |
+| `scopes` | Everything the app may see or do now. |
+| `allowedAt`, `changedAt` | When the app was first allowed, and when it was last allowed something more (`null` if never). |
+
+---
+
+### `DELETE /auth/apps/:clientId`
+
+🔒 **Auth required.** Disconnects one app. Its permission (consent), its unused codes and its refresh tokens are deleted together, so its next refresh gets `invalid_grant` and its next `/oauth/userinfo` call gets `401`. The next sign-in to it shows the consent screen again. No password is needed: less access is always safe.
+
+**Response: `200`**, also when there was nothing to disconnect, so a second click isn't an error and an ID doesn't reveal which apps exist:
+
+```json
+{ "success": true, "message": "App disconnected successfully", "data": { "clientId": "3f0c…" } }
+```
+
+> **What it can't do:** the app keeps what it already received, and may keep the person signed in on its own site until its own session ends. The person's ID (`sub`) for the app is kept too, so an app they come back to recognises them.
+
+**Errors**
+
+| Status | Message |
+|---|---|
+| `400` | `Invalid input fields: clientId: …` (not a UUID) |
+| `429` | See [Rate limits](#rate-limits) |
 
 ---
 
@@ -1202,7 +1261,7 @@ The log is **append-only**: the database refuses to edit any event, and refuses 
 | `user_deleted` | `DELETE /admin/users/:id`, or `manage-users delete` on the server | the admin (none from the server) → the account | `email`, kept since the account is gone |
 | `role_changed` | `manage-users role` on the server | none → the account | `role` |
 | `consent_granted` | `POST /oauth/requests/:id/consent` with `allow: true` that let an app see more than before (a first consent, or new scopes). Allowing scopes already allowed records nothing | the user → themselves | `clientId`: the app; `scopes`: everything the app may now see, space-separated |
-| `consent_revoked` | a password change or reset disconnected an app (one event per app) | the user → themselves | `clientId`: the app; `reason`: `password_changed` or `password_reset` |
+| `consent_revoked` | an app was disconnected: by the person (`DELETE /auth/apps/:clientId`), or by a password change or reset (one event per app). Disconnecting an app that wasn't connected records nothing | the user → themselves | `clientId`: the app; `reason`: `user`, `password_changed` or `password_reset` |
 | `token_reuse_detected` | `POST /oauth/token` was sent an authorization code or refresh token that was already used, or `/oauth/token` or `/oauth/revoke` was sent a refresh token by an app it wasn't issued to: someone copied it, and its refresh tokens were revoked | none → the user | `clientId`: the app the token was issued to; `grant`: `authorization_code` or `refresh_token`; `revoked`: refresh tokens deleted |
 
 **Response: `200`**

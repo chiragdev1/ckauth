@@ -136,6 +136,7 @@ The screen (`frontend/src/components/oauth-consent.tsx`, previewed at `/dev/oaut
 - **Cancel on the left, Allow on the right** when the buttons sit side by side. The forward action is on the right, as on most platforms' dialogs, and the page order is the visual order, so the Tab key reaches them in the order people see them.
 - **"Cancel", not "Deny".** The person isn't judging the app. They're choosing not to go on, and "Deny" sounds like an accusation that makes people hesitate. Behind the button, the protocol still sends `error=access_denied` to the app.
 - **A fixed scope order.** The rows are always name, email, "who you are", then "stay connected", whatever order the app asked in. That's data first and lasting access last, so two apps asking for the same thing look the same.
+- **"Stay connected" says for how long:** "For up to 30 days, even after you close it" (27 Dec 2026; OWASP ASVS 5, 10.7.2). The dashboard's list of connected apps uses the same names, from the same file (`frontend/src/lib/oauth-scopes.ts`).
 - **`openid` is listed only when no data scope is requested.** On its own it shares only the pairwise ID ("An ID only this app gets"). When `profile` or `email` is requested, those rows already say who the app learns about, and an extra row would only add noise.
 - **An unknown scope throws.** The API sends only scopes the app is registered for (rule 20), so an unknown one is a bug. The screen fails with an error page rather than hiding a permission nobody can read.
 - **The host is never truncated.** It wraps after a dot or a hyphen, so a look-alike name like `paypal.com.evil.example` can't be cut down to `paypal.com…` (rule 12).
@@ -162,7 +163,7 @@ CKAuth:
 
 **8. Later.** `GET /oauth/userinfo` with `Authorization: Bearer <access token>` returns fresh profile data. `grant_type=refresh_token` returns new tokens, and a new refresh token each time.
 
-**9. Ending it.** The client calls `POST /oauth/revoke` to throw its refresh token away, or sends the user to the end-session endpoint to sign out of CKAuth too. The user can revoke any app from a "Connected apps" list on their dashboard. Deleting a CKAuth account revokes every app.
+**9. Ending it.** The client calls `POST /oauth/revoke` to throw its refresh token away, or sends the user to the end-session endpoint to sign out of CKAuth too. The user can disconnect any app from the "Connected apps" list on their dashboard ([spec 05](specs/05-connected-apps.md)): its consent, unused codes and refresh tokens are deleted together, while its `sub` is kept for a later return. Deleting a CKAuth account revokes every app.
 
 ## Tokens and their fields
 
@@ -228,7 +229,7 @@ All of them are listed in the **discovery document**, so a client library needs 
 | `POST /oauth/revoke` | Revokes a refresh token and its family (an access token is refused: it lasts 10 minutes) | RFC 7009 |
 | `GET /oauth/logout` | Ends the CKAuth session, then returns to a registered post-logout URI | OIDC RP-Initiated Logout |
 
-Plus the CKAuth-side pages and API: the consent page (a new React route), the admin's app registration and "Connected apps" on the user's dashboard. All of these will be documented in [API.md](API.md) when they're built.
+Plus the CKAuth-side pages and API: the consent page (a new React route), the admin's app registration (not built yet) and "Connected apps" on the user's dashboard (built 27 Dec 2026: `GET /auth/apps` and `DELETE /auth/apps/:clientId`). They are documented in [API.md](API.md) as they're built.
 
 ## What CKAuth stores
 

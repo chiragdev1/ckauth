@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { describeScopes } from '../src/lib/oauth-scopes.ts'
+import { describeScopes, scopeLabels } from '../src/lib/oauth-scopes.ts'
 
 const user = { firstName: 'Asha', lastName: 'Rao', email: 'asha@example.com' }
 const scopesOf = (requested: string[]) => describeScopes(requested, user).map(row => row.scope)
@@ -33,4 +34,21 @@ test('an unknown scope fails instead of being hidden', () => {
   assert.throws(() => describeScopes(['openid', 'email', 'payments'], user), /Unknown scopes on the consent screen: payments/)
   // inherited object keys aren't scopes either
   assert.throws(() => describeScopes(['openid', 'toString'], user), /toString/)
+})
+
+test('"stay connected" says how long, and it is as long as the api\'s refresh tokens last', () => {
+  const issueTokens = readFileSync(new URL('../../src/app/oauth/issue-tokens.ts', import.meta.url), 'utf8')
+  const days = issueTokens.match(/REFRESH_TOKEN_LIFETIME_DAYS = (\d+)/)?.[1]
+  assert.ok(days)
+  assert.equal(describeScopes(['openid', 'offline_access'], user).at(-1)!.value, `For up to ${days} days, even after you close it`)
+})
+
+test('the dashboard names permissions in the consent screen\'s words and order', () => {
+  for(const scopes of [['openid'], ['openid', 'offline_access'], ['offline_access', 'email', 'openid', 'profile']]) {
+    assert.deepEqual(scopeLabels(scopes), describeScopes(scopes, user).map(row => row.label))
+  }
+})
+
+test('an unknown scope on the dashboard is named, not an error: it must stay possible to disconnect the app', () => {
+  assert.deepEqual(scopeLabels(['openid', 'payments', 'email']), ['Your email address', 'payments'])
 })

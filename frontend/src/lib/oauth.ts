@@ -52,3 +52,26 @@ export async function answerLogoutRequest(params: URLSearchParams | null, signOu
   const body = { clientId: value('client_id'), postLogoutRedirectUri: value('post_logout_redirect_uri'), state: value('state'), signOut }
   return (await api<{ redirectTo: string | null }>('/oauth/logout/confirm', { method: 'POST', body })).data.redirectTo
 }
+
+// the apps this person allowed, on their dashboard (docs/specs/05-connected-apps.md)
+
+export type ConnectedApp = {
+  clientId: string
+  name: string
+  host: string
+  // disabled: ckauth switched it off, and it can't sign anyone in until it's switched on again
+  status: 'active' | 'disabled'
+  scopes: string[]
+  allowedAt: string
+  // null until it was allowed something more
+  changedAt: string | null
+}
+
+// available: whether this ckauth offers sign in with ckauth at all
+export async function getConnectedApps() {
+  return (await api<{ available: boolean, apps: ConnectedApp[] }>('/auth/apps', { authed: true })).data
+}
+
+export async function disconnectApp(clientId: string) {
+  await api(`/auth/apps/${clientId}`, { method: 'DELETE', authed: true })
+}

@@ -266,7 +266,7 @@ The one list of known gaps; other docs link here. These are planned but not done
 - **A session in regular use never has to end.** Each renewal extends it, with no longest lifetime after which the password is asked again. The device list and "sign out other devices" are the way to end one.
 - **The API starts with a weak or missing cookie secret.** `ACCESS_TOKEN_SECRET_KEY` and `REFRESH_TOKEN_SECRET_KEY` aren't checked at start, for length or for being different from each other.
 - **The session cookies have no `__Host-` prefix**, which would stop other sites on the same parent domain from setting them. The Sign in with CKAuth cookie already has it.
-- **Browser end-to-end tests cover only sign-up and sign-in so far**, and aren't in CI yet. The rest of the app (dashboard, password reset, admin) is covered by the API tests and by hand.
+- **Browser end-to-end tests cover only sign-up, sign-in and Sign in with CKAuth (its dashboard card included) so far**, and aren't in CI yet. The rest of the app (the rest of the dashboard, password reset, admin) is covered by the API tests and by hand.
 - **SEO and traffic:** the full list, with test IDs and the score, is in [docs/SEO-AUDIT.md](docs/SEO-AUDIT.md). The prerendered footer year is the build year until the browser re-renders it.
 
 ---

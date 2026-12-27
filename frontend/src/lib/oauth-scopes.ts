@@ -33,11 +33,22 @@ export function describeScopes(scopes: string[], user: Pick<User, 'firstName' | 
     email: user.email,
     // openid shares no data, only the pairwise id, so it's listed only when nothing else says who the app learns about
     openid: 'An ID only this app gets',
-    offline_access: 'Even after you close it',
+    // how long is part of what's being allowed (owasp asvs 5, 10.7.2). REFRESH_TOKEN_LIFETIME_DAYS in the api
+    offline_access: 'For up to 30 days, even after you close it',
   }
-  const sharesData = requested.has('profile') || requested.has('email')
 
-  return (Object.keys(knownScopes) as KnownScope[])
-    .filter(scope => requested.has(scope) && !(scope === 'openid' && sharesData))
-    .map(scope => ({ scope, label: knownScopes[scope], value: values[scope] }))
+  return shownScopes(requested).map(scope => ({ scope, label: knownScopes[scope], value: values[scope] }))
+}
+
+// which rows show, and in what order
+function shownScopes(granted: Set<string>) {
+  const sharesData = granted.has('profile') || granted.has('email')
+  return (Object.keys(knownScopes) as KnownScope[]).filter(scope => granted.has(scope) && !(scope === 'openid' && sharesData))
+}
+
+// the same permissions in the same words, for the dashboard's list of apps already allowed. a scope this page doesn't know
+// yet (an api newer than an open tab) is shown by its name instead of failing: nobody is agreeing to anything here, and an
+// error would take away the button that withdraws it
+export function scopeLabels(scopes: string[]): string[] {
+  return [...shownScopes(new Set(scopes)).map(scope => knownScopes[scope]), ...scopes.filter(scope => !Object.hasOwn(knownScopes, scope))]
 }

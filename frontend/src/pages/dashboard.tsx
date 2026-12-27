@@ -10,6 +10,8 @@ import { timeAgo } from '@/lib/time.ts'
 import { FormAlert, PasswordField, TextField, UsernameHint } from '@/components/form.tsx'
 import { AvatarLightbox } from '@/components/avatar-lightbox.tsx'
 import { AvatarCropper } from '@/components/avatar-cropper.tsx'
+import { ConnectedAppsCard, useConnectedApps } from '@/components/oauth-connected-apps.tsx'
+import { When } from '@/components/when.tsx'
 import { Spinner } from '@/components/brand.tsx'
 import { Badge } from '@/components/ui/badge.tsx'
 import { Button } from '@/components/ui/button.tsx'
@@ -32,6 +34,7 @@ export function Dashboard() {
   const location = useLocation()
   const [welcome, setWelcome] = useState(() => Boolean((location.state as { welcome?: boolean } | null)?.welcome))
   const devices = useSessions()
+  const connected = useConnectedApps()
 
   // drop the flag from history, so a reload or the back button doesn't welcome them twice
   useEffect(() => {
@@ -79,7 +82,8 @@ export function Dashboard() {
         <ProfileCard deviceCount={devices.sessions?.length ?? null} />
         <ConnectWebsiteCard />
         <SessionsCard devices={devices} />
-        <ChangePasswordCard onChanged={devices.load} />
+        <ConnectedAppsCard connected={connected} />
+        <ChangePasswordCard onChanged={() => { devices.load(); connected.load() }} />
         <DeleteAccountCard />
       </div>
     </div>
@@ -406,12 +410,6 @@ function formatDay(value: string) {
   return new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
-// "2 hours ago", with the exact time on hover and for assistive tech that reads <time>
-function When({ value }: { value: string }) {
-  const exact = new Date(value).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
-  return <time dateTime={value} title={exact}>{timeAgo(value)}</time>
-}
-
 // two steps and the password, since there is no undo. admins are removed on the server, so they get an explanation instead
 function DeleteAccountCard() {
   const { user, signOut } = useAuth()
@@ -508,7 +506,7 @@ function ChangePasswordCard({ onChanged }: { onChanged: () => void }) {
       form.reset()
       setOpen(false)
       setDone(data)
-      // every other device was just signed out, so the device list has changed
+      // every other device was just signed out and every app disconnected, so both lists have changed
       onChanged()
     },
   })

@@ -39,7 +39,7 @@ All under `/admin`, so signed-in admins only. Every write also needs sudo mode, 
 | A8 | Set the **sector** (which decides the app's `sub` values) once, at registration: the host for `https` apps, and `<client_id>.invalid` for local and private-scheme apps. `.invalid` can never be a real host |
 | A9 | Never change the sector. A new domain is a new app. Otherwise everyone's `sub` would change and people would lose their accounts there |
 | A10 | Set a public app's **allowed origins** from its redirect addresses: the origin of each `https` address, and of each `127.0.0.1` address that names a port. Private schemes and port-less local addresses add none |
-| A11 | Show on the consent screen the host for `https` apps, the scheme for mobile apps, and "an app on this device" for `127.0.0.1` |
+| A11 | Show on the consent screen the host for `https` apps, the scheme for mobile apps, and "an app on this device" for `127.0.0.1`. The same on the dashboard's Connected apps, which shows the sector today and would otherwise show `<client_id>.invalid` |
 | A12 | Warn, before saving, when another app already has the same host: both will see the same `sub` |
 
 ### Secrets
@@ -54,9 +54,9 @@ All under `/admin`, so signed-in admins only. Every write also needs sudo mode, 
 
 | # | CKAuth must |
 |---|---|
-| A16 | **Removing a scope:** remove it from every person's consent, give those consents a new grant ID, and delete their codes and refresh tokens. If it is added back, everyone is asked again (rule 29) |
+| A16 | **Removing a scope:** remove it from every person's consent, give those consents a new grant ID, and delete their codes and refresh tokens. If it is added back, everyone is asked again (rule 29). Leave `updated_at` as it was here too: the person changed nothing |
 | A17 | **Removing a redirect address:** delete pending requests and unused codes that name it. Tokens already issued stay. If the address was hostile, disable and enable the app too, which ends them all |
-| A18 | **Disabling:** give every consent a new grant ID and delete the app's pending requests, codes and refresh tokens. People stay "allowed", so after enabling they sign in to an `https` app without the consent screen (local and private-scheme apps ask every time: spec 02, R12), but nothing issued before works again |
+| A18 | **Disabling:** give every consent a new grant ID and delete the app's pending requests, codes and refresh tokens. People stay "allowed", so after enabling they sign in to an `https` app without the consent screen (local and private-scheme apps ask every time: spec 02, R12), but nothing issued before works again. Their dashboard shows the app as "Switched off", and its "changed" date must not move: leave `updated_at` as it was, which the schema's `$onUpdate` would otherwise set |
 | A19 | **Every path that makes a code** first locks the app's row (`FOR SHARE`) and checks again that it is active, allows these scopes and has this address. That includes the direct path in `/oauth/authorize`, which runs outside a transaction today. The lock comes after the session's and before the pending request's. Admin changes lock it `FOR NO KEY UPDATE`. So a change and an "Allow" can't cross, and a refresh in progress can't deadlock with the change: its new row takes a key-share lock on the app, which `NO KEY UPDATE` permits and `UPDATE` would block |
 | A20 | Refuse a `PATCH` based on an old copy (`409`), so two admins don't undo each other |
 
@@ -121,3 +121,5 @@ All under `/admin`, so signed-in admins only. Every write also needs sudo mode, 
 | Q8 | A16 to A19: consent screens already open, codes not redeemed yet, refreshes in progress |
 | Q9 | Each bad address in row 1 breaks one rule only |
 | 02 | A10 feeds `allowed_origins`, which decides who may call from a page (row 11). A local app's origin needs its port |
+| Q12 | Disabling and removing a scope lock the app's row, then consents, then codes, then refresh tokens: the order a disconnect uses. Run both against each other in row 5 |
+| 05 | People can disconnect an app that is switched off, so an app may have fewer people after enabling than before |

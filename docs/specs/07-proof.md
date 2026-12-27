@@ -18,7 +18,7 @@ Evidence, not opinion, that the 33 rules hold and that ordinary client software 
 | P4 | **Browser tests** | Sign-in → consent → app, cancel, switch account, returning person, popup, logout, disconnect, and the same flows with two tabs open; in Chromium, Firefox, WebKit and a phone size | yes |
 | P5 | **OpenID conformance** | "Config OP" passes. Every "Basic OP" failure is listed with its cause; only two causes are allowed (PKCE required, `client_secret_post` refused). Any other failure is a fault to fix. See decision G1 in the [index](README.md#the-four-big-decisions) | yes |
 | P6 | **Checklists:** RFC 9700, RFC 10017, ASVS 5 level 2 (chapter 10, plus the authentication, session and token chapters) | Every item is met with a link to the test, or not applicable with a reason | yes |
-| P7 | **Race tests** | Code, refresh, Allow, disconnect, disable, password change, and CKAuth's own session renewal and sign-out against each other: 100 rounds each, no survivor, no deadlock | yes |
+| P7 | **Race tests** | Code, refresh, Allow, disconnect, disable, password change, account deletion, and CKAuth's own session renewal and sign-out against each other: 100 rounds each, no survivor, no deadlock | yes |
 | P8 | **Generated input** (`fast-check`) on addresses, PKCE values, scopes, the Basic header, `state`, `nonce`, hints and origins | 10,000 cases each: no crash, no `500`, no wrong accept | yes |
 | P9 | **Mutation testing** (Stryker: a tool breaks the code in many small ways and sees whether a test notices) on `src/app/oauth/` and `src/app/oidc/` | At least 90% caught, and **every** survivor in client login, PKCE, address, signature or grant checks killed or explained | yes |
 | P10 | **Scans:** CodeQL, secret scanning, `pnpm audit`, OWASP ZAP baseline | No open high or critical finding | yes |
@@ -51,3 +51,4 @@ any blocker is red, any blocker was skipped, or a result can't be reproduced fro
 | Q9 | P9 (mutation testing) finds the tests that are wrong in two ways. Expect some: 3 of 31 breaks survived at first in spec 03 |
 | Q10 | `scripts/checks/caddy.test.js` is skipped where Caddy isn't installed, CI included. Run it here with `CADDY_BIN` set, or install Caddy in CI. List every skipped test in the result |
 | Q7 | P14 also starts the API with each secret setting broken, and searches those logs |
+| Q12 | P7 includes pairs that delete the same rows. Force the bad order with a held lock, as `test/connected-apps.test.ts` does: luck rarely finds a deadlock |

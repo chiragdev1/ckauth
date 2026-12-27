@@ -41,6 +41,12 @@ function describeEvent(event: ActivityEvent, focusId: string | null): Described 
   return described
 }
 
+// why an app lost its permission; pressing Disconnect on the dashboard (reason "user") needs no explanation
+const disconnectReasons: Record<string, string> = {
+  password_changed: ' by changing their password',
+  password_reset: ' by resetting their password',
+}
+
 function describeAction(event: ActivityEvent): Described {
   const detail = (key: string) => (event.details?.[key] === undefined ? undefined : String(event.details[key]))
   // a live account by first name; a deleted one's join is null, so its email comes from the event itself
@@ -63,7 +69,7 @@ function describeAction(event: ActivityEvent): Described {
     case 'account_deleted': return { tone: 'danger', Icon: UserX, actor, verb: 'deleted their own account', target: null }
     case 'admin_reauth': return { tone: 'neutral', Icon: ShieldCheck, actor, verb: 'confirmed their admin password', target: null }
     case 'admin_reauth_failed': return { tone: 'warn', Icon: ShieldX, actor, verb: 'entered a wrong admin password', target: null }
-    case 'consent_revoked': return { tone: 'neutral', Icon: History, actor, verb: event.details?.reason === 'password_reset' ? 'disconnected an app by resetting their password' : 'disconnected an app by changing their password', target: null }
+    case 'consent_revoked': return { tone: 'neutral', Icon: History, actor, verb: `disconnected an app${disconnectReasons[detail('reason') ?? ''] ?? ''}`, target: null }
     case 'user_invited': return { tone: 'good', Icon: UserPlus, actor, verb: 'invited', target }
     case 'user_deleted': return { tone: 'danger', Icon: Trash2, actor, verb: 'deleted', target }
     case 'role_changed': return { tone: 'warn', Icon: ShieldCheck, actor, verb: 'made', target, extra: detail('role') === 'admin' ? ' an admin' : ' a regular user' }

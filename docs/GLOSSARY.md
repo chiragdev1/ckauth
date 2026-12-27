@@ -275,6 +275,8 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 
 **Race condition.** A bug that appears only when two requests arrive at almost the same moment and interfere with each other.
 
+**Deadlock.** Two transactions each hold a row the other one needs, so neither can go on. The database notices and ends one of them with an error. Taking locks in the same order everywhere prevents it.
+
 **Check-then-act.** Reading a value, then deciding what to write based on it. Between the read and the write, another request can change the value, so this pattern causes race conditions.
 
 **Conditional UPDATE.** An `UPDATE … WHERE …` that changes a row only if a condition still holds, and reports whether it did. The database itself decides which request wins.

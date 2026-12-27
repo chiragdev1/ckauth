@@ -1,31 +1,37 @@
 import type { Request } from 'express'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull, type SQL } from 'drizzle-orm'
 
-import { oauthConsentsTable, oauthRefreshTokensTable } from '../../db/schema.js'
+import { oauthCodesTable, oauthConsentsTable, oauthRefreshTokensTable, usersTable } from '../../db/schema.js'
 import { recordEvent } from '../auth/utils/audit.js'
 import { auditActions } from '../auth/utils/constants.js'
 import type { Executor } from '../auth/utils/sessions.js'
 
-// every way an app's access ends early: the app throws its token away (/oauth/revoke), a copied token shows up, or the
-// account's password changes
+// every way an app's access ends early: the app throws its token away (/oauth/revoke), a copied token shows up, the person
+// disconnects it, or the account's password changes
 
 export type GrantKind = 'authorization_code' | 'refresh_token'
 export type TokenFamily = {familyId: string, userId: string, clientId: string}
 export type ReuseReport = {userId: string, clientId: string, revoked: number}
 
-// every refresh token of one family. repeated until nothing is left, because one delete sees only the rows that existed
-// when it started: a refresh running at the same moment makes it wait for the old token, and the new one the refresh just
-// added would survive. each repeat sees what was committed meanwhile, and a refresh still running holds its old token's
-// row, which the delete waits for, so a delete that finds nothing means the family is gone
-export async function deleteFamily(tx: Executor, familyId: string) {
+// deletes these refresh tokens, repeated until nothing is left, because one delete sees only the rows that existed when it
+// started: a refresh running at the same moment makes it wait for the old token, and the new one the refresh just added
+// would survive. each repeat sees what was committed meanwhile, and a refresh still running holds its old token's row,
+// which the delete waits for, so a delete that finds nothing means they are gone
+// at least one condition, by its type: a delete without any would sign everyone out of every app
+async function deleteUntilGone(tx: Executor, ...which: [SQL, ...SQL[]]) {
   let total = 0
   let deleted: number
   do {
-    const result = await tx.delete(oauthRefreshTokensTable).where(eq(oauthRefreshTokensTable.familyId, familyId))
+    const result = await tx.delete(oauthRefreshTokensTable).where(and(...which))
     deleted = Number(result.rowCount)
     total += deleted
   } while(deleted > 0)
   return total
+}
+
+// every refresh token of one family
+export async function deleteFamily(tx: Executor, familyId: string) {
+  return deleteUntilGone(tx, eq(oauthRefreshTokensTable.familyId, familyId))
 }
 
 // a used code or refresh token presented again, or a refresh token presented by an app it wasn't issued to: someone
@@ -58,4 +64,27 @@ export async function revokeAllApps(tx: Executor, req: Request, userId: string, 
     await recordEvent(tx, req, {action: auditActions.CONSENT_REVOKED, actorId: userId, targetId: userId, details: {clientId, reason}})
   }
   return consents.length
+}
+
+// the person disconnects one app from their dashboard (docs/specs/05): its consent, its codes nobody has redeemed yet and
+// its refresh tokens go, with one event. with no
+// consent there is nothing to withdraw, and nothing is recorded.
+// - deleting the consent is what cuts the app off: everything it holds names that consent's grant id. an Allow or a second
+//   disconnect running now holds the consent's row, so this waits for it and then sees how it ended
+// - codes before tokens: a redemption running now holds its code's row, so by the time the tokens are deleted, the ones it
+//   made are there to be found. used codes stay for a day, as always, to recognise one that was copied
+// - the sub stays (C6), so a person who comes back finds the same account in the app
+export async function disconnectApp(tx: Executor, req: Request, userId: string, clientId: string) {
+  // deleting the account removes the same rows in another order (the foreign keys': codes, then consents). holding the
+  // user's row makes the two take turns; without it each could wait for the other, and postgres would end one with an error
+  await tx.select({id: usersTable.id}).from(usersTable).where(eq(usersTable.id, userId)).for('key share')
+  const [withdrawn] = await tx.delete(oauthConsentsTable)
+    .where(and(eq(oauthConsentsTable.userId, userId), eq(oauthConsentsTable.clientId, clientId)))
+    .returning({clientId: oauthConsentsTable.clientId})
+  if(!withdrawn) {
+    return
+  }
+  await tx.delete(oauthCodesTable).where(and(eq(oauthCodesTable.userId, userId), eq(oauthCodesTable.clientId, clientId), isNull(oauthCodesTable.usedAt)))
+  await deleteUntilGone(tx, eq(oauthRefreshTokensTable.userId, userId), eq(oauthRefreshTokensTable.clientId, clientId))
+  await recordEvent(tx, req, {action: auditActions.CONSENT_REVOKED, actorId: userId, targetId: userId, details: {clientId: withdrawn.clientId, reason: 'user'}})
 }

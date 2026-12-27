@@ -96,6 +96,10 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
   → The family delete repeats until it finds nothing; "Allow" checks its session inside the transaction and holds it (`FOR KEY SHARE`), and the password change deletes sessions before consents, so it waits for an Allow still running; a theft no longer holds the presented token's row while it deletes the rest of the family.
   **Rule:** one `DELETE` misses rows committed while it waits, so repeat it until it deletes nothing. Check that a session is still alive inside the transaction that depends on it. Never hold one row of a group while deleting the rest of it: two requests doing that wait for each other.
 
+- **Two deletes of the same rows in a different order (spec 05).** Deleting an account removes an app's codes and then its consents, because that is the order the foreign keys were made in. Disconnecting an app removed the consent first. At the same moment, each held what the other needed: a deadlock, and one of them failed.
+  → Disconnecting first holds the person's row (`FOR KEY SHARE`), which deleting the account also needs, so they take turns. A test holds a lock of its own to force the bad order.
+  **Rule:** a cascade is a delete too. Before adding a second way to delete the same rows, find every other one and either use the same order or lock one shared row first.
+
 ## File uploads
 
 - **Trusting the client.** The browser-reported file type and extension can be anything.
@@ -159,6 +163,10 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **"14 days" was really 15, and forever if backups broke.** `find -mtime +14` means *more than* 14 whole days, and cleanup ran only after a successful dump. A test with 10-, 15- and 20-day-old copies passed; a 14-day-23-hour one showed it.
   → Keep fewer days than promised, and clean up whether or not the dump worked.
   **Rule:** test a limit just inside and just outside its edge, and never make deletion depend on something else succeeding.
+
+- **Drizzle's `$onUpdate` also runs on insert** when the column has no default. A consent nobody had changed carried a "last changed" date, a few milliseconds off its creation date, and the dashboard would have shown it.
+  → The insert sets the column to `null` itself, tested through the real consent screen.
+  **Rule:** when a nullable "updated at" column starts to be shown to people, check what the first save writes.
 
 ## Testing
 

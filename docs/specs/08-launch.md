@@ -14,7 +14,7 @@ Turn `OIDC_ENABLED` on in production, safely and reversibly, with words that mat
 | B2 | The owner's accounts have a strong second factor: inbox, registrar, GitHub, hosting panel, mail, backups. Branch protection is on |
 | B3 | The signing key and the encryption key are in an offline copy, and neither matches staging's |
 | B4 | **Privacy Policy and Terms** say what each scope shares, name every registered app, how to disconnect, that apps keep what they received, and how long things are kept. Their date is new |
-| B5 | **Developer docs:** a quickstart for a server app, a browser app and a mobile app; every error; what to check in an ID token; refresh one at a time per session; that apps on `127.0.0.1` or a private scheme ask for consent every time; the limits, and what a `429` means; compare `sub`; treat the access token as opaque; the Beta note |
+| B5 | **Developer docs:** a quickstart for a server app, a browser app and a mobile app; every error; what to check in an ID token; refresh one at a time per session; that a person can disconnect the app at any moment (`invalid_grant` or a `401`), and what to do then: end the session, ask them to sign in again, and delete their data if they ask; that apps on `127.0.0.1` or a private scheme ask for consent every time; the limits, and what a `429` means; compare `sub`; treat the access token as opaque; the Beta note |
 | B6 | `SECURITY.md` with private reporting on, and `/.well-known/security.txt` (RFC 9116) with a contact and an expiry under a year away |
 | B7 | **Alerts** that were each seen to fire: reused tokens, a spike of `invalid_client` or `5xx` on `/oauth/*`, the key list unreachable from outside, the admin code lockout |
 | B8 | **Runbooks**, each practised once: switch off, disable one app, leaked client secret, leaked signing key, and the legal clocks for a breach (CERT-In 6 hours, Data Protection Board 72 hours) |
@@ -32,7 +32,7 @@ Turn `OIDC_ENABLED` on in production, safely and reversibly, with words that mat
 | 4 | First outside app, with written terms | Decision G3 (access-token format) has had its second look, the app is in the policy, its owner integrated from the docs | the owner needed undocumented help: fix the docs first |
 | 5 | Announce: home page, search text, articles | A week of step 4 without trouble | |
 
-**Switching off:** set `OIDC_ENABLED=false`, then `docker compose up -d api`. Apps can't sign anyone in, refresh or read profiles; people already inside an app stay until its own session ends. CKAuth's own sign-in is untouched. Nothing is deleted, so switching on again resumes.
+**Switching off:** set `OIDC_ENABLED=false`, then `docker compose up -d api`. Apps can't sign anyone in, refresh or read profiles; people already inside an app stay until its own session ends. CKAuth's own sign-in is untouched. People can still see and disconnect their apps on the dashboard. Nothing is deleted, so switching on again resumes.
 
 ## It must not
 
@@ -63,3 +63,4 @@ When every exit criterion in decision G4 of the [index](README.md#the-four-big-d
 | Q7 | B3 and step 2: a key with a mistake turns the feature off with one log line, so look for that line |
 | Q11 | On 27 Dec 2026 two merges close together cancelled a waiting deploy, and re-running the older one put the API back a version. B11 and step 1 come from that |
 | 02 | `check-live-headers.js` runs after each deploy and says whether Sign in with CKAuth is on, off or half on. Read that line in step 2 |
+| 05 | Step 1: with the switch off, a dashboard without apps shows no "Connected apps" card. In step 2 it appears, empty |
