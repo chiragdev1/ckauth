@@ -22,7 +22,7 @@ This guide takes you from an empty Hostinger VPS to CKAuth running at **`https:/
   9. [Check everything works](#step-9-check-everything-works)
   10. [Turn on backups](#step-10-turn-on-backups)
   11. [Turn on uptime checks](#step-11-turn-on-uptime-checks)
-- **[Part C: Everyday operations](#part-c-everyday-operations)**: deploying, rolling back, settings, **changing the email domain**, secrets, migrations, **admins**, logs, restoring, other sites, **resource budget and capacity**, server updates
+- **[Part C: Everyday operations](#part-c-everyday-operations)**: deploying, rolling back, settings, **changing the email domain**, secrets, **Sign in with CKAuth's runbooks**, migrations, **admins**, logs, restoring, other sites, **resource budget and capacity**, server updates
 - [Part D: Troubleshooting](#part-d-troubleshooting)
 - [Part E: Reference](#part-e-reference)
 
@@ -649,6 +649,125 @@ Don't wait and don't keep the old key: whoever has it can sign in to other sites
 
 Sign-ins at apps fail until each app fetches the new list. That's the price of stopping the thief at once.
 
+### Sign in with CKAuth: when something goes wrong
+
+A **runbook** is a written list of steps for a bad moment, so nobody has to think them up then. These are for [Sign in with CKAuth](OIDC.md), where other sites let people sign in with their CKAuth account.
+
+> ⚠️ **None of these has been practised yet.** Each one must be run once on **staging** (a copy of the live setup, used only for trying things out) before Sign in with CKAuth is opened.
+
+**First, every time: save the logs.** A settings change replaces the API's container, and its logs go with it. In `/opt/ckauth`, on the 🖥️ VPS:
+
+```bash
+cd /opt/ckauth
+(umask 077; docker compose logs --no-color api > ~/api-logs-$(date +%F-%H%M).txt)    # only you can read it
+```
+
+The file holds IP addresses and user IDs, so keep it private and delete it when the matter is closed. Write down the time you noticed the problem: the [legal deadlines](#a-personal-data-breach-the-legal-deadlines) count from it.
+
+| What happened | Go to |
+|---|---|
+| Something is wrong and you don't know what yet | [Switch it all off](#switch-sign-in-with-ckauth-off) |
+| One app misbehaves, was broken into, or its owner asks | [Switch one app off](#switch-one-app-off) |
+| An app's client secret was seen by someone else | [A leaked client secret](#a-leaked-client-secret) |
+| CKAuth's signing key was seen by someone else | [A leaked signing key](#a-leaked-signing-key) |
+| Someone's personal data was seen, taken or lost | [The legal deadlines](#a-personal-data-breach-the-legal-deadlines), after containing it |
+
+#### Switch Sign in with CKAuth off
+
+🖥️ VPS, in `/opt/ckauth`, after saving the logs:
+
+```bash
+sed -i 's/^OIDC_ENABLED=.*/OIDC_ENABLED=false/' api.env
+grep -c '^OIDC_ENABLED=false$' api.env       # prints 1. 0 means the line was never there, so it was already off
+docker compose up -d api
+```
+
+**What stops:** no app can sign anyone in, renew its tokens, read a profile or revoke a token. The public addresses under `/oauth/` and `/.well-known/openid-configuration` and `jwks.json` answer `404` (not found).
+
+**What still works:** signing up and in to CKAuth itself, the dashboard with **Connected apps**, and `/admin/apps`. People already signed in to an app stay signed in there until that app ends its own session: CKAuth can't reach into another site.
+
+> **Off isn't cancelled.** Nothing is deleted. When you switch it on again, tokens that haven't expired work again. So before switching on, switch off any app you don't trust (next runbook), which does cancel its tokens.
+
+**Check it worked:**
+
+```bash
+for path in /.well-known/openid-configuration /.well-known/jwks.json /oauth/authorize /oauth/userinfo; do
+  curl -s -o /dev/null -w "%{http_code} $path\n" "https://ckauth.chiragdev.com$path"
+done                                                                            # every line starts with 404
+curl -s -o /dev/null -w '%{http_code}\n' https://ckauth.chiragdev.com/api/health   # 200: the rest still works
+```
+
+To switch it on again, set the line back to `OIDC_ENABLED=true` and run `docker compose up -d api`.
+
+#### Switch one app off
+
+1. Save the logs.
+2. Sign in as an admin, open `/admin/apps`, and on the app choose **Switch off**, then **Yes, switch off**. It may ask for your password and a new code.
+
+At once, the app can sign nobody in, and every code, access token and refresh token it holds stops working. People's permissions are kept, so switching it on again doesn't ask them again. Other apps aren't touched.
+
+**What it can't do:** end the app's own sessions, or take back data the app already received. Tell the app's owner. If people's data is at risk, follow [the legal deadlines](#a-personal-data-breach-the-legal-deadlines).
+
+**If you can't sign in as an admin,** [switch it all off](#switch-sign-in-with-ckauth-off).
+
+**Check it worked** (the client ID is on the app's row in `/admin/apps`):
+
+```bash
+curl -s -o /dev/null -w '%{redirect_url}\n' 'https://ckauth.chiragdev.com/oauth/authorize?client_id=CLIENT_ID'
+```
+
+The link it prints ends with `error=invalid_client`. For an app that's still on, it ends with `error=invalid_redirect_uri`, because no address was given. The activity log also gets an `app_disabled` entry.
+
+#### A leaked client secret
+
+A **client secret** is the password an app's server uses with CKAuth. On its own it signs nobody in: a thief also needs a sign-in code or a refresh token belonging to the app. Replace it anyway, at once. Browser and mobile apps have no secret.
+
+1. Save the logs.
+2. **If the app's server itself was broken into,** [switch the app off](#switch-one-app-off) first. That cancels every token it holds.
+3. On `/admin/apps`, choose **New secret**, then **Not at all** (the old secret stops immediately), then **Renew the secret**. Give the new one to the app's owner privately, not in a ticket or a chat others can read. It's shown once.
+4. If you switched the app off, switch it on once its owner has fixed the server.
+
+**What still works:** CKAuth and every other app. This app can't sign anyone in or renew tokens until it has the new secret.
+
+**Check it worked,** with the app switched on:
+
+```bash
+read -rs SECRET      # paste the OLD secret and press Enter: it isn't shown, or kept in the shell's history
+curl -s -u "CLIENT_ID:$SECRET" -d grant_type=refresh_token -d refresh_token=check https://ckauth.chiragdev.com/oauth/token; echo
+unset SECRET
+```
+
+The old secret answers `invalid_client`. The new one answers `invalid_grant`: the secret was accepted and the made-up token refused.
+
+Also look for stolen refresh tokens being replayed: `docker compose logs api | grep 'oauth token reuse detected'`.
+
+#### A leaked signing key
+
+Follow [If the key has leaked](#if-the-key-has-leaked), under "Changing the OIDC signing key". It has the steps and the check.
+
+- **What still works:** signing in to CKAuth itself, which uses different secrets. Sign-ins at apps fail until each app fetches the new key list.
+- **Switching Sign in with CKAuth off isn't enough.** An app keeps its copy of the old public key until it fetches the list again, so every app's owner has to be told. If you can't make a new key at once, switch off first, then change the key.
+
+#### A personal data breach: the legal deadlines
+
+A **personal data breach** is personal data being seen, changed, taken or lost by someone who shouldn't have, or by accident. This is a summary to act on, **not legal advice**: get advice from a lawyer for a real one.
+
+**Order:** contain it (the runbooks above), keep the evidence, then report. Keep the saved logs, and copy the activity log:
+
+```bash
+(umask 077; docker compose exec -T db psql -U ckauth -c "copy (select * from audit_events order by id) to stdout with csv header" > ~/activity-log-$(date +%F).csv)
+```
+
+| Tell | By when | What they need |
+|---|---|---|
+| **CERT-In** (India's national team for computer emergencies): `incident@cert-in.org.in`, phone 1800-11-4949, fax 1800-11-6969 | Within **6 hours** of noticing | What happened and when you noticed, the system affected, and what you've done. Its directions list the incidents that must be reported (data breach, data leak and unauthorised access among them); the form is at [cert-in.org.in](https://www.cert-in.org.in). Send what you know by then |
+| **Each person affected** | Without delay | What happened, what it may mean for them, what you're doing, what they can do, and who to contact |
+| **Data Protection Board of India** | At once, then in full within **72 hours** | At once: what it is, how big, when and where, and the likely effect. Within 72 hours: the updated facts, why it happened, what reduces the harm, what you found about who did it, what stops it happening again, and a report of what you told people. The Board can allow longer if you ask in writing. Check its website for how to send it |
+
+The Board's deadlines come from the [DPDP Rules](GLOSSARY.md#growth-and-legal), and that part starts on **13 May 2027**. CKAuth's Privacy Policy already promises to tell affected people without undue delay, so do that now.
+
+**Check it's done:** each report has a sent copy, an acknowledgement or reference number if one comes, and its time written down next to the time you noticed.
+
 ### Database changes (migrations)
 
 Locally: edit `src/db/schema.ts` → `pnpm db:generate` → review the SQL in `drizzle/` → `pnpm db:migrate` → commit the migration folder along with the code. The API deploy applies it automatically, **before** the new API starts. If it fails, the old API keeps running.
@@ -766,7 +885,7 @@ docker compose logs --since 1d api | grep f9de846b-2052-4ccb         # one reque
 
 ### Restoring a backup
 
-> ⚠️ This **replaces** the current database with the backup's contents. It also undoes everything since that backup: deleted accounts come back, and changed passwords go back to the old ones. Steps 3 and 6 repair that.
+> ⚠️ This **replaces** the current database with the backup's contents. It also undoes everything since that backup: deleted accounts come back, changed passwords go back to the old ones, and so do withdrawn permissions, switched-off apps and old app secrets. Steps 3, 6 and 6b repair that.
 
 🖥️ VPS, in `/opt/ckauth`:
 
@@ -816,12 +935,49 @@ SQL
 
 The last query lists changes to redo by hand: roles and second factors with `manage-users` ([Admins](#admins)), and people whose email address went back to the old one. Accounts created since the backup are gone; those people sign up again.
 
+**6b. Repair Sign in with CKAuth.** Do this every time, even while it's switched off: a backup also brings back permissions people withdrew, apps you switched off, addresses you removed and old client secrets. With no apps registered, every count is 0.
+
+The file does this in one transaction:
+
+- deletes half-finished sign-ins, unused codes and refresh tokens, so no old one can be used
+- withdraws again the permissions withdrawn since the backup, and gives the rest a new ID, so no earlier access token works. Nobody who stayed allowed is asked again
+- switches off every app an admin registered or changed since the backup, and lists them
+
+A deploy doesn't copy the file, so fetch it from the server's clone of the code ([VPS-ACCESS.md](VPS-ACCESS.md#25-clone); on a new server, clone first):
+
+```bash
+git -C ~/Authentication pull --ff-only
+docker compose cp ~/Authentication/deploy/after-restore-oidc.sql db:/tmp/
+docker compose exec db psql -U ckauth -v ON_ERROR_STOP=1
+```
+
+Then, inside `psql`, give it the backup's date and time (the ones in step 3) and run it:
+
+```
+set ckauth.restored_to = '2026-12-14 02:30';
+\i /tmp/after-restore-oidc.sql
+```
+
+It prints how many rows each part changed, and the list of apps to check, and then **waits**: nothing is saved yet. Read the counts, copy the list somewhere, and type `commit;` to keep the changes, or `rollback;` to undo them. Then `\q`.
+
+**If the events are lost** (you skipped step 3), nobody can tell which permissions were withdrawn. Copy and run `after-restore-oidc-no-events.sql` instead, without the `set` line. It withdraws **every** permission and switches **every** app off: people are asked once more, which is better than sharing against their wishes.
+
 **7. Back online:**
 
 ```bash
 docker compose up -d api
 rm ~/events-since.tsv                                 # it holds personal data
 ```
+
+**8. Switch the apps back on, one at a time,** on `/admin/apps`. For each app step 6b listed:
+
+1. Compare the app with the changes in the list, and make them again: a removed address, a removed permission type (a **scope**), an old name. Removing a scope also takes it out of what everyone allowed. If a scope was removed and later added back, remove it, save, then add it again.
+2. **Give it a new secret** with **Not at all** if the app has one and the list shows `app_secret_rotated`: the restored secret is the old one, and the one its owner holds no longer works.
+3. Switch it on, unless its latest entry is `app_disabled`.
+
+An app marked **NOT in the backup** has to be registered again. It gets a new client ID, so its owner changes their settings. People keep the same ID (`sub`) at a website on the same host, if they had signed in to it before the backup. Anyone who first signed in after the backup, and everyone using an app installed on a device, gets a new `sub`: to the app they look like new users.
+
+After the lost-events file, check every app this way before switching it on, using the app owner's own record of its settings.
 
 **To restore from the off-site copy** (the server was lost, or its dumps are damaged), fetch a copy first, then follow the steps above. On a new server, first do step 10's item 2 with the **saved** password, and never run `restic init` again:
 
@@ -832,7 +988,7 @@ install -d -m 700 ~/ckauth-restore
 mv ~/ckauth-restore/opt/ckauth/backups/*.sql.gz /opt/ckauth/backups/
 ```
 
-Choose by date, from **before** the problem: `latest` may be a copy of the damage. The copy also holds that night's `.env` and `api.env`, in `~/ckauth-restore/opt/ckauth/`; on a new server, move them to `/opt/ckauth/`. Then delete `~/ckauth-restore`: it holds secrets.
+Choose by date, from **before** the problem: `latest` may be a copy of the damage. The copy also holds that night's `.env` and `api.env`, in `~/ckauth-restore/opt/ckauth/`; on a new server, move them to `/opt/ckauth/`. Before starting the API, check the Sign in with CKAuth lines in `api.env`: if the signing key was changed since that night, put today's key from your password manager in `OIDC_SIGNING_KEY` (an old key may be the leaked one), and check `OIDC_ENABLED` is what you want. Then delete `~/ckauth-restore`: it holds secrets.
 
 **Every quarter, prove a restore works.** Fetch an off-site copy as above, load it into a throwaway database, and count the users. Production isn't touched:
 
