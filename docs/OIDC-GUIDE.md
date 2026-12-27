@@ -595,4 +595,4 @@ Sign in with CKAuth is new. Its button and pages say **Beta**.
 - It has had no outside security test.
 - It runs on one small server.
 
-The full technical contract is in [API.md](API.md#sign-in-with-ckauth-beta), and the design in [OIDC.md](OIDC.md).
+Report a security problem privately, as [SECURITY.md](../SECURITY.md) says. The full technical contract is in [API.md](API.md#sign-in-with-ckauth-beta), and the design in [OIDC.md](OIDC.md).
