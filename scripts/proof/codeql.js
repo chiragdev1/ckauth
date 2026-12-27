@@ -1,6 +1,7 @@
 // counts codeql's findings of high or critical severity in the whole code, leaving out the ones explained below, which were
 // each read (docs/specs/07-proof.md, P10), and expecting exactly as many of each. the log is public, so it says how many are
-// left and never which: those are in the repo's private Security tab. runs in .github/workflows/proof.yml:
+// left and never which. to see which, run the Proof workflow by hand on the branch (gh workflow run proof.yml --ref <branch>): only
+// then, and on its weekly run, are they sent to the repo's private Security tab. runs in .github/workflows/proof.yml:
 //   node scripts/proof/codeql.js <the folder the analyze step wrote its .sarif files to>
 // the files and not github's list of alerts, which on a pull request holds only those in the lines it changes
 import { existsSync, readdirSync, readFileSync } from 'node:fs'

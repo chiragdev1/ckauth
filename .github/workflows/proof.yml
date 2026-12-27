@@ -196,7 +196,9 @@ jobs:
           pattern: mutation-*
       - run: node scripts/proof/mutation-score.js mutation
 
-  # github's own reader of the code (P10). what it finds is only in the repo's private Security tab
+  # github's own reader of the code (P10). on a pull request nothing is sent to github: it would write each new finding, with
+  # its file and line, on the public pull request. the count below still fails the job, and the top of scripts/proof/codeql.js says
+  # how to see which it is
   codeql:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -218,6 +220,7 @@ jobs:
       - uses: github/codeql-action/analyze@v4
         with:
           category: proof
+          upload: ${{ github.event_name == 'pull_request' && 'never' || 'always' }}
           output: ${{ runner.temp }}/codeql
       - name: No high or critical finding that isn't explained
         run: node scripts/proof/codeql.js "$RUNNER_TEMP/codeql"
