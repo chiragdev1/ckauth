@@ -73,5 +73,5 @@ oauthRouter.post('/revoke', tokenBody, rateLimits.oauthTokenPerIp, authenticateC
 // core 5.3.1 requires, both reading the token from the Authorization header only. not behind refuseCrossSite and reads no
 // cookie, like /token. the token is verified before the per-app limit counts it, and every failure answers in rfc 6750
 // §3's form (handleBearerFailure, on these routes only)
-oauthRouter.get('/userinfo', authenticateAccessToken, hideFromOtherOrigins, rateLimits.oauthUserinfoPerClient, userinfoController.handleUserinfo.bind(userinfoController), handleBearerFailure)
-oauthRouter.post('/userinfo', authenticateAccessToken, hideFromOtherOrigins, rateLimits.oauthUserinfoPerClient, userinfoController.handleUserinfo.bind(userinfoController), handleBearerFailure)
+oauthRouter.get('/userinfo', authenticateAccessToken, hideFromOtherOrigins, rateLimits.oauthUserinfoPerClientIp, userinfoController.handleUserinfo.bind(userinfoController), handleBearerFailure)
+oauthRouter.post('/userinfo', authenticateAccessToken, hideFromOtherOrigins, rateLimits.oauthUserinfoPerClientIp, userinfoController.handleUserinfo.bind(userinfoController), handleBearerFailure)

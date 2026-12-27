@@ -21,16 +21,37 @@ Staging and the demo app have their own plan, outside this repository.
 
 ## How a spec becomes code
 
-1. **Read one spec**, the files in its "Touches" and nothing else. That is what keeps a session small.
+1. **Read one spec**, "What building taught us" below, and the files in its "Touches". That is what keeps a session small.
 2. **Name the tests first:** each "Pass or fail" row becomes a `test.todo`.
 3. **Build** until every row passes and each test was seen to fail once.
 4. **If the code must differ, change the spec first**, with the reason.
-5. **Review** (`/security-review`, `/code-review`), then ship. Add "Built: date, PR" to the spec.
+5. **Review in rounds:** gaps against the spec, then bugs and security, then the fixes. At least two rounds, until one is clean. Say who did each: a session reviewing its own code misses what it assumed.
+6. **Carry it forward**, in the same pull request. Add "Built: date" and a "What building it taught" section to the spec. Turn each lesson into the strongest of these that fits: a check that runs by itself, a test, a question in the list below. Then **reread every spec not built yet** and correct the lines this one made untrue.
+
+`check-repo.js` fails if a built spec has no "What building it taught", or an unbuilt one no "Carried forward" (`scripts/checks/specs.js`).
 
 **A feature passes** when every row in its "Passes when" column is true, every "must not" holds, coverage of the OIDC code stays at 100%, and `pnpm check:pr` is green.
 **It fails** if any "Fails if" happens, even once in a hundred race rounds; if a test was never seen to fail; or if a rule was loosened to get there.
 
-**A new spec has:** goal, behaviour (numbered), what it must not do, pass or fail, touches, decisions with their alternatives, known limits, how to undo it.
+**A new spec has:** goal, behaviour (numbered), what it must not do, pass or fail, touches, decisions with their alternatives, known limits, how to undo it, and "Carried forward": its own answers to the questions below.
+
+## What building taught us
+
+Ask these of every spec, before building and again in review. Each comes from a real mistake, told in [LEARNINGS.md](../../LEARNINGS.md).
+
+| # | Ask | Because |
+|---|---|---|
+| Q1 | **Who else calls this?** When an action gets stronger, read every caller | Sign-out learned to match the session, and an automatic clean-up that called it began signing people out (01) |
+| Q2 | **What if two tabs do it at once**, or the same request arrives twice? | Two tabs renewing one session: one ended the other's (01) |
+| Q3 | **Can the caller tell the failures apart?** One code per cause it must handle differently | "Just renewed" and "over" were the same `401` (01) |
+| Q4 | **Who shares this limit's key**, and can a stranger use it up? Refuse before counting | Other sites could lock a visitor out of sign-in and sign-out (01, 02), and one person a whole app (after 02) |
+| Q5 | **When the check fails, is there still a way out?** | The sign-out page offered only "Try again" (01) |
+| Q6 | **Is anything used up before the refusal?** | Hiding an answer with CORS would still have spent the code (02) |
+| Q7 | **What if a setting is wrong or missing?** Only this feature stops, the log says why once, and never quotes the value | A parser's message would have logged part of a private key (03) |
+| Q8 | **What is already in progress when this changes?** An open page, a waiting request, a refresh | Waiting consents could still get codes nobody could redeem (03) |
+| Q9 | **Is each refusal test wrong in one way only**, and was it seen to fail? | A test stayed green with the rule removed, because its token was wrong twice (03) |
+| Q10 | **Did the test really run, as a real browser would?** A skipped test proves nothing | An extra header made one browser behave differently, and the Caddy test is skipped in CI (02) |
+| Q11 | **Is what is live what was merged?** | A re-run of an older deploy put the API back a version (27 Dec 2026) |
 
 ## The four big decisions
 

@@ -82,3 +82,9 @@ The OIDC addresses answer at `https://ckauth.chiragdev.com`, apps that run in th
 
 **Known limit:** silent sign-in in a hidden iframe doesn't work, because browsers don't send the session cookie there. The docs point to refresh tokens, one refresh at a time: two tabs refreshing at once look like a stolen token. The planned grace period for browser apps stays on the roadmap, after the Beta.
 **Undo:** the switch, or the previous `ckauth.caddy`.
+
+## What building it taught
+
+- **A new kind of caller changes old rules.** The limits were right for servers and wrong once pages could call (Q4). R11a wasn't in the draft. The per-app limits were still wrong when this shipped, and were fixed the same day.
+- **CORS hides an answer; it doesn't stop the request.** The refusal had to come before the code is spent (Q6).
+- **A list kept in three files needs a check that compares them**, and the live site needs one that says "on", "off" or "half on" (Q11).
