@@ -420,8 +420,9 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
   breaks the real files. `caddy.test.js` runs both real caddy files in front of a stand-in api, only when `caddy` is on the PATH or
   in `CADDY_BIN` (skipped otherwise); `live-headers.test.js` breaks a stand-in site for `check-live-headers.js`.
 - Proof (spec 07): `scripts/checks/oidc-proof.js` (every rule in OIDC.md's "Proof of the rules" and every spec row in OIDC-PROOF.md
-  names a test that exists and runs; renaming a test means renaming it there), `unlimited-routes.js` (every route without a limiter, with its
-  reason), both called from `check-repo.js`; `proof-answers.js` (what counts as an explained CodeQL finding or a known conformance failure).
+  names a test that exists and runs; renaming a test means renaming it there), `unlimited-routes.js` (every route without a limiter before its
+  handler, listed by router, method and path with its reason; no `.use()` on a router but admin's guard; `src/app/index.ts` mounts only
+  its `MOUNTS`, each router from a `routes.ts` that was read, so a new mount is added there), both called from `check-repo.js`; `proof-answers.js` (what counts as an explained CodeQL finding or a known conformance failure).
 - Backups: `deploy/backup.sh` (dump → restic upload → cleanup by date → check → heartbeat); tests with stand-in commands in
   `scripts/checks/backup.test.js`.
   A false positive: fix the detector and add the name to the test's "left alone" list; never add an exemption.
