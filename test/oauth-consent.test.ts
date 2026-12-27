@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import { beforeEach, describe, test } from 'node:test'
+import pg from 'pg'
 import { eq, sql } from 'drizzle-orm'
 
 import { db } from '../src/db/index.js'
@@ -342,6 +343,28 @@ describe('POST /oauth/requests/:id/consent', () => {
     assert.deepEqual([requests.length, codes.length, consents.length], [1, 0, 0])
     const cancel = await browser.post(`/oauth/requests/${id}/consent`, {allow: false})
     assert.equal(redirectOf(cancel).searchParams.get('error'), 'access_denied')
+  })
+})
+
+describe('allow while something else locks the person first', () => {
+  // setting up an admin's second factor and deleting the account lock the person, then end the sessions. an allow that held
+  // its session before asking for the person would block the first of those for good, and postgres would fail one of them
+  test('the two take turns: the sessions go, and the allow is told so', async () => {
+    const {browser, user, id} = await consentStart()
+    const other = new pg.Client({connectionString: process.env.DATABASE_URL})
+    await other.connect()
+    try {
+      await other.query('begin')
+      await other.query('select 1 from users where id = $1 for update', [user.id])
+      const allowing = browser.post(`/oauth/requests/${id}/consent`, {allow: true})
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      await other.query('delete from sessions where user_id = $1', [user.id])
+      await other.query('commit')
+      // the request belonged to that session, so it went with it
+      await assertRefused(await allowing, 401, (await rows()).requests.length)
+    } finally {
+      await other.end()
+    }
   })
 })
 

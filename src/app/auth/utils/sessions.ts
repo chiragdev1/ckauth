@@ -3,7 +3,8 @@ import type { Request, Response } from 'express'
 import { and, desc, eq, lt, notInArray, or } from 'drizzle-orm'
 
 import { db } from '../../../db/index.js'
-import { sessionsTable } from '../../../db/schema.js'
+import { sessionsTable, userTotpTable } from '../../../db/schema.js'
+import { ApiError } from '../../../utils/api-error.js'
 import { cookieOptions } from './constants.js'
 import { generateAccessToken, generateRefreshToken, getTokenExpiry, sessionOfRefreshToken } from './jwt-token.js'
 import { hashToken } from './tokens.js'
@@ -24,8 +25,9 @@ export function describeClient(req: Request) {
 }
 
 // a new row and a new pair of tokens. both carry the session id: ending the session ends the access token too, and a refresh
-// token that was just replaced can still sign its own session out (endBrowserSession)
-export async function startSession(executor: Executor, userId: string, req: Request) {
+// token that was just replaced can still sign its own session out (endBrowserSession).
+// mfaVerifiedAt: when a code was accepted for it, or null. never left out, so every caller has decided
+export async function startSession(executor: Executor, userId: string, req: Request, mfaVerifiedAt: Date | null) {
   const id = crypto.randomUUID()
   const refreshToken = generateRefreshToken({userId, sid: id})
   const expiresAt = getTokenExpiry(refreshToken)
@@ -35,6 +37,7 @@ export async function startSession(executor: Executor, userId: string, req: Requ
     userId,
     refreshTokenHash: hashToken(refreshToken),
     expiresAt,
+    mfaVerifiedAt,
     ...describeClient(req),
   }).returning({id: sessionsTable.id})
 
@@ -42,9 +45,21 @@ export async function startSession(executor: Executor, userId: string, req: Requ
     throw new Error('Could not create session')
   }
 
+  // the last word, whoever calls: an account with a second factor gets no session without it, not even when it was set up
+  // a moment ago. after the insert, which waits for enrolling to finish (its foreign key locks the person's row)
+  if(!mfaVerifiedAt && await hasSecondFactor(executor, userId)) {
+    throw new ApiError(403, 'Sign in again with the code from your authenticator app', 'MFA_REQUIRED')
+  }
+
   await pruneSessions(executor, userId)
 
   return {sessionId: session.id, accessToken: generateAccessToken({userId, sid: session.id}), refreshToken}
+}
+
+// an admin's second factor (docs/specs/06-admin-mfa.md)
+export async function hasSecondFactor(executor: Executor, userId: string) {
+  const [factor] = await executor.select({userId: userTotpTable.userId}).from(userTotpTable).where(eq(userTotpTable.userId, userId))
+  return factor !== undefined
 }
 
 // drops expired sessions, then all but the most recently used MAX_SESSIONS_PER_USER

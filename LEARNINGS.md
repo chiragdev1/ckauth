@@ -353,6 +353,13 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
   → Back to automatic layout.
   **Rule:** uneven table spacing is a content problem first. Balance what each column holds before reaching for widths.
 
+- **An error appeared as the button moved away.** The code box on the sign-in page is focused when it opens. Clicking "Use a different account" left the empty box first, which showed an error above the link and pushed it from under the pointer, so the click did nothing.
+  → The box no longer checks itself when it is left, only on "Sign in". A browser test clicks the link.
+  **Rule:** a check that runs when a field is left also runs on every click elsewhere. If its message moves the page, the click can miss.
+- **Two pieces of code both sent the person on after sign-in.** The guard that keeps signed-in people off `/sign-in` acted before the form did, and sent them to the dashboard instead of the page they came from.
+  → The guard now knows about that page too.
+  **Rule:** when a guard and a page can both redirect, give the decision one source, and test the whole journey rather than the page.
+
 ## Process
 
 - **The same validation block was pasted into 16 handlers**, along with three copies of the "safe user fields" select and five of the token hash. The frontend parses that validation message to place field errors, and the field list decides what a client may see, so one copy drifting would have broken forms or leaked a column.

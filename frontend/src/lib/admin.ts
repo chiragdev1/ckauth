@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, type User } from './api.ts'
+import { api, ApiRequestError, type User } from './api.ts'
 import { describeError } from './validation.ts'
 
 // the fields GET /admin/users returns (docs/API.md); the same as /auth/me plus when and on how many devices they're signed in
@@ -18,6 +18,9 @@ export type AdminStats = {
   referrals: { source: string, visits: number, signUps: number, verified: number }[]
 }
 
+// why the api keeps every admin page shut: no second factor yet, or a session that was started without a code
+export type AdminLock = 'MFA_ENROLL_REQUIRED' | 'MFA_REQUIRED'
+
 type Page<K extends string, T> = Record<K, T[]> & { pagination: { page: number, limit: number, total: number } }
 
 export const ADMIN_PAGE_SIZE = 20
@@ -32,6 +35,7 @@ export function useAdminData() {
   const [stats, setStats] = useState<AdminStats | null>(null)
   const [list, setList] = useState<Page<'users', AdminUser> | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [locked, setLocked] = useState<AdminLock | null>(null)
   const [loading, setLoading] = useState(true)
   const [version, setVersion] = useState(0)
 
@@ -66,7 +70,9 @@ export function useAdminData() {
       setList(usersResponse.data)
       setError(null)
     }, caught => {
-      if(!cancelled) setError(describeError(caught).formError ?? 'Could not load users, please try again')
+      if(cancelled) return
+      if(caught instanceof ApiRequestError && (caught.code === 'MFA_ENROLL_REQUIRED' || caught.code === 'MFA_REQUIRED')) setLocked(caught.code)
+      setError(describeError(caught).formError ?? 'Could not load users, please try again')
     }).finally(() => {
       if(!cancelled) setLoading(false)
     })
@@ -82,7 +88,7 @@ export function useAdminData() {
   return {
     stats, users: list?.users ?? [], total, page, totalPages, setPage,
     search, setSearch: setSearchText, searching: appliedSearch !== '',
-    loading, error, reload,
+    loading, error, locked, reload,
   }
 }
 
@@ -116,8 +122,11 @@ export const activityActions = {
   avatar_changed: 'Photo changed',
   sessions_revoked: 'Devices signed out',
   account_deleted: 'Deleted own account',
-  admin_reauth: 'Admin password confirmed',
+  admin_reauth: 'Admin password and code confirmed',
   admin_reauth_failed: 'Wrong admin password',
+  mfa_enrolled: 'Sign-in code set up',
+  mfa_failed: 'Wrong sign-in code',
+  mfa_locked: 'Sign-in codes locked',
   user_invited: 'User invited',
   user_deleted: 'User deleted',
   role_changed: 'Role changed',

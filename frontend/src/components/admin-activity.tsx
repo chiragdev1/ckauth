@@ -67,9 +67,12 @@ function describeAction(event: ActivityEvent): Described {
     // an email change is how an account takeover locks the owner out, so it stands out
     case 'email_changed': return { tone: 'warn', Icon: AtSign, actor, verb: 'changed their email', target: null, extra: detail('previousEmail') ? ` (was ${detail('previousEmail')})` : '' }
     case 'account_deleted': return { tone: 'danger', Icon: UserX, actor, verb: 'deleted their own account', target: null }
-    case 'admin_reauth': return { tone: 'neutral', Icon: ShieldCheck, actor, verb: 'confirmed their admin password', target: null }
+    case 'admin_reauth': return { tone: 'neutral', Icon: ShieldCheck, actor, verb: 'confirmed their admin password and code', target: null }
     case 'admin_reauth_failed': return { tone: 'warn', Icon: ShieldX, actor, verb: 'entered a wrong admin password', target: null }
     case 'consent_revoked': return { tone: 'neutral', Icon: History, actor, verb: `disconnected an app${disconnectReasons[detail('reason') ?? ''] ?? ''}`, target: null }
+    case 'mfa_enrolled': return { tone: 'warn', Icon: ShieldCheck, actor, verb: `${event.details?.replaced ? 'replaced' : 'set up'} the sign-in code for`, target }
+    case 'mfa_failed': return { tone: 'warn', Icon: ShieldAlert, actor: null, verb: 'Right password but wrong sign-in code for', target }
+    case 'mfa_locked': return { tone: 'danger', Icon: ShieldX, actor: null, verb: 'Five wrong sign-in codes in a row for', target }
     case 'user_invited': return { tone: 'good', Icon: UserPlus, actor, verb: 'invited', target }
     case 'user_deleted': return { tone: 'danger', Icon: Trash2, actor, verb: 'deleted', target }
     case 'role_changed': return { tone: 'warn', Icon: ShieldCheck, actor, verb: 'made', target, extra: detail('role') === 'admin' ? ' an admin' : ' a regular user' }

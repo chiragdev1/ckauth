@@ -36,7 +36,7 @@ The repo also contains the **CKAuth web app** in [`frontend/`](frontend/) (React
 - **Email verification** with single-use links that expire after 15 minutes, sent through [Resend](https://resend.com).
 - **Session handling** with short-lived access tokens and refresh tokens that are replaced on every use, both stored in `httpOnly` cookies.
 - **Password management:** forgot password, reset password and change password.
-- **Roles and an admin panel:** every account is a `user` or an `admin`. Admins can search, invite and delete users at `/admin`, after confirming their password. Invited people choose their own password from an emailed link. Admins themselves are made and removed only from the server (`pnpm admin`), never through the website.
+- **Roles and an admin panel:** every account is a `user` or an `admin`. Admins can search, invite and delete users at `/admin`, after signing in with a password **and a six-digit code from an authenticator app** ([MFA](docs/GLOSSARY.md#sign-in-and-security)); inviting and deleting ask for both again. Invited people choose their own password from an emailed link. Admins themselves are made and removed only from the server (`pnpm admin`), never through the website.
 - **Activity log:** sign-ins, wrong passwords, password and email changes, deletions and every admin action are recorded in an [audit log](docs/GLOSSARY.md#logs-and-monitoring), each in the same database transaction as the action, and shown to admins at `/admin`. Old events are deleted automatically (90 days for sign-ins, a year for the rest).
 - **Structured logs:** the API writes one JSON line per request with a request ID (also returned as `X-Request-Id`), names requests by their route template so one-time tokens never reach the logs, and never logs headers, cookies, bodies or email addresses.
 - **Avatar uploads** to [ImageKit](https://imagekit.io). The real file type is checked from the file's contents, and old images are cleaned up automatically.
@@ -105,6 +105,7 @@ Then open `.env` and fill in the values:
 | `OIDC_ENABLED` | No | Kill switch for Sign in with CKAuth (in progress): only the exact value `true` mounts `/.well-known/*` and `/oauth/*`; unset or anything else leaves them off (a `404`). The test suite sets it to `true`. |
 | `OIDC_SIGNING_KEY` | No | Sign in with CKAuth (in progress): the PEM contents of an ES256 (P-256) private key that signs id tokens. Missing or wrong, Sign in with CKAuth answers `503`, the log says why, and the rest of the API works. See [docs/OIDC.md](docs/OIDC.md). |
 | `OIDC_EXTRA_PUBLIC_KEYS` | No | Used only while the signing key is being changed: a one-line JSON list of up to 3 other **public** keys to publish and accept. See [Changing the OIDC signing key](docs/DEPLOYMENT.md#changing-the-oidc-signing-key). |
+| `TOTP_ENCRYPTION_KEY` | For admins | Encrypts the admins' authenticator secrets: 64 hexadecimal characters, `openssl rand -hex 32`. Missing or wrong, the API still starts and ordinary people sign in, but admins with a second factor can't, and `/admin` can't be opened. See [The second factor of an admin](docs/DEPLOYMENT.md#the-second-factor-of-an-admin). |
 | `API_DB_PASSWORD` | Production | Password for the limited `ckauth_api` database role, set by the migrator (at least 32 hex characters, `openssl rand -hex 32`). Not needed locally, where the API uses `DATABASE_URL`'s owner. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). |
 | `MAIL_TRANSPORT` | Tests | Set to `memory` by the test suite, so no email leaves the machine and a test reads the link from the outbox. Leave it unset otherwise. |
 | `LOG_LEVEL` | No | How much the API logs: `debug`, `info`, `warn` or `error`. Default: `info`. The API always writes JSON lines; `pnpm dev` pipes them through pino-pretty so they're readable in a terminal. |
@@ -158,7 +159,7 @@ Open `http://localhost:3000`. The Vite dev server proxies `/api/*` to the API on
 | `pnpm db:generate` | Creates a new migration after you change `src/db/schema.ts`. |
 | `pnpm db:migrate` | Applies pending migrations to the database. |
 | `pnpm db:migrate:prod` | Applies migrations with Drizzle's runtime migrator (`dist/db/migrate.js`); used by deploys. |
-| `pnpm admin <command>` | Manages roles from the command line, after `pnpm build`: `role <email> <user\|admin>`, `delete <email>`, `admins`. Use `pnpm admin role you@example.com admin` to make yourself an admin. |
+| `pnpm admin <command>` | Manages roles from the command line, after `pnpm build`: `role <email> <user\|admin>`, `delete <email>`, `admins`, `mfa <email>`. To open `/admin` locally: set `TOTP_ENCRYPTION_KEY`, run `pnpm admin role you@example.com admin`, then `pnpm admin mfa you@example.com`, and sign in again with the code. |
 | `pnpm seed:activity` | Development only, after `pnpm build`: adds six fake users (`@seed.example.com`) and a month of activity-log events, so `/admin` has something to show. `--clear` removes them. Refuses to run when `NODE_ENV=production`. |
 | `pnpm drizzle:studio` | Opens Drizzle Studio to browse the database. |
 | `pnpm test:coverage` | Runs the tests and fails if coverage drops below 95% of lines, 83% of branches or 85% of functions. CI runs this before every API deploy. |
@@ -199,7 +200,7 @@ src/
 │       ├── request-logger.ts   # One structured log line per request, plus the X-Request-Id header
 │       └── upload-multer.ts    # Avatar upload parsing and validation
 ├── scripts/
-│   ├── manage-users.ts         # `pnpm admin`: make, demote or delete admins from the server
+│   ├── manage-users.ts         # `pnpm admin`: make, demote or delete admins and set up their second factor, from the server
 │   ├── oidc-public-key.ts      # Prints the public half of an OIDC signing key, to change keys safely
 │   └── seed-activity.ts        # `pnpm seed:activity`: fake activity for local development
 ├── db/
@@ -260,13 +261,13 @@ The one list of known gaps; other docs link here. These are planned but not done
 - **Rate limits fail open.** If Redis is unreachable, requests pass (`passOnStoreError`) and the error is logged; `disableOfflineQueue` makes that immediate (without it, every limited request waited about 5 s). See `test/redis-down.test.ts`.
 - **A new browser can be mistaken for a known one.** The "New sign-in" email is skipped when the account already has a live session with the same user agent, and two people's browsers can send identical ones. So a sign-in from someone else's matching Chrome may send no email. It still appears in the device list and the activity log.
 - **Failed emails aren't retried.** The failure is logged, and a verification or reset link can be requested again, but a security notice such as "New sign-in" is lost.
-- **No MFA** (multi-factor authentication), for admins or anyone. Sudo mode, confirming the password within 15 minutes, is the interim protection for admin actions.
+- **Only admins have MFA** (multi-factor authentication: a six-digit code as well as the password). Ordinary users can't turn it on yet. A code can still be passed on by a fake sign-in page within its 30 seconds; passkeys would stop that, and aren't built. Someone who knows an admin's password can keep the code entry locked, 15 minutes at a time, until the password is changed.
 - **Password rules are older than today's advice.** Six characters are enough (OWASP ASVS asks for eight), and a new password isn't checked against lists of leaked ones.
 - **Only the first 72 bytes of a password count.** That is bcrypt's limit. The check allows 72 *characters*, and a Hindi letter or an emoji takes 3 or 4 bytes, so the end of a long password in those scripts is ignored.
 - **A session in regular use never has to end.** Each renewal extends it, with no longest lifetime after which the password is asked again. The device list and "sign out other devices" are the way to end one.
 - **The API starts with a weak or missing cookie secret.** `ACCESS_TOKEN_SECRET_KEY` and `REFRESH_TOKEN_SECRET_KEY` aren't checked at start, for length or for being different from each other.
 - **The session cookies have no `__Host-` prefix**, which would stop other sites on the same parent domain from setting them. The Sign in with CKAuth cookie already has it.
-- **Browser end-to-end tests cover only sign-up, sign-in and Sign in with CKAuth (its dashboard card included) so far**, and aren't in CI yet. The rest of the app (the rest of the dashboard, password reset, admin) is covered by the API tests and by hand.
+- **Browser end-to-end tests cover only sign-up, sign-in (with an admin's code) and Sign in with CKAuth (its dashboard card included) so far**, and aren't in CI yet. The rest of the app (the rest of the dashboard, password reset, inviting and deleting as an admin) is covered by the API tests and by hand.
 - **SEO and traffic:** the full list, with test IDs and the score, is in [docs/SEO-AUDIT.md](docs/SEO-AUDIT.md). The prerendered footer year is the build year until the browser re-renders it.
 
 ---

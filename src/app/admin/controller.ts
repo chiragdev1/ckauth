@@ -12,6 +12,7 @@ import { ApiResponse } from '../../utils/api-response.js';
 import { parseOrThrow } from '../../utils/validate.js';
 import { ADMIN_REAUTH_WINDOW_MS, auditActions, getFrontendUrl, INVITE_LINK_LIFETIME_MS, userRolesEnum } from '../auth/utils/constants.js';
 import { recordEvent } from '../auth/utils/audit.js';
+import { checkCode, withFactor } from '../auth/utils/second-factor.js';
 import { createTempToken } from '../auth/utils/tokens.js';
 import { safeUserColumns } from '../auth/utils/user-columns.js';
 import { deleteImage } from '../../utils/imagekit.js';
@@ -121,25 +122,31 @@ export class AdminController {
   }
 
   public async handleReauth(req: Request, res: Response) {
-    const {password} = await parseOrThrow(reauthPayloadModel, req.body)
+    const {password, code} = await parseOrThrow(reauthPayloadModel, req.body)
     const userId = (req.user as any)?.id
-    const [userInDb] = await db.select({password: usersTable.password}).from(usersTable).where(eq(usersTable.id, userId))
+    const [userInDb] = await db.select({id: usersTable.id, email: usersTable.email, firstName: usersTable.firstName, password: usersTable.password}).from(usersTable).where(eq(usersTable.id, userId))
 
     // 400 rather than 401: the session is fine, only the password is wrong, and a 401 would make the frontend try a refresh
     const isPasswordValid = userInDb?.password ? await bcrypt.compare(password, userInDb.password) : false
     // a wrong password from a signed-in admin session is the first sign of a stolen cookie, so it's recorded
-    if(!isPasswordValid) {
+    if(!userInDb || !isPasswordValid) {
       await recordEvent(db, req, {action: auditActions.ADMIN_REAUTH_FAILED, actorId: userId, targetId: userId})
       throw ApiError.badRequest('Incorrect password')
     }
 
+    // requireSecondFactor let this request in, so there is a second factor, unless it was removed this instant
+    const checkedCode = await checkCode(req, res, userInDb, code, 'sudo')
+    if(!checkedCode) {
+      throw ApiError.forbidden('You do not have permission to access this resource')
+    }
+
     const now = new Date()
-    await db.transaction(async (tx) => {
+    await withFactor(checkedCode, userId, async (tx) => {
       await tx.update(sessionsTable).set({reauthenticatedAt: now}).where(eq(sessionsTable.id, req.sessionId!))
       await recordEvent(tx, req, {action: auditActions.ADMIN_REAUTH, actorId: userId, targetId: userId})
     })
 
-    return ApiResponse.ok(res, 'Password confirmed', {expiresAt: new Date(now.getTime() + ADMIN_REAUTH_WINDOW_MS)})
+    return ApiResponse.ok(res, 'Password and code confirmed', {expiresAt: new Date(now.getTime() + ADMIN_REAUTH_WINDOW_MS)})
   }
 
   public async handleInviteUser(req: Request, res: Response) {

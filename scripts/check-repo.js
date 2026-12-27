@@ -7,6 +7,7 @@ import path from 'node:path'
 import { checkBetaBadge } from './checks/beta-badge.js'
 import { findOidcFlags, scopeOf } from './checks/oidc-flags.js'
 import { checkOidcRoutes } from './checks/oidc-routes.js'
+import { checkSecondFactorEnrolment } from './checks/second-factor.js'
 import { checkSpecs } from './checks/specs.js'
 
 const failures = []
@@ -42,7 +43,7 @@ for(const file of tracked) {
 }
 
 // the security rules in CLAUDE.md that a grep can enforce
-const apiSources = tracked.filter(file => file.startsWith('src/') && file.endsWith('.ts'))
+const apiSources = tracked.filter(file => file.startsWith('src/') && file.endsWith('.ts') && existsSync(file))
 for(const file of apiSources) {
   const source = readFileSync(file, 'utf8')
   if(source.includes('bcryptjs')) failures.push(`${file}: use native bcrypt, never bcryptjs`)
@@ -184,6 +185,10 @@ failures.push(...checkOidcRoutes({
   apiApp: readFileSync('src/app/index.ts', 'utf8'),
   sources: new Map(apiSources.map(file => [file, readFileSync(file, 'utf8')])),
 }))
+
+// an admin's second factor is set up on the server only (docs/specs/06-admin-mfa.md): no file of the api may reach the code
+// that does it, or a stolen password could enrol the thief's own phone
+failures.push(...checkSecondFactorEnrolment(new Map(apiSources.map(file => [file, readFileSync(file, 'utf8')]))))
 
 // each spec hands on what building it taught (docs/specs/README.md)
 failures.push(...checkSpecs(new Map(committable.filter(file => /^docs\/specs\/\d\d-[\w-]+\.md$/.test(file) && existsSync(file)).map(file => [file, readFileSync(file, 'utf8')]))))

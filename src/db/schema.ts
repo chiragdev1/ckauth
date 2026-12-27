@@ -73,11 +73,41 @@ export const sessionsTable = pgTable("sessions", {
   // when an admin last confirmed their password in this session; admin writes need it within ADMIN_REAUTH_WINDOW_MS
   reauthenticatedAt: timestamp('reauthenticated_at'),
 
+  // when a code from the account's second factor was accepted for this session; null means it never was. /admin needs it
+  mfaVerifiedAt: timestamp('mfa_verified_at'),
+
   createdAt: timestamp('created_at').defaultNow().notNull(),
   lastUsedAt: timestamp('last_used_at').defaultNow().notNull(),
   expiresAt: timestamp('expires_at').notNull(),
 }, (table) => [
   index('sessions_user_id_idx').on(table.userId),
+])
+
+
+// how many wrong codes in a row lock a second factor (docs/specs/06-admin-mfa.md, M6); the check below holds the same number
+export const MAX_TOTP_ATTEMPTS = 5
+
+// an admin's second factor: the secret their authenticator app also holds (docs/specs/06-admin-mfa.md). one per account, only
+// for admins, written only by manage-users on the server. its own table, so a select on users can never return it.
+// with time zone, like the oauth tables below: locked_until is compared with the clock
+export const userTotpTable = pgTable("user_totp", {
+  userId: uuid('user_id').primaryKey().references(() => usersTable.id, {onDelete: 'cascade'}),
+
+  // encrypted with TOTP_ENCRYPTION_KEY and bound to user_id (auth/utils/totp-secret.ts); unlike a password it can't be hashed,
+  // since checking a code needs the secret itself. a new nonce each time, so the same value never appears twice
+  secret: varchar('secret', {length: 120}).notNull(),
+
+  // the 30-second step of the newest code accepted. only a later one is accepted next, so a code works once
+  lastUsedStep: integer('last_used_step').notNull(),
+
+  // tries since the last right code, counted before the code is checked. the fifth also sets locked_until
+  failedAttempts: integer('failed_attempts').default(0).notNull(),
+  lockedUntil: timestamp('locked_until', {withTimezone: true}),
+
+  createdAt: timestamp('created_at', {withTimezone: true}).defaultNow().notNull(),
+}, (table) => [
+  check('user_totp_attempts_check', sql`${table.failedAttempts} between 0 and ${sql.raw(String(MAX_TOTP_ATTEMPTS))}`),
+  check('user_totp_locked_check', sql`(${table.failedAttempts} = ${sql.raw(String(MAX_TOTP_ATTEMPTS))}) = (${table.lockedUntil} is not null)`),
 ])
 
 

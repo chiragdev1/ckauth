@@ -5,7 +5,7 @@ import { eq, sql } from 'drizzle-orm'
 import { db } from '../src/db/index.js'
 import { auditEventsTable, usersTable } from '../src/db/schema.js'
 import { ACCOUNT_EVENT_RETENTION_DAYS, pruneAuditEvents, ROUTINE_EVENT_RETENTION_DAYS, withAuditMaintenance } from '../src/app/auth/utils/audit.js'
-import { Client, createUser, lastMailTo, resetDatabase, signIn, signUp, startApp, tokenFrom } from './helpers.js'
+import { Client, createAdmin, createUser, freshCode, lastMailTo, resetDatabase, signIn, signUp, startApp, tokenFrom } from './helpers.js'
 
 // the activity log: every action that changes an account writes one audit_events row, in the same transaction as the
 // change, and admins read them through GET /admin/activity
@@ -20,9 +20,9 @@ async function events(action?: string) {
 }
 
 async function adminSession() {
-  const admin = await createUser({role: 'admin', firstName: 'Boss'})
+  const admin = await createAdmin({firstName: 'Boss'})
   const client = await signIn(baseUrl, admin)
-  assert.equal((await client.post('/admin/reauth', {password: admin.password})).status, 200)
+  assert.equal((await client.post('/admin/reauth', {password: admin.password, code: await freshCode(admin)})).status, 200)
   return {admin, client}
 }
 
@@ -105,7 +105,7 @@ describe('what gets recorded', () => {
 
   test('admin actions: confirming the password (right and wrong), inviting and deleting', async () => {
     const {admin, client} = await adminSession()
-    await client.post('/admin/reauth', {password: 'wrong-password'})
+    await client.post('/admin/reauth', {password: 'wrong-password', code: '000000'})
     const invited = (await client.post('/admin/users', {firstName: 'New', email: 'invited@ckauth.test'})).body.data
     await client.delete(`/admin/users/${invited.id}`)
 

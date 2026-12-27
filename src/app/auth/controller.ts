@@ -16,6 +16,7 @@ import { ApiResponse } from '../../utils/api-response.js';
 import { parseOrThrow } from '../../utils/validate.js';
 import { auditActions, getFrontendUrl, PASSWORD_HASH_ROUNDS, userRolesEnum } from './utils/constants.js';
 import { recordEvent } from './utils/audit.js';
+import { checkCode, withFactor } from './utils/second-factor.js';
 import { disconnectApp, revokeAllApps } from '../oauth/revoke.js';
 import { isOidcEnabled } from '../oidc/enabled.js';
 import { sendAccountDeletedMail, sendAccountExistsMail, sendConfirmEmailChangeMail, sendEmailChangedMail, sendPasswordChangedMail, sendEmailChangeRequestedMail, sendEmailTakenMail, sendNewSignInMail, sendEmailVerificationMail, sendResetPasswordMail, sendWelcomeMail } from '../../utils/mail.js';
@@ -147,7 +148,7 @@ export class AuthController {
   }
 
   public async handleSignin(req: Request, res: Response) {
-    const {email, password} = await parseOrThrow(signinPayloadModel, req.body)
+    const {email, password, code} = await parseOrThrow(signinPayloadModel, req.body)
 
     const [userInDb] = await db.select().from(usersTable).where(eq(usersTable.email, email))
 
@@ -189,6 +190,9 @@ export class AuthController {
       throw ApiError.forbidden('Please verify your email before signing in, check your inbox for the verification link')
     }
 
+    // an admin's second factor. only once the password is known to be right, since its answers reveal that there is one
+    const checkedCode = await checkCode(req, res, userInDb, code, 'sign_in')
+
     // a browser with no live session on this account is worth telling the owner about; signing in again on the same laptop isn't
     const client = describeClient(req)
     const [knownBrowser] = await db.select({id: sessionsTable.id}).from(sessionsTable)
@@ -203,11 +207,11 @@ export class AuthController {
     // in again for an app's prompt=login, or switching account) has it replaced, not kept beside the new one: only after
     // the password was right, so a wrong one leaves the old session as it was. found by its token's hash, as logout does
     const previousRefreshToken: unknown = req.cookies?.refresh_token
-    const tokens = await db.transaction(async (tx) => {
+    const tokens = await withFactor(checkedCode, userInDb.id, async (tx, mfaVerifiedAt) => {
       if(typeof previousRefreshToken === 'string') {
         await tx.delete(sessionsTable).where(eq(sessionsTable.refreshTokenHash, hashToken(previousRefreshToken)))
       }
-      const started = await startSession(tx, userInDb.id, req)
+      const started = await startSession(tx, userInDb.id, req, mfaVerifiedAt)
       await recordEvent(tx, req, {action: auditActions.SIGN_IN, actorId: userInDb.id, targetId: userInDb.id, details: {newDevice: !knownBrowser}})
       return started
     })
@@ -262,7 +266,8 @@ export class AuthController {
       }
 
       await recordEvent(tx, req, {action: auditActions.EMAIL_VERIFIED, actorId: updateRes.id, targetId: updateRes.id})
-      return {id: updateRes.id, tokens: await startSession(tx, updateRes.id, req)}
+      // no code was asked for, so no mark. an account can't have a second factor yet: manage-users wants a verified email first
+      return {id: updateRes.id, tokens: await startSession(tx, updateRes.id, req, null)}
     })
 
     // cookies only once the transaction committed, so a lost race never hands out a session
@@ -567,7 +572,8 @@ export class AuthController {
 
     // end every session, then start a fresh one here, so other devices are signed out while this one stays signed in.
     // every app the person allowed is cut off too, and asks again (docs/OIDC.md, rule 18).
-    // a fresh session also ends sudo mode, since the password it confirmed has changed
+    // a fresh session also ends sudo mode, since the password it confirmed has changed. the second factor hasn't changed, so
+    // its mark moves over, or an admin would be shut out of /admin
     const result = await db.transaction(async (tx) => {
       const [updated] = await tx.update(usersTable).set({password: hashedNewPassword}).where(eq(usersTable.id, userInDb.id)).returning({id: usersTable.id})
 
@@ -576,10 +582,11 @@ export class AuthController {
       }
 
       // sessions before apps: the order matters (see revokeAllApps)
-      await tx.delete(sessionsTable).where(eq(sessionsTable.userId, updated.id))
+      const ended = await tx.delete(sessionsTable).where(eq(sessionsTable.userId, updated.id)).returning({id: sessionsTable.id, mfaVerifiedAt: sessionsTable.mfaVerifiedAt})
+      const mfaVerifiedAt = ended.find(({id}) => id === req.sessionId)?.mfaVerifiedAt ?? null
       const appsDisconnected = await revokeAllApps(tx, req, updated.id, 'password_changed')
       await recordEvent(tx, req, {action: auditActions.PASSWORD_CHANGED, actorId: updated.id, targetId: updated.id})
-      return {id: updated.id, appsDisconnected, tokens: await startSession(tx, updated.id, req)}
+      return {id: updated.id, appsDisconnected, tokens: await startSession(tx, updated.id, req, mfaVerifiedAt)}
     })
 
     setSessionCookies(res, result.tokens)

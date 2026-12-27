@@ -26,6 +26,8 @@ const samples: Record<string, () => Email> = {
   'account-deleted': () => emails.accountDeleted('Ada', `${site}/privacy`, 'user'),
   'new-sign-in': () => emails.newSignIn('Ada', 'Chrome on Windows', '203.0.113.7', `${site}/dashboard#devices`, `${site}/forgot-password`),
   'password-changed': () => emails.passwordChanged('Ada', 'changed', `${site}/forgot-password`),
+  'mfa-enrolled': () => emails.mfaEnrolled('Ada', false, `${site}/privacy`),
+  'mfa-locked': () => emails.mfaLocked('Ada', 15, `${site}/forgot-password`),
   'confirm-email-change': () => emails.confirmEmailChange('Ada', link('/confirm-email'), 60),
   'email-change-requested': () => emails.emailChangeRequested('Ada', 'ada@newmail.example', `${site}/forgot-password`),
   'email-changed': () => emails.emailChanged('Ada', 'ada@newmail.example', `${site}/privacy`),

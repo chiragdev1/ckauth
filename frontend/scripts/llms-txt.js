@@ -20,7 +20,7 @@ ${features.items.map(({ title, body }) => `- **${title}.** ${body}`).join('\n')}
 
 - Connecting a website without code: today a developer sets CKAuth up from the source code.
 - "Sign in with CKAuth" (OpenID Connect) for other websites: being built, not available.
-- Multi-factor authentication, passkeys and sign-in with Google or other providers.
+- Multi-factor authentication for ordinary users (only its admins have it), passkeys and sign-in with Google or other providers.
 
 ## How it works
 

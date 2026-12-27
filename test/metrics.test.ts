@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm'
 import { db } from '../src/db/index.js'
 import { referralVisitsTable, usersTable } from '../src/db/schema.js'
 import { normalizeRefSource } from '../src/app/metrics/sources.js'
-import { Client, createUser, findUser, resetDatabase, signIn, startApp } from './helpers.js'
+import { Client, createAdmin, createUser, findUser, resetDatabase, signIn, startApp } from './helpers.js'
 
 const baseUrl = await startApp()
 
@@ -82,7 +82,7 @@ describe('sign-up source', () => {
 
 describe('GET /admin/stats referrals', () => {
   test('visits, sign-ups and verified per source over the last 30 days', async () => {
-    const admin = await createUser({role: 'admin'})
+    const admin = await createAdmin()
     const client = await signIn(baseUrl, admin)
     const day = 24 * 60 * 60 * 1000
 

@@ -80,6 +80,14 @@ export async function sendPasswordChangedMail(to: string, firstName: string, how
   return await sendMail(to, emails.passwordChanged(firstName, how, resetUrl, appsDisconnected))
 }
 
+export async function sendMfaEnrolledMail(to: string, firstName: string, replaced: boolean, contactUrl: string) {
+  return await sendMail(to, emails.mfaEnrolled(firstName, replaced, contactUrl))
+}
+
+export async function sendMfaLockedMail(to: string, firstName: string, lockedMinutes: number, resetUrl: string) {
+  return await sendMail(to, emails.mfaLocked(firstName, lockedMinutes, resetUrl))
+}
+
 export async function sendConfirmEmailChangeMail(to: string, firstName: string, confirmUrl: string, expiresInMinutes: number) {
   return await sendMail(to, emails.confirmEmailChange(firstName, confirmUrl, expiresInMinutes))
 }

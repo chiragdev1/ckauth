@@ -27,9 +27,12 @@ process.env.REFRESH_TOKEN_SECRET_KEY = 'test-refresh-secret'
 process.env.ACCESS_TOKEN_EXPIRY = '15m'
 process.env.REFRESH_TOKEN_EXPIRY = '1d'
 
+// encrypts the admins' second factors, made per run like the signing key below
+process.env.TOTP_ENCRYPTION_KEY = randomBytes(32).toString('hex')
+
 // sign in with ckauth is on in tests, so its routes are tested; oidc.test.ts also checks the switched-off app
 process.env.OIDC_ENABLED = 'true'
 
 // a throwaway es256 key made per run, so the oidc tests sign and verify with a real key and none is checked in
-import { generateKeyPairSync } from 'node:crypto'
+import { generateKeyPairSync, randomBytes } from 'node:crypto'
 process.env.OIDC_SIGNING_KEY = generateKeyPairSync('ec', {namedCurve: 'P-256'}).privateKey.export({type: 'pkcs8', format: 'pem'}) as string

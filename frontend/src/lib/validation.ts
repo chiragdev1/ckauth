@@ -27,6 +27,13 @@ export function validateExistingPassword(value: string) {
   if(!value) return 'Enter your password'
 }
 
+// six digits; authenticator apps show them as "123 456", so spaces are fine
+export function validateCode(value: string) {
+  const code = value.replace(/\s/g, '')
+  if(!code) return 'Enter the code from your authenticator app'
+  if(!/^\d{6}$/.test(code)) return 'The code is 6 digits'
+}
+
 // new passwords are held to a higher bar than the api's 6 to 72, so fresh accounts start strong
 export const PASSWORD_MIN = 8
 export const PASSWORD_MAX = 72
@@ -59,6 +66,7 @@ const fieldFallbacks: Record<string, string> = {
   newPassword: 'Choose a different password',
   currentPassword: 'Check your current password',
   newEmail: 'Enter a valid email address',
+  code: 'The code is 6 digits',
 }
 
 // "Invalid input fields: email: Invalid email address, password: Too small: …" → { email, password }
@@ -82,6 +90,10 @@ export function describeError(error: unknown): { formError: string | null, field
     if(error.status === 400) {
       const fieldErrors = parseInvalidFields(error.message)
       if(fieldErrors) return { formError: null, fieldErrors }
+    }
+    // the second factor's answers say how long to wait and what else to do, which the general texts below can't
+    if(error.code?.startsWith('MFA_')) {
+      return { formError: error.message, fieldErrors: {} }
     }
     if(error.status === 429) {
       return { formError: 'Too many attempts. Take a short break and try again in a few minutes.', fieldErrors: {} }

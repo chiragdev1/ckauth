@@ -10,8 +10,10 @@ import { pino, type Logger } from 'pino'
 import { createExpressApplication } from '../src/app/index.js'
 import { withAuditMaintenance } from '../src/app/auth/utils/audit.js'
 import { db } from '../src/db/index.js'
-import { auditEventsTable, oauthClientsTable, oauthCodesTable, oauthConsentsTable, oauthRefreshTokensTable, oauthRequestsTable, oauthSubjectsTable, referralVisitsTable, sessionsTable, usersTable } from '../src/db/schema.js'
+import { auditEventsTable, oauthClientsTable, oauthCodesTable, oauthConsentsTable, oauthRefreshTokensTable, oauthRequestsTable, oauthSubjectsTable, referralVisitsTable, sessionsTable, usersTable, userTotpTable } from '../src/db/schema.js'
 import { outbox } from '../src/utils/mail.js'
+import { createTotpSecret, stepAt, totpCode } from '../src/app/auth/utils/totp.js'
+import { loadTotpKey, sealTotpSecret } from '../src/app/auth/utils/totp-secret.js'
 import type { UserRole } from '../src/app/auth/utils/constants.js'
 
 // the real app on a free port, one per test file; closed with the db pool once the file's tests have run.
@@ -37,7 +39,7 @@ export async function resetDatabase() {
   // the activity log refuses a truncate unless the transaction opts in (withAuditMaintenance)
   // postgres refuses to truncate a table others reference unless they're in the same statement, so a new table with a
   // foreign key to users (or to oauth_clients) must be added here
-  await withAuditMaintenance((tx) => tx.execute(sql`truncate table ${auditEventsTable}, ${referralVisitsTable}, ${sessionsTable}, ${oauthRequestsTable}, ${oauthCodesTable}, ${oauthConsentsTable}, ${oauthRefreshTokensTable}, ${oauthSubjectsTable}, ${oauthClientsTable}, ${usersTable}`))
+  await withAuditMaintenance((tx) => tx.execute(sql`truncate table ${auditEventsTable}, ${referralVisitsTable}, ${sessionsTable}, ${userTotpTable}, ${oauthRequestsTable}, ${oauthCodesTable}, ${oauthConsentsTable}, ${oauthRefreshTokensTable}, ${oauthSubjectsTable}, ${oauthClientsTable}, ${usersTable}`))
   outbox.length = 0
 }
 
@@ -155,9 +157,36 @@ export async function createUser({email, password = 'secret123', firstName = 'Te
   return {...user, password}
 }
 
-export async function signIn(baseUrl: string, user: {email: string, password: string}) {
+// gives an account a second factor, straight into the database, as createUser does. the real way in is the command
+// (test/manage-users.test.ts)
+export async function giveSecondFactor(userId: string) {
+  const secret = createTotpSecret()
+  const key = loadTotpKey()
+  assert.ok(key, 'the tests have no TOTP_ENCRYPTION_KEY')
+  await db.insert(userTotpTable).values({userId, secret: sealTotpSecret(key, userId, secret), lastUsedStep: 0})
+  return secret
+}
+
+// an admin as they are in production: with a second factor. pass the result to signIn, which types the code too
+export async function createAdmin(options: Omit<NewUser, 'role'> = {}) {
+  const admin = await createUser({...options, role: 'admin'})
+  return {...admin, secret: await giveSecondFactor(admin.id)}
+}
+
+// the code the app on the phone shows now, or some steps away from now
+export function codeFrom(secret: Buffer, stepsAway = 0) {
+  return totpCode(secret, stepAt(Date.now()) + stepsAway)
+}
+
+// the same, after forgetting which codes were used: a test that signs in twice would otherwise wait 30 seconds for the next
+export async function freshCode({id, secret}: {id: string, secret: Buffer}) {
+  await db.update(userTotpTable).set({lastUsedStep: 0}).where(eq(userTotpTable.userId, id))
+  return codeFrom(secret)
+}
+
+export async function signIn(baseUrl: string, user: {id?: string, email: string, password: string, secret?: Buffer}) {
   const client = new Client(baseUrl)
-  const response = await client.post('/auth/sign-in', {email: user.email, password: user.password})
+  const response = await client.post('/auth/sign-in', {email: user.email, password: user.password, ...(user.id && user.secret && {code: await freshCode({id: user.id, secret: user.secret})})})
   assert.equal(response.status, 200, `sign-in as ${user.email} failed: ${JSON.stringify(response.body)}`)
   return client
 }

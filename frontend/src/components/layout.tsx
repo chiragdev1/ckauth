@@ -169,6 +169,7 @@ export function GuestOnly() {
   // hook would pull ~0.3 KiB gzip of router code into it
   const signingInAgain = location.pathname === '/sign-in' && pendingRequestId(new URLSearchParams(location.search).get('continue')) !== null
 
-  if(user && !signingInAgain) return <Navigate to="/dashboard" replace />
+  // back to the page that asked for the sign-in. this redirect runs as soon as the user is known, before the form's own
+  if(user && !signingInAgain) return <Navigate to={(location.state as { from?: string } | null)?.from ?? '/dashboard'} replace />
   return <Outlet />
 }
