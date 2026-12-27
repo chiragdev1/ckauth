@@ -16,6 +16,8 @@ const samples: { id: string, label: string, app: ConsentApp, scopes: string[], u
   { id: 'shop', label: 'Shop', app: { name: 'Shop', host: 'shop.example' }, scopes: ['openid', 'profile', 'email'] },
   { id: 'clinic', label: 'Clinic Portal', app: { name: 'Clinic Portal', host: 'portal.clinic.example' }, scopes: ['openid', 'email', 'profile', 'offline_access'] },
   { id: 'long', label: 'Long name', app: { name: 'Sunrise Community Gardens Members Area', host: 'members.sunrise-community-gardens.example' }, scopes: ['openid', 'email'] },
+  { id: 'mobile', label: 'Mobile app', app: { name: 'Notes', host: 'com.example.notes', kind: 'mobile' }, scopes: ['openid', 'profile'] },
+  { id: 'device', label: 'On this device', app: { name: 'Notes for desktop', host: '127.0.0.1', kind: 'device' }, scopes: ['openid', 'profile'] },
   {
     id: 'max', label: 'Stress: longest',
     app: { name: 'W'.repeat(80), host: `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(57)}.example` },

@@ -287,7 +287,7 @@ describe('the sign-out page\'s calls', () => {
     const shown = await browser.get(requestPath({client_id: clientId, post_logout_redirect_uri: SIGNED_OUT}))
     assert.equal(shown.status, 200)
     assert.equal(shown.headers.get('cache-control'), 'no-store')
-    assert.deepEqual(shown.body.data, {app: {name: 'Shop', host: 'shop.example'}, signedInAs: user.email})
+    assert.deepEqual(shown.body.data, {app: {name: 'Shop', kind: 'web', host: 'shop.example'}, signedInAs: user.email})
     assert.deepEqual((await new Client(baseUrl).get(requestPath())).body.data, {app: null, signedInAs: null})
   })
 

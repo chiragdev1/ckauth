@@ -8,8 +8,8 @@ import { insertedRow } from '../../utils/inserted-row.js'
 import { oidcIssuer } from '../oidc/controller.js'
 import { getSigningKey } from '../oidc/keys.js'
 import { parseAuthorizeParams, singleParam } from './authorize-params.js'
-import { bindBrowser, findBrowserSession, PENDING_REQUEST_LIFETIME_SECONDS, type BrowserSession } from './browser.js'
-import { clientRedirectUrl, issueCode, needsConsent, needsFreshSignIn, uuidFormat, type GrantRequest } from './grant.js'
+import { bindBrowser, findBrowserSession, holdSession, PENDING_REQUEST_LIFETIME_SECONDS, type BrowserSession } from './browser.js'
+import { AppChangedError, clientRedirectUrl, holdApp, issueCode, needsConsent, needsFreshSignIn, uuidFormat, type GrantRequest } from './grant.js'
 import { readIdTokenHint } from './id-token-hint.js'
 import { isRegisteredRedirectUri } from './redirect-uri.js'
 import { existingSubject } from './subjects.js'
@@ -96,7 +96,10 @@ export class OauthController {
 
     // signed in and already allowed: single sign-on, straight back to the app with a code
     if(session && !signInNeeded && !consentNeeded) {
-      return res.redirect(await issueCode(db, session, request))
+      return res.redirect(await db.transaction(async (tx) => {
+        await holdSession(tx, session)
+        return issueCode(tx, session, await holdApp(tx, request))
+      }))
     }
 
     // the person has to sign in or answer the consent screen first. the validated request waits for them, tied to this
@@ -127,6 +130,10 @@ export function handleAuthorizeFailure(err: unknown, _req: Request, res: Respons
   // the rate limit runs before any check, so there's no app to answer yet (and it isn't a fault worth logging)
   if(err instanceof ApiError && err.statusCode === 429) {
     return showErrorPage(res, 'temporarily_unavailable')
+  }
+  // an admin changed the app a moment ago, perhaps because this very address is hostile: nothing goes back to it (rule 5)
+  if(err instanceof AppChangedError) {
+    return showErrorPage(res, 'invalid_client')
   }
   // the request logger writes it on the request's own line, as errorHandler would have
   res.err = err instanceof Error ? err : new Error(String(err))

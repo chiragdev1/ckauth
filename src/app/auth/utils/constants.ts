@@ -65,6 +65,12 @@ export const auditActions = {
   // a used authorization code or refresh token came back to /oauth/token (or another app sent a refresh token): someone
   // copied it, and its refresh tokens were revoked
   TOKEN_REUSE_DETECTED: 'token_reuse_detected',
+  // an admin and an app that uses sign in with ckauth (docs/specs/04-admin-apps.md). details name the app and what changed
+  APP_REGISTERED: 'app_registered',
+  APP_UPDATED: 'app_updated',
+  APP_SECRET_ROTATED: 'app_secret_rotated',
+  APP_DISABLED: 'app_disabled',
+  APP_ENABLED: 'app_enabled',
 } as const
 
 export type AuditAction = typeof auditActions[keyof typeof auditActions]

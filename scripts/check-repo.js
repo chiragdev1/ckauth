@@ -28,6 +28,7 @@ const secretPatterns = [
   [/\bprivate_[A-Za-z0-9+/=]{20,}/, 'ImageKit private key'],
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, 'private key'],
   [/\bAKIA[0-9A-Z]{16}\b/, 'AWS access key'],
+  [/\bckauth_secret_[0-9a-f]{64}\b/, 'secret of a Sign in with CKAuth app'],
   [/\bgh[pousr]_[A-Za-z0-9]{30,}/, 'GitHub token'],
   [/\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/, 'JWT'],
   [/postgres(ql)?:\/\/[^:\s]+:(?!postgres@)[^@\s]{6,}@(?!localhost|db[:/])/, 'database URL with a real password'],

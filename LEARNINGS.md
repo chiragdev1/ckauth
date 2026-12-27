@@ -100,6 +100,22 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
   → Disconnecting first holds the person's row (`FOR KEY SHARE`), which deleting the account also needs, so they take turns. A test holds a lock of its own to force the bad order.
   **Rule:** a cascade is a delete too. Before adding a second way to delete the same rows, find every other one and either use the same order or lock one shared row first.
 
+- **An insert that locks its parent (spec 04).** Saving a refresh token also locks the row of the person it belongs to, because of its foreign key. Redeeming a code held the code and then needed the person; deleting the account held the person and then needed the code. The off switch for apps, which waits for both, could be the one that failed.
+  → `/oauth/token` and the admin's changes take the person's row first (`FOR KEY SHARE`), like everything else that touches an app's grants.
+  **Rule:** list the locks a transaction takes, inserts included, and start every path with the same row. `KEY SHARE` locks don't block each other, so taking one early costs ordinary requests nothing.
+- **A race test that passed by luck (spec 04).** Twenty sign-ins against one switch-off passed, then deadlocked in 3 of 12 later runs.
+  → Each deadlock it found has a test that holds a lock of its own until Postgres says the others are waiting, so the bad order happens every time.
+  **Rule:** use random load to find races and a forced order to prove they're fixed. Repeat a random race at least 20 times before believing it.
+- **Two deletes of the same rows, in no fixed order (spec 04).** Neither the off switch nor a stolen token's cleanup said in which order it deletes refresh tokens, so each could hold what the other wanted. The hourly cleanup could do the same.
+  → Those deletes lock the rows by id first. The cleanup skips locked rows (`FOR UPDATE SKIP LOCKED`) and takes them an hour later.
+  **Rule:** a delete of many rows that something else may delete too locks them in a fixed order first. Background work never waits for a person's request.
+- **A page that shows something once (spec 04).** The dialog with an app's secret asked before closing, but the back button skipped the question, a second secret replaced the first, and a reload of the list wiped a half-typed form.
+  → The router holds back and links while a secret is unseen, secrets wait their turn, and a form keeps the version it was opened with.
+  **Rule:** for anything shown once, list every way it can leave the screen: close, back, a link, a reload, another answer. For anything typed, ask what a late answer does to it. A panel whose request is running stays until it's answered, or nobody hears that it failed.
+- **A question that changed its mind (spec 04).** The panel asked "switch off?" from the app's live status. After a lost answer and a reload, the same button in the same place said "switch on", so a retry would have turned a hostile app back on.
+  → The panel keeps the question it opened with, and says so when it's already done.
+  **Rule:** a confirmation remembers what it asked. Never work it out again from data that can reload.
+
 ## File uploads
 
 - **Trusting the client.** The browser-reported file type and extension can be anything.

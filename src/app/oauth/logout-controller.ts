@@ -7,6 +7,7 @@ import { ApiResponse } from '../../utils/api-response.js'
 import { parseOrThrow } from '../../utils/validate.js'
 import { endBrowserSession } from '../auth/utils/sessions.js'
 import { oidcIssuer } from '../oidc/controller.js'
+import { placeOf } from './app-addresses.js'
 import { printableValue, singleParam } from './authorize-params.js'
 import { findBrowserSession, hasSessionCookie } from './browser.js'
 import { uuidFormat, withQuery } from './grant.js'
@@ -18,7 +19,7 @@ import { logoutConfirmPayloadModel } from './models.js'
 
 const logoutParams = ['id_token_hint', 'client_id', 'post_logout_redirect_uri', 'state'] as const
 
-type ReturnTarget = {clientId: string, name: string, host: string, uri: string}
+type ReturnTarget = {clientId: string, name: string, uri: string}
 
 // the app and the address to go back to, only when both hold: an active app, and an address it registered for this,
 // character for character. the loopback port exception of /authorize doesn't apply (the standard allows none)
@@ -27,7 +28,7 @@ async function findReturnTarget(clientId: string | undefined, uri: string | unde
   if(clientId === undefined || !uuidFormat.test(clientId) || uri === undefined || uri.includes('\0')) {
     return null
   }
-  const [app] = await db.select({name: oauthClientsTable.name, host: oauthClientsTable.sector})
+  const [app] = await db.select({name: oauthClientsTable.name})
     .from(oauthClientsTable)
     .where(and(eq(oauthClientsTable.id, clientId), eq(oauthClientsTable.status, 'active'), arrayContains(oauthClientsTable.postLogoutRedirectUris, [uri])))
     .limit(1)
@@ -92,7 +93,7 @@ export class OauthLogoutController {
     const session = await findBrowserSession(req)
     const [user] = session ? await db.select({email: usersTable.email}).from(usersTable).where(eq(usersTable.id, session.userId)) : []
     return ApiResponse.ok(res, 'Sign-out request checked', {
-      app: target && {name: target.name, host: target.host},
+      app: target && {name: target.name, ...placeOf(target.uri)},
       signedInAs: user?.email ?? null,
     })
   }

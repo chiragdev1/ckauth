@@ -117,7 +117,7 @@ export function OauthLogout() {
   return (
     <Shell
       title="Sign out of CKAuth too?"
-      subtitle={app && <span className="wrap-anywhere">You came from <bdi>{app.name}</bdi> (<AppHost host={app.host} />).</span>}
+      subtitle={app && <span className="wrap-anywhere">You came from <bdi>{app.name}</bdi> (<AppHost {...app} />).</span>}
       note="On a shared computer, sign out."
     >
       <p className="text-sm text-muted-foreground">

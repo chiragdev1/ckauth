@@ -711,6 +711,17 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Found while building:** signing in from a page that needed it could land on the dashboard instead of that page. And "Allow" on the consent screen locked rows in a different order from the new command, which could have blocked both. "Cancel" in the admin's password dialog could be missed, because an error pushed it away during the click.
 - **Checks:** 58 new API tests, 2 browser tests in four browser setups (140 of 140 in all), and 54 deliberate breaks of the code, each caught by a test. Five weak tests were found that way and made stronger. The home page's test count is 650, from the same day's coverage run (679).
 
+## 27 Dec 2026 · OIDC M6: registering and changing apps
+**In short:** admins register the apps that may use Sign in with CKAuth on a page of their own, `/admin/apps`, and can switch one off in seconds ([spec 04](docs/specs/04-admin-apps.md)). Until now that took SQL. `OIDC_ENABLED` stays off in production. No migration, no new settings.
+
+- **Seven endpoints under `/admin/apps`:** list, show, register, change, renew the secret, switch off, switch on. Every write needs the password and a new code, records an event in the same transaction, and emails every admin when an app gets more.
+- **Addresses are stored exactly as typed or refused,** with the form to copy. A site has one host for good, since it decides which ID each person gets. Apps on a computer or phone get a sector of their own, so they can't match their users.
+- **A secret is shown once.** The page keeps it in memory, asks before closing or going back, and says what to do if it was never seen. The old one goes on working for 24 hours, 7 days or not at all.
+- **A change reaches everything at once.** Every path that makes a code locks the app and checks it again, so a sign-in already on its way can't slip past a switch-off, a removed address or a removed scope.
+- **Where an app is, in words people know:** the consent screen, the dashboard and the sign-out page show a site's host, a phone app's scheme, or "an app on this device".
+- **Found while building:** redeeming a code or refreshing while the account was being deleted could deadlock, and it could take the off switch down with it. So could deleting the admin who registered the app. That was there before. The random race test passed at first and failed in 3 of 12 later runs; each case now has a forced test, and 20 runs in a row pass.
+- **Checks:** 74 new API tests, 8 browser tests in four browser setups, one of them with `openid-client` as the app's server, and more than 120 deliberate breaks of the code. The home page's test count is 720, from the same day's coverage run (753).
+
 ---
 
 ## Lessons

@@ -136,9 +136,9 @@ describe('GET /auth/apps', () => {
       {userId: user.id, clientId: off.id, scopes: ['openid'], createdAt: at(2), updatedAt: null},
     ])
     assert.deepEqual(await listOf(browser), {available: true, apps: [
-      {clientId: newer.id, name: 'Newer', host: 'newer.example', status: 'active', scopes: [...ALL_SCOPES], allowedAt: at(3).toISOString(), changedAt: null},
-      {clientId: off.id, name: 'Off', host: 'off.example', status: 'disabled', scopes: ['openid'], allowedAt: at(2).toISOString(), changedAt: null},
-      {clientId: older.id, name: 'Older', host: 'older.example', status: 'active', scopes: ['openid', 'email'], allowedAt: at(1).toISOString(), changedAt: at(20).toISOString()},
+      {clientId: newer.id, name: 'Newer', host: 'newer.example', kind: 'web', status: 'active', scopes: [...ALL_SCOPES], allowedAt: at(3).toISOString(), changedAt: null},
+      {clientId: off.id, name: 'Off', host: 'off.example', kind: 'web', status: 'disabled', scopes: ['openid'], allowedAt: at(2).toISOString(), changedAt: null},
+      {clientId: older.id, name: 'Older', host: 'older.example', kind: 'web', status: 'active', scopes: ['openid', 'email'], allowedAt: at(1).toISOString(), changedAt: at(20).toISOString()},
     ]})
   })
 

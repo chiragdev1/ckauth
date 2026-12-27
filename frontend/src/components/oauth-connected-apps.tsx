@@ -130,7 +130,7 @@ function AppRow({ app, asking, onAsk, onCancel, onDisconnected }: AppRowProps) {
             <bdi className="min-w-0 wrap-anywhere">{app.name}</bdi>
             {app.status === 'disabled' && <Badge variant="outline">Switched off</Badge>}
           </p>
-          <p className="text-sm"><AppHost host={app.host} /></p>
+          <p className="text-sm"><AppHost {...app} /></p>
           <p className="text-sm text-muted-foreground">You allowed: {scopeLabels(app.scopes).join(' · ')}</p>
           <p className="text-xs text-muted-foreground">
             Allowed <When value={app.allowedAt} />{app.changedAt && <> · changed <When value={app.changedAt} /></>}

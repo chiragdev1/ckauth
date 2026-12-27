@@ -8,7 +8,7 @@ export const REPO_URL = 'https://github.com/chiragdev1/ckauth'
 // the proof ledger's numbers, from a real `pnpm test:coverage` run, rounded down. pnpm check:pr fails if they claim more
 // than that run measured, lag it by more than 10%, or verified is over 45 days old (scripts/checks/proof-numbers.js),
 // so a release that changes them updates them here and bumps verified
-export const proofNumbers = { tests: 650, linesCovered: 97, verified: '27 Dec 2026' }
+export const proofNumbers = { tests: 720, linesCovered: 97, verified: '27 Dec 2026' }
 
 const en = {
   nav: {

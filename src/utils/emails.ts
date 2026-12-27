@@ -4,6 +4,9 @@ import type { EmailContent } from "./email-layout.js"
 // preview (src/app/dev) can render each one with sample values without sending anything
 export type Email = {subject: string, content: EmailContent}
 
+// an app that uses sign in with ckauth, and what an admin just did to it: "was registered"
+export type AppChange = {appName: string, change: string, added: string[], changedBy: string, appsUrl: string}
+
 const appName = () => process.env.APP_NAME || "CKAuth"
 const appUrl = () => process.env.FRONTEND_URL || "http://localhost:3000"
 
@@ -166,6 +169,23 @@ export const emails = {
       ],
       button: {label: 'Reset your password', url: resetUrl},
       footnote: `We send this once each time codes are stopped. It never contains a code.`,
+    }}
+  },
+
+  // to every admin, whenever an app is given more: if one admin's account was stolen, the others hear about it
+  appChanged(firstName: string, {appName: app, change, added, changedBy, appsUrl}: AppChange, when = new Date()): Email {
+    return {subject: `${app} ${change} in Sign in with ${appName()}`, content: {
+      icon: 'new-sign-in', tone: 'alert',
+      title: `An app ${change}`,
+      preheader: `${app} ${change} by ${changedBy}.`,
+      greeting: `Hi ${firstName},`,
+      paragraphs: [
+        `The app "${app}" ${change} by ${changedBy} (${when.toUTCString()}).`,
+        ...(added.length > 0 ? [`Added: ${added.join(', ')}`] : []),
+        `If none of the admins meant to do this, switch the app off now: that stops everything it holds. Then have ${changedBy} change their password.`,
+      ],
+      button: {label: 'See the apps', url: appsUrl},
+      footnote: `Every admin gets this when an app is registered, switched on, or given a new secret, address or permission. It never contains a secret.`,
     }}
   },
 

@@ -21,7 +21,10 @@ export type AdminStats = {
 // why the api keeps every admin page shut: no second factor yet, or a session that was started without a code
 export type AdminLock = 'MFA_ENROLL_REQUIRED' | 'MFA_REQUIRED'
 
-type Page<K extends string, T> = Record<K, T[]> & { pagination: { page: number, limit: number, total: number } }
+export const lockIn = (caught: unknown): AdminLock | null =>
+  caught instanceof ApiRequestError && (caught.code === 'MFA_ENROLL_REQUIRED' || caught.code === 'MFA_REQUIRED') ? caught.code : null
+
+export type Page<K extends string, T> = Record<K, T[]> & { pagination: { page: number, limit: number, total: number } }
 
 export const ADMIN_PAGE_SIZE = 20
 // long enough that typing a name sends one request, not one per letter
@@ -71,7 +74,7 @@ export function useAdminData() {
       setError(null)
     }, caught => {
       if(cancelled) return
-      if(caught instanceof ApiRequestError && (caught.code === 'MFA_ENROLL_REQUIRED' || caught.code === 'MFA_REQUIRED')) setLocked(caught.code)
+      setLocked(lockIn(caught))
       setError(describeError(caught).formError ?? 'Could not load users, please try again')
     }).finally(() => {
       if(!cancelled) setLoading(false)
@@ -133,6 +136,11 @@ export const activityActions = {
   consent_granted: 'App allowed',
   consent_revoked: 'App disconnected',
   token_reuse_detected: 'Copied app token blocked',
+  app_registered: 'App registered',
+  app_updated: 'App changed',
+  app_secret_rotated: 'App secret renewed',
+  app_disabled: 'App switched off',
+  app_enabled: 'App switched on',
 } as const
 
 export type ActivityAction = keyof typeof activityActions

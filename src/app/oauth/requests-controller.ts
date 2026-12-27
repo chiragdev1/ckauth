@@ -10,17 +10,14 @@ import { recordEvent } from '../auth/utils/audit.js'
 import { auditActions } from '../auth/utils/constants.js'
 import type { Executor } from '../auth/utils/sessions.js'
 import { oidcIssuer } from '../oidc/controller.js'
+import { placeOf } from './app-addresses.js'
 import type { PromptValue } from './authorize-params.js'
 import { browserBindingHash, holdSession, sessionOf } from './browser.js'
-import { clientRedirectUrl, issueCode, needsConsent, needsFreshSignIn, uuidFormat, type GrantRequest } from './grant.js'
+import { clientRedirectUrl, holdApp, issueCode, needsConsent, needsFreshSignIn, REQUEST_GONE, uuidFormat, type GrantRequest } from './grant.js'
 import { consentPayloadModel } from './models.js'
 
 // the pending /authorize request (oauth_requests) after sign-in: the consent screen reads it, and it ends in a code or
 // in access_denied. every answer that leaves ckauth is {redirectTo}, and the page navigates there itself (rule 11)
-
-// one answer for an unknown id, an expired request, another browser's request and a disabled app's: none of them tells
-// someone guessing ids anything, and the person's next step is the same (start again from the app)
-const NOT_FOUND = 'This sign-in request has expired or was started in another browser'
 
 type PendingRow = typeof oauthRequestsTable.$inferSelect
 
@@ -55,30 +52,29 @@ function pendingKey(req: Request) {
   const id = String(req.params.id)
   const bindingHash = browserBindingHash(req)
   if(!uuidFormat.test(id) || bindingHash === null) {
-    throw ApiError.notFound(NOT_FOUND)
+    throw ApiError.notFound(REQUEST_GONE)
   }
   return {id, bindingHash}
 }
 
 async function findPending(key: {id: string, bindingHash: string}) {
-  const [found] = await db.select({request: oauthRequestsTable, appName: oauthClientsTable.name, appHost: oauthClientsTable.sector})
+  const [found] = await db.select({request: oauthRequestsTable, appName: oauthClientsTable.name})
     .from(oauthRequestsTable)
     .innerJoin(oauthClientsTable, eq(oauthClientsTable.id, oauthRequestsTable.clientId))
     .where(ownedBy(key.id, key.bindingHash, db))
     .limit(1)
   if(!found) {
-    throw ApiError.notFound(NOT_FOUND)
+    throw ApiError.notFound(REQUEST_GONE)
   }
   return found
 }
 
 // works once: the row is deleted as it's used, so two answers racing for it can't both win
 async function takePending(tx: Executor, key: {id: string, bindingHash: string}) {
-  const [taken] = await tx.delete(oauthRequestsTable).where(ownedBy(key.id, key.bindingHash, tx)).returning()
+  const [taken] = await tx.delete(oauthRequestsTable).where(ownedBy(key.id, key.bindingHash, tx)).returning({id: oauthRequestsTable.id})
   if(!taken) {
-    throw ApiError.notFound(NOT_FOUND)
+    throw ApiError.notFound(REQUEST_GONE)
   }
-  return taken
 }
 
 // authenticateToken has checked the device; this adds when its password was last typed (auth_time)
@@ -92,13 +88,13 @@ function signInAgainUrl(id: string) {
 
 export class OauthRequestsController {
 
-  // what the consent screen shows: the app's name and host (rule 12) and the scopes it asks for, in the fixed order
-  // /authorize stored them in. the person's own values come from /auth/me
+  // what the consent screen shows: the app's name, where the code will go (rule 12: a host, a scheme, or this device) and the
+  // scopes it asks for, in the fixed order /authorize stored them in. the person's own values come from /auth/me
   public async handleShow(req: Request, res: Response) {
     res.set('Cache-Control', 'no-store')
     const key = pendingKey(req)
-    const {request, appName, appHost} = await findPending(key)
-    return ApiResponse.ok(res, 'Sign-in request found', {app: {name: appName, host: appHost}, scopes: request.scopes})
+    const {request, appName} = await findPending(key)
+    return ApiResponse.ok(res, 'Sign-in request found', {app: {name: appName, ...placeOf(request.redirectUri)}, scopes: request.scopes})
   }
 
   // right after sign-in (/sign-in?continue=<id>): the server, not the page, decides what comes next. a sign-in made after
@@ -117,7 +113,12 @@ export class OauthRequestsController {
       return ApiResponse.ok(res, 'Consent needed', {redirectTo: `${oidcIssuer()}/authorize/consent?request=${key.id}`})
     }
     // already allowed: the same single sign-on /authorize gives a signed-in browser
-    const redirectTo = await db.transaction(async (tx) => issueCode(tx, session, grantRequestOf(await takePending(tx, key))))
+    const redirectTo = await db.transaction(async (tx) => {
+      await holdSession(tx, session)
+      const held = await holdApp(tx, request)
+      await takePending(tx, key)
+      return issueCode(tx, session, held)
+    })
     return ApiResponse.ok(res, 'Returning to the app', {redirectTo})
   }
 
@@ -138,7 +139,9 @@ export class OauthRequestsController {
 
     const redirectTo = await db.transaction(async (tx) => {
       await holdSession(tx, session)
-      const request = grantRequestOf(await takePending(tx, key))
+      // for a cancel too: it goes back to the app's address, which must still be one
+      const request = await holdApp(tx, grantRequestOf(row))
+      await takePending(tx, key)
       if(!allow) {
         // rfc 6749 §4.1.2.1: the person said no. "cancel" on the screen, access_denied to the app
         return clientRedirectUrl(request.redirectUri, {error: 'access_denied', error_description: 'The user cancelled the request'}, request.state)

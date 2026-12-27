@@ -86,6 +86,11 @@ Controller line = where `handleX` starts. "Audit" is the `auditActions` key writ
 | POST /admin/reauth | handleReauth (124) | adminReauthPerUser (failures only) | reauthPayloadModel (password + code) | ADMIN_REAUTH tx, ADMIN_REAUTH_FAILED / MFA_FAILED / MFA_LOCKED db | MfaLocked (fifth wrong code) | admin.tsx ReauthDialog | admin | 838 |
 | POST /admin/users | handleInviteUser (145) | adminWritePerUser + requireRecentReauth | inviteUserPayloadModel (.strict) | USER_INVITED tx | Invite | admin.tsx InviteUserForm | admin | 863 |
 | DELETE /admin/users/:id | handleDeleteUser (183) | adminWritePerUser + requireRecentReauth | userIdParamsModel | USER_DELETED tx | AccountDeleted (verified only) | admin.tsx DeleteUserButton | admin | 892 |
+| GET /admin/apps, GET /admin/apps/:id | `AdminAppsController` (admin/apps-controller.ts) handleList, handleShow | none | listAppsQueryModel, appIdParamsModel | none | none | lib/oauth-apps.ts `useApps` (pages/oauth-apps.tsx) | admin-apps | yes |
+| POST /admin/apps | handleRegister | adminWritePerUser + requireRecentReauth | registerAppPayloadModel (.strict), then appAddressesModel | APP_REGISTERED tx | AppChanged (every verified admin) | admin-app-forms.tsx RegisterAppForm | admin-apps, app-addresses | yes |
+| PATCH /admin/apps/:id | handleUpdate | same | updateAppPayloadModel (.strict, `version`) | APP_UPDATED tx (only a real change) | AppChanged (gained address or scope) | admin-app-forms.tsx EditAppForm | admin-apps, oauth-app-locks | yes |
+| POST /admin/apps/:id/secret | handleRenewSecret | same | renewSecretPayloadModel (`version`, `overlapHours` 0/24/168) | APP_SECRET_ROTATED tx | AppChanged | oauth-apps.tsx RenewPanel | admin-apps | yes |
+| POST /admin/apps/:id/disable, …/enable | handleDisable, handleEnable | same | appIdParamsModel | APP_DISABLED / APP_ENABLED tx (only a real change) | AppChanged (enable) | oauth-apps.tsx SwitchPanel | admin-apps, oauth-app-locks | yes |
 | POST /metrics/visit | handleVisit (metrics 11) | metricsVisitPerIp | visitPayloadModel (metrics/models.ts) | none | none | lib/referral.ts captureReferral | metrics | 666 |
 | GET /health | inline (health/routes.ts) | none (public; answer shared for 5 s) | none | none | none | none (uptime monitor) | health, request-logger | 1205 |
 | GET /.well-known/openid-configuration | handleDiscovery (oidc 16) | none (public, no db) | none | none | none | none (client libraries) | oidc | n/a (not yet) |
@@ -153,6 +158,7 @@ on, never rejects, result kept, a failure logged once as `oidc keys unusable` wi
 (`wellKnownRouter`).
 
 **`src/app/oauth/`** (the `/oauth/*` endpoints, mounted under the same switch; M2: `/authorize` and the pending-request api):
+`app-addresses.ts` (spec 04: `addressIssues` = every rule for a registered address, `placeOf`/`placeOfApp` → `{kind, host}` for the pages people see, `sectorOf`, `originsOf`), `app-changes.ts` (`lockAppForChange`, then `endEverythingIssued` / `withdrawScopes` / `dropRemovedAddresses`: new grant ids end everything issued; the lock order is at its top),
 `redirect-uri.ts` [24] (`isRegisteredRedirectUri`: exact text match, plus any port for a registered `http://127.0.0.1`,
 RFC 8252; no URL parser), `authorize-params.ts` [138] (`parseAuthorizeParams(query, allowedScopes)` → params or
 `{error, description, state}` in a fixed check order; repeated params refused; descriptions name only `knownParams`;
@@ -161,7 +167,7 @@ verified user, `authTime` = later of createdAt and reauthenticatedAt; `sessionOf
 `__Host-oauth_binding` in production, `oauth_binding` on plain http; `PENDING_REQUEST_LIFETIME_SECONDS` 600),
 `grant.ts` (shared by both controllers; `issueCode` answers 503 without usable keys: `CODE_LIFETIME_SECONDS` 60, `uuidFormat`, `GrantRequest`, `clientRedirectUrl` appends to
 the registered text and always adds `iss`, `needsFreshSignIn(session, request, startedAt?)` (a sign-in after `startedAt`
-counts as fresh), `needsConsent(userId, request)`, `issueCode(executor, session, request)` the one place a code is made; its grantId is a subquery on the covering consent, so none → the not-null column refuses),
+counts as fresh), `needsConsent(userId, request)`, `holdApp(tx, request)` locks the app `FOR SHARE`, checks it again and returns the `HeldRequest` that `issueCode(executor, session, request)`, the one place a code is made, insists on; its grantId is a subquery on the covering consent, so none → the not-null column refuses),
 `controller.ts` [120] (`OauthController.handleAuthorize`: client → redirect uri (both to `/authorize/error`, never the app)
 → params → session → prompt/max_age → consent → a code or a pending `oauth_requests` row
 and `/sign-in?continue=` or `/authorize/consent?request=`; `handleAuthorizeFailure`, the `/authorize` route's own error
@@ -171,7 +177,7 @@ a fault → `server_error`, to the app once `res.locals.authorizeAnswer` is set,
 expired, other browser's and disabled app's; `takePending` is DELETE … RETURNING inside the transaction; the consent upsert
 is one INSERT … ON CONFLICT DO UPDATE … WHERE NOT (scopes @> excluded) RETURNING, so no row back = nothing changed = no event),
 `models.ts` (`consentPayloadModel`), `prune.ts` (`pruneExpiredOauthRequests`; `pruneExpiredOauthGrants`: codes 24 h past expiry
-(`SPENT_CODE_RETENTION_HOURS`, the reuse-detection window), refresh tokens past idle expiry; both hourly from `src/index.ts`),
+(`SPENT_CODE_RETENTION_HOURS`, the reuse-detection window), refresh tokens past idle expiry; both hourly from `src/index.ts`, skipping rows someone has locked),
 **M3a, `/oauth/token`:** `token-errors.ts` (`TokenError(code, description)`, `tokenBody` = urlencoded 8 KB/20 params +
 `requireForm` (content type, repeated params, `no-store`), `formParam` (empty = absent), `handleTokenFailure`: rfc 6749 §5.2
 json, 401 + `WWW-Authenticate` for `invalid_client`, 429/503 → `temporarily_unavailable`, body-parser errors →
@@ -179,7 +185,7 @@ json, 401 + `WWW-Authenticate` for `invalid_client`, 429/503 → `temporarily_un
 confidential, `client_id` in body for public, `client_secret` in body refused, one `invalid_client` for every failure,
 old secret only until `previous_secret_expires_at` (db clock); sets `res.locals.oauthClient`, read by `clientOf(res)`),
 `token-controller.ts` (`OauthTokenController.handleToken` → `exchangeCode` / `refresh`; each is one transaction whose
-conditional UPDATE spends the code/token first; refusals return `{ok: false}` so the spend or revocation commits, only a
+conditional UPDATE spends the code/token, after `holdPersonOf` has locked its person's row (an account deletion takes that row first too); refusals return `{ok: false}` so the spend or revocation commits, only a
 too-wide refresh scope throws to roll back; `grantHolder` (both grants): verified user + the consent with the code's/family's grantId still covering its scopes; a transaction holding one row of a family never deletes the others (deadlock), so a dead grant's family goes after the commit; the key is fetched before
 anything is spent), `issue-tokens.ts` (`signTokens`: id token `typ JWT` aud = client 5 min, access token `typ at+jwt` aud =
 issuer 10 min, both ES256 + kid; `issueRefreshToken(executor, {…, rotatedFrom})` the one place a refresh token is made,
@@ -187,7 +193,7 @@ issuer 10 min, both ES256 + kid; `issueRefreshToken(executor, {…, rotatedFrom}
 an upsert whose no-op DO UPDATE returns the race winner's sub).
 **M4, revoking:** `revoke.ts` (`deleteFamily` repeats until nothing is left, so a token added by a refresh in flight goes too;
 `revokeStolenFamily` = that + the event; `revokeAllApps(tx, req, userId, reason)`: every consent and refresh token on a
-password change or reset, one CONSENT_REVOKED per app, **after** the sessions are deleted; `disconnectApp(tx, req, userId, clientId)`: one app, from the dashboard: holds the user's row (a deleted account's cascade goes codes → consents), then consent → unused codes → refresh tokens), `revoke-controller.ts` (rfc 7009:
+password change or reset, one CONSENT_REVOKED per app, **after** the sessions are deleted; `disconnectApp(tx, req, userId, clientId)`: one app, from the dashboard: holds the user's row and the app's (a deleted account's cascade and an admin's change both go codes → consents), then consent → unused codes → refresh tokens), `revoke-controller.ts` (rfc 7009:
 refresh tokens only, unknown → 200, a JWT → `unsupported_token_type`). `browser.ts`'s `holdSession` locks the session during Allow, so a
 password change waits for it. `cors.ts` (`allowBrowserApps`, `refuseOtherOrigins`, `hideFromOtherOrigins`) and `form-post.ts` are spec 02's. `needsConsent` always asks for a non-https redirect; `readIdTokenHint` also serves `prompt=none`. `logout-controller.ts` + `id-token-hint.ts` are `/oauth/logout` (spec 01): it only asks, and confirm checks the app and address again.
 **M3b, `/oauth/userinfo`:** `bearer.ts` (`BearerError(code, description, noCredentials)`; `authenticateAccessToken`: the
@@ -268,7 +274,8 @@ Migrations: `drizzle/<timestamp>_<name>/migration.sql` (+ snapshot.json), 18 so 
 | `/verify-email`, `/forgot-password`, `/reset-password`, `/confirm-email` | pages/<same>.tsx | none (email-link targets, `useUrlToken`) |
 | `/privacy`, `/terms` | pages/legal.tsx (`PrivacyPolicy` 208, `Terms` 348) | none |
 | `/dashboard` | pages/dashboard.tsx | `RequireAuth` |
-| `/admin` | pages/admin.tsx | `RequireAuth` → `RequireAdmin`; `MFA_ENROLL_REQUIRED` / `MFA_REQUIRED` show `AdminLocked` |
+| `/admin` | pages/admin.tsx (`Admin`, which sends everyone but admins to the dashboard, then `UsersPage`) | `RequireAuth`; `MFA_ENROLL_REQUIRED` / `MFA_REQUIRED` show `AdminLocked` |
+| `/admin/apps` | pages/oauth-apps.tsx, through `<Admin apps />` (one entry and one chunk for both, with the role check inside: the home page's first download has no room for more) | the same; `components/admin-frame.tsx` |
 | `/dev/emails`, `/dev/oauth-consent` | pages/dev-emails.tsx, dev-oauth-consent.tsx | dev / `VITE_DESIGN_LAB=1` only |
 | `*` | pages/not-found.tsx | |
 
@@ -276,10 +283,12 @@ Migrations: `drizzle/<timestamp>_<name>/migration.sql` (+ snapshot.json), 18 so 
 - `dashboard.tsx` [552]: `Dashboard` 27, `ProfileCard` 89 (avatar upload/remove), `EditProfileForm` 217,
   `ChangeEmailForm` 248, `useSessions` ~285, `SessionsCard` 303, `RecentSessions` 351, `ConnectedAppsCard` (its own file), `DeleteAccountCard` 416,
   `ConnectWebsiteCard` 463, `ChangePasswordCard` 493.
-- `admin.tsx` [472]: `Admin` 26, `UsersSection` 62, `ReauthProvider` 145 / `ReauthDialog` 171, `StatTiles` 224,
-  `ReferralsCard` 259, `PeriodPicker` 312, `DeleteUserButton` 385, `InviteUserForm` 428. Activity log UI:
-  `components/admin-activity.tsx` (`ActivitySection` 112). Data hooks: `lib/admin.ts` (`useAdminData` 28,
-  `activityActions` labels 107, `useActivity` 129).
+- `admin.tsx`: `Admin`, `UsersPage`, `UsersSection`, `StatTiles`, `ReferralsCard`, `PeriodPicker`, `DeleteUserButton`, `InviteUserForm`.
+  `components/admin-frame.tsx` is what both admin pages share: `AdminFrame` (heading, Users | Apps, `AdminLocked`) and sudo mode
+  (`useReauth()` runs a write and asks for the password and a code when the api says so). Activity log UI: `components/admin-activity.tsx`.
+  Data hooks: `lib/admin.ts` (`useAdminData`, `activityActions` labels, `useActivity`), `lib/oauth-apps.ts` (`useApps` and the writes).
+- `oauth-apps.tsx`: `AppCard` (one row, one open panel, which can't be closed while its request runs and stays listed on any page), `RenewPanel`, `SwitchPanel`, `CreatedDialog` (the secret, in memory only; several wait in a queue). `lib/leave-guard.ts` holds the back button and links while a secret is unseen; it isn't react-router's `useBlocker`, which would join the home page's download.
+  Forms: `components/admin-app-forms.tsx`; `keepFocus` stops an error from pushing a button away (Q13).
 - `home.tsx` [386]: `Hero` 69, `SignInPreview` 110, `Ticker` 139, `Features` 174, `Steps` 203, `Business` 235,
   `Developers` 260, `Pricing` 281, `Faq` 325, `FinalCall` 367. All words: `home-copy.ts`; writing rules:
   `frontend/content/landing-page.md`.
@@ -373,6 +382,7 @@ commit the PNGs (check-dist compares the embedded SHA-256) → `docs/BRAND.md` "
 | CORS, foreign origins refused before a code is spent, what another site can use up | oauth-browser-apps; a single-page app with `openid-client` and a cross-site form post in four browsers: e2e/oauth-browser-app.spec.ts (clear the fixture's X-Forwarded-For there, or chromium preflights) |
 | `/oauth/revoke`, apps cut off by a password change or reset, and the races (forced with held row locks, `untilBlocked`) | oauth-revoke |
 | `/auth/apps`: the list, disconnecting, its races with a refresh, a code exchange, an Allow, a second tab and the account's deletion | connected-apps; the card in four browsers: e2e/connected-apps.spec.ts |
+| `/admin/apps`: who may, what may be entered, versions, secrets, what a change ends, events, mails | admin-apps; every address rule and 10,000 generated ones: app-addresses; the forced races of A19 and the deadlocks: oauth-app-locks (shared helpers: test/oidc-app.ts); in four browsers: e2e/admin-apps.spec.ts (e2e/admin.ts makes an admin) |
 | `/oauth/logout`: changes nothing by itself, hints (forged, expired, wrong type), return addresses, the page's two calls, a sign-out racing a renewal | oauth-logout; the page in four browsers: e2e/oauth-logout.spec.ts |
 | OIDC discovery, JWKS, signing key, `OIDC_ENABLED` switched off | oidc (`withSwitchedOffApp` builds a second app; it closes its own server, since `startApp`'s `after` also ends the db pool) |
 | changing the signing key (spec 03): the planned steps and the leak through `openid-client`, bad `OIDC_EXTRA_PUBLIC_KEYS`, unusable keys at every endpoint, nothing private in logs or the command's output | oidc-keys (`restartWith(signing, extras)`) |
@@ -524,7 +534,7 @@ Moved here from CLAUDE.md on 11 Nov 2026, word for word, so the file loaded ever
 - `frontend/src/pages/home.tsx` + `home-copy.ts`: the landing page, written for anyone running a website or app (examples span shops, clinics, startups and communities) and built to turn visits into sign-ups: one primary CTA, repeated, with the "no card required" reassurance under it. Every word is in `home-copy.ts` (English only; Hindi was removed on 7 Nov 2026, and a translation that comes back must load on demand, not in the first-load bundle); the source copy and its writing rules are in `frontend/content/landing-page.md`
 - `frontend/src/lib/use-form.ts` + `validation.ts`: every form's state, inline errors (mirroring `models.ts`) and API error → field mapping
 - `frontend/src/pages/legal.tsx`: the Privacy Policy (`/privacy`) and Terms (`/terms`). Every statement in them describes what the code does today (stored fields, cookies, rate-limit counters, processors, backup retention), so a change to any of those must update the policy in the same change, and bump its date
-- `frontend/src/pages/admin.tsx` + `lib/admin.ts`: the `/admin` page (stat tiles, the referral card (hidden until a `?ref=` tag has a visit; tag names in `referralNames`), search, one card per user, an "invite a user" card that opens the form, two-click delete) behind `RequireAdmin` (`layout.tsx`, inside `RequireAuth`). `ReauthProvider` there catches `REAUTH_REQUIRED` (`ApiRequestError.code`), asks for the password once in a Radix `Dialog` (focus trap, scroll lock, focus return) and retries the action. `reset-password.tsx` shows "Choose your password" for `&invite=1` links
+- `frontend/src/pages/admin.tsx` + `lib/admin.ts`: the `/admin` page (stat tiles, the referral card (hidden until a `?ref=` tag has a visit; tag names in `referralNames`), search, one card per user, an "invite a user" card that opens the form, two-click delete) for admins only (`Admin` checks the role, inside `RequireAuth`). `ReauthProvider` there catches `REAUTH_REQUIRED` (`ApiRequestError.code`), asks for the password once in a Radix `Dialog` (focus trap, scroll lock, focus return) and retries the action. `reset-password.tsx` shows "Choose your password" for `&invite=1` links
 - `frontend/src/pages/`: one file per route; routes for email links are fixed by the API (`/verify-email`, `/reset-password`, `/sign-in`, `/forgot-password`). `/confirm-email` (email change) confirms only on a button press, never on load, because mail scanners open links. Each page sets its tab title with `useDocumentTitle()`
 - `frontend/src/app.tsx`: the routes and provider tree, shared by `main.tsx` (browser) and `entry-server.tsx` (build). Every page except home is lazy-loaded. A new route must also go in the `@app` list in `frontend/Caddyfile`, and inside the pathless route that carries `errorElement: <RouteError />` (`pages/route-error.tsx`), so a crash keeps the header. `main.tsx` reloads once on `vite:preloadError` (a tab older than the deploy)
 - `frontend/src/components/layout.tsx`: the skip link, `<ScrollRestoration />`, and focus moved to `<main>` on every route change; `AuthShell` moves focus to its heading when a page swaps views. The header renders the signed-out buttons until `/auth/me` answers (never a blank), and on phones shows only the one of Sign in / Sign up you're not on

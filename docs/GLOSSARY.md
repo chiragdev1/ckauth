@@ -169,7 +169,7 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 
 **Confidential client / public client.** A confidential client has a server that can keep a secret. A public client (a single-page app or mobile app) runs on the user's device, so anything in it can be read; it relies on PKCE instead of a secret.
 
-**Client registration.** Telling the provider about an app: its name, redirect URIs and allowed scopes. It returns a `client_id` and, for confidential clients, a `client_secret`. In CKAuth, only admins can do it.
+**Client registration.** Telling the provider about an app: its name, redirect URIs and allowed scopes. It returns a `client_id` and, for confidential clients, a `client_secret`. In CKAuth, only admins can do it, on the Apps page (`/admin/apps`).
 
 **`client_id` / `client_secret`.** The app's public identifier and its password. The secret is shown once and stored only as a hash.
 

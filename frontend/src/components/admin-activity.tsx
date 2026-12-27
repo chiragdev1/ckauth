@@ -1,4 +1,4 @@
-import { AtSign, History, KeyRound, LogIn, MailCheck, RefreshCw, ShieldAlert, ShieldCheck, ShieldX, Trash2, UserPlus, UserX, X, type LucideIcon } from 'lucide-react'
+import { AppWindow, AtSign, History, KeyRound, LogIn, MailCheck, RefreshCw, ShieldAlert, ShieldCheck, ShieldX, Trash2, UserPlus, UserX, X, type LucideIcon } from 'lucide-react'
 import { activityActions, type ActivityAction, type ActivityEvent, type useActivity } from '@/lib/admin.ts'
 import { timeAgo } from '@/lib/time.ts'
 import { cn } from '@/lib/utils.ts'
@@ -47,6 +47,16 @@ const disconnectReasons: Record<string, string> = {
   password_reset: ' by resetting their password',
 }
 
+// what an app gained or lost, as the event kept it (space-separated lists)
+const appChanges = [['redirectUrisAdded', 'added'], ['postLogoutRedirectUrisAdded', 'added after sign-out'], ['scopesAdded', 'may now ask for'],
+  ['redirectUrisRemoved', 'removed'], ['postLogoutRedirectUrisRemoved', 'removed after sign-out'], ['scopesRemoved', 'may no longer ask for']] as const
+
+function describeApp(detail: (key: string) => string | undefined) {
+  const changes = appChanges.flatMap(([key, label]) => detail(key) ? [`${label} ${detail(key)!.replaceAll(' ', ', ')}`] : [])
+  if(detail('previousName')) changes.unshift(`was called ${detail('previousName')}`)
+  return `${detail('name') ?? 'an app'}${changes.length > 0 ? ` (${changes.join('; ')})` : ''}`
+}
+
 function describeAction(event: ActivityEvent): Described {
   const detail = (key: string) => (event.details?.[key] === undefined ? undefined : String(event.details[key]))
   // a live account by first name; a deleted one's join is null, so its email comes from the event itself
@@ -76,6 +86,12 @@ function describeAction(event: ActivityEvent): Described {
     case 'user_invited': return { tone: 'good', Icon: UserPlus, actor, verb: 'invited', target }
     case 'user_deleted': return { tone: 'danger', Icon: Trash2, actor, verb: 'deleted', target }
     case 'role_changed': return { tone: 'warn', Icon: ShieldCheck, actor, verb: 'made', target, extra: detail('role') === 'admin' ? ' an admin' : ' a regular user' }
+    // a new address or secret is how a stolen admin account would let itself in, so those stand out
+    case 'app_registered': return { tone: 'warn', Icon: AppWindow, actor, verb: `registered the app ${describeApp(detail)}`, target: null }
+    case 'app_updated': return { tone: 'warn', Icon: AppWindow, actor, verb: `changed the app ${describeApp(detail)}`, target: null }
+    case 'app_secret_rotated': return { tone: 'warn', Icon: KeyRound, actor, verb: `renewed the secret of ${describeApp(detail)}, ${detail('overlapHours') === '0' ? 'ending the old one at once' : `with the old one working ${detail('overlapHours')} more hours`}`, target: null }
+    case 'app_disabled': return { tone: 'danger', Icon: AppWindow, actor, verb: `switched off the app ${describeApp(detail)}`, target: null }
+    case 'app_enabled': return { tone: 'warn', Icon: AppWindow, actor, verb: `switched on the app ${describeApp(detail)}`, target: null }
     // an action added to the api before the frontend knows its wording
     default: return { tone: 'neutral', Icon: History, actor, verb: String(event.action).replaceAll('_', ' '), target: null }
   }
@@ -184,7 +200,7 @@ function ActivityTable({ events, focusId, onPick }: { events: ActivityEvent[], f
                 <td className="px-4 py-3 whitespace-nowrap">
                   <EventPill event={event} tone={tone} Icon={Icon} />
                 </td>
-                <td className="px-4 py-3"><Sentence event={event} focusId={focusId} onPick={onPick} /></td>
+                <td className="px-4 py-3 wrap-anywhere"><Sentence event={event} focusId={focusId} onPick={onPick} /></td>
               </tr>
             )
           })}

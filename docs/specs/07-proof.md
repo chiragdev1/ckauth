@@ -51,4 +51,4 @@ any blocker is red, any blocker was skipped, or a result can't be reproduced fro
 | Q9 | P9 (mutation testing) finds the tests that are wrong in two ways. Expect some: 3 of 31 breaks survived at first in spec 03 |
 | Q10 | `scripts/checks/caddy.test.js` is skipped where Caddy isn't installed, CI included. Run it here with `CADDY_BIN` set, or install Caddy in CI. List every skipped test in the result |
 | Q7 | P14 also starts the API with each secret setting broken, and searches those logs |
-| Q12 | P7 includes pairs that delete the same rows. Force the bad order with a held lock, as `test/connected-apps.test.ts` does: luck rarely finds a deadlock |
+| Q12 | P7 includes pairs that delete the same rows, and pairs where one only inserts (redeeming a code against deleting the account deadlocked until spec 04). Force the bad order with a held lock, as `test/connected-apps.test.ts` does: luck rarely finds a deadlock |

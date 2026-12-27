@@ -22,7 +22,7 @@ Everything a client needs in order to use the Authentication API. New to some of
   - [Forgot password](#post-authforgot-password) · [Reset password](#post-authreset-passwordtoken) · [Change password](#post-authchange-password)
 - [Metrics](#post-metricsvisit): count a visit from a tagged link
 - [Sign in with CKAuth (Beta)](#sign-in-with-ckauth-beta): [discovery](#get-well-knownopenid-configuration) · [signing keys](#get-well-knownjwksjson) · [authorize](#get-oauthauthorize) · [calling from a browser](#calling-from-a-browser-cors) · [the pending request: consent](#the-pending-request-consent-and-sign-in)
-- [Admin endpoints](#admin-endpoints): [stats](#get-adminstats) · [list users](#get-adminusers) · [activity log](#get-adminactivity) · [confirm password](#post-adminreauth) · [invite user](#post-adminusers) · [delete user](#delete-adminusersid)
+- [Admin endpoints](#admin-endpoints): [stats](#get-adminstats) · [list users](#get-adminusers) · [activity log](#get-adminactivity) · [confirm password](#post-adminreauth) · [invite user](#post-adminusers) · [delete user](#delete-adminusersid) · [apps](#apps)
 - [Health](#get-health): for an uptime monitor
 - [Typical flows](#typical-flows)
 
@@ -143,6 +143,7 @@ Every response from a limited endpoint carries the standard `RateLimit-Policy` a
 | `POST /auth/confirm-email/:token` | 20 per 15 min | IP address |
 | `DELETE /auth/apps/:clientId` | 30 per hour | Signed-in user. Each app disconnected writes an activity-log event kept for a year. |
 | `POST /admin/users` and `DELETE /admin/users/:id` | 30 per 15 min, shared | Signed-in admin |
+| `POST /admin/apps` and `PATCH /admin/apps/:id` and `POST /admin/apps/:id/secret` and `POST /admin/apps/:id/disable` and `POST /admin/apps/:id/enable` | 30 per 15 min, shared | Signed-in admin. The same counter as inviting and deleting users. |
 | `POST /admin/reauth` | 5 **wrong passwords** per 15 min | Signed-in admin |
 | `POST /metrics/visit` | 30 per hour | IP address. A real visitor posts once per tab; this only stops a script inflating the counts. |
 | `GET /oauth/authorize` | 100 per 15 min | IP address. A real person passes through once per app sign-in; this stops a script filling the pending-request table. Requests from an image or a frame on another page (`Sec-Fetch-Dest`) are counted apart, so a page can't use up its visitor's allowance. `POST /oauth/authorize` isn't counted: it only redirects to the `GET`. |
@@ -545,6 +546,7 @@ The user signs in with the new address from then on. Sessions stay signed in. Th
       {
         "clientId": "3f0c…",
         "name": "Shop",
+        "kind": "web",
         "host": "shop.example",
         "status": "active",
         "scopes": ["openid", "email", "offline_access"],
@@ -559,6 +561,7 @@ The user signs in with the new address from then on. Sessions stay signed in. Th
 | Field | Meaning |
 |---|---|
 | `available` | Whether this server has Sign in with CKAuth switched on (`OIDC_ENABLED`). While it's off, both `/auth/apps` endpoints still work, so permissions given earlier can be seen and withdrawn; use this to hide an empty list. |
+| `kind`, `host` | Where the app is. `web`: a site, and `host` is its host name. `mobile`: an app on a phone, and `host` is its private scheme (`com.example.app`). `device`: a program on this device, and `host` is `127.0.0.1`; show words such as "an app on this device" instead. |
 | `status` | `disabled` when CKAuth has switched the app off: it can't sign anyone in, but what was allowed is kept. |
 | `scopes` | Everything the app may see or do now. |
 | `allowedAt`, `changedAt` | When the app was first allowed, and when it was last allowed something more (`null` if never). |
@@ -887,10 +890,10 @@ Every answer that leaves CKAuth's pages is `{ "redirectTo": "<absolute URL>" }`,
 What the consent screen shows. Reading it uses nothing up.
 
 ```json
-{ "success": true, "message": "Sign-in request found", "data": { "app": { "name": "Shop", "host": "shop.example" }, "scopes": ["openid", "profile", "email"] } }
+{ "success": true, "message": "Sign-in request found", "data": { "app": { "name": "Shop", "kind": "web", "host": "shop.example" }, "scopes": ["openid", "profile", "email"] } }
 ```
 
-`host` is the app's registered host (its redirect URIs all share it), shown in full on the screen. `scopes` are in a fixed order: `openid`, `profile`, `email`, `offline_access`.
+`kind` and `host` say where the code will go (see [`GET /auth/apps`](#get-authapps)); the screen shows the host in full. `scopes` are in a fixed order: `openid`, `profile`, `email`, `offline_access`.
 
 #### `POST /oauth/requests/:id/continue`
 
@@ -1127,7 +1130,7 @@ CKAuth's own page calls these two; an app never does. Neither needs a live acces
 Takes `client_id` and `post_logout_redirect_uri`. `app` is `null` unless both are valid; `signedInAs` is `null` when nobody is signed in.
 
 ```json
-{ "success": true, "message": "Sign-out request checked", "data": { "app": { "name": "Shop", "host": "shop.example" }, "signedInAs": "asha@example.com" } }
+{ "success": true, "message": "Sign-out request checked", "data": { "app": { "name": "Shop", "kind": "web", "host": "shop.example" }, "signedInAs": "asha@example.com" } }
 ```
 
 #### `POST /oauth/logout/confirm`
@@ -1162,9 +1165,9 @@ Every `/admin` endpoint is **🔒 Auth required** and also needs the signed-in u
 
 > **Admins are made and removed only on the server.** The API can't create an admin, demote one or delete one, including yourself. Those changes are done with `manage-users` (see [DEPLOYMENT.md](DEPLOYMENT.md#admins)), so a stolen admin session can neither lock the real admins out nor add new admins of its own.
 
-> **Writes need a recent confirmation ("sudo mode").** Inviting and deleting answer `403` with `"code": "REAUTH_REQUIRED"` unless the admin confirmed their password and a code with [`POST /admin/reauth`](#post-adminreauth) in the last 15 minutes. Ask for both, call that endpoint, then retry the request. Reading (stats, the user list, the activity log) never needs it.
+> **Writes need a recent confirmation ("sudo mode").** Inviting and deleting users, and every change to an [app](#apps), answer `403` with `"code": "REAUTH_REQUIRED"` unless the admin confirmed their password and a code with [`POST /admin/reauth`](#post-adminreauth) in the last 15 minutes. Ask for both, call that endpoint, then retry the request. Reading (stats, the user list, the apps, the activity log) never needs it.
 
-> **Admin actions are recorded.** Confirming the password and code (right or wrong), inviting and deleting each write an event to the [activity log](#get-adminactivity), in the same database transaction as the action itself, so an action can't happen without its record.
+> **Admin actions are recorded.** Confirming the password and code (right or wrong), inviting, deleting and changing an app each write an event to the [activity log](#get-adminactivity), in the same database transaction as the action itself, so an action can't happen without its record.
 
 ### `GET /admin/stats`
 
@@ -1274,6 +1277,10 @@ The log is **append-only**: the database refuses to edit any event, and refuses 
 | `user_invited` | `POST /admin/users` | the admin → the new account | |
 | `user_deleted` | `DELETE /admin/users/:id`, or `manage-users delete` on the server | the admin (none from the server) → the account | `email`, kept since the account is gone |
 | `role_changed` | `manage-users role` on the server | none → the account | `role`; `secondFactorRemoved`: `true` when making an admin an ordinary user also removed their second factor |
+| `app_registered` | `POST /admin/apps` | the admin → none | `clientId`, `name`, `type`, `scopes`, `redirectUrisAdded`, `postLogoutRedirectUrisAdded` |
+| `app_updated` | `PATCH /admin/apps/:id` that changed something | the admin → none | `clientId`, `name`, and only what changed: `previousName`, `redirectUrisAdded`/`Removed`, `postLogoutRedirectUrisAdded`/`Removed`, `scopesAdded`/`Removed`. Lists are space-separated. The addresses are kept because an extra one is what an investigation would look for |
+| `app_secret_rotated` | `POST /admin/apps/:id/secret` | the admin → none | `clientId`, `name`, `overlapHours`; never the secret |
+| `app_disabled` / `app_enabled` | an app was switched off / on. Switching off one that is off records nothing | the admin → none | `clientId`, `name` |
 | `consent_granted` | `POST /oauth/requests/:id/consent` with `allow: true` that let an app see more than before (a first consent, or new scopes). Allowing scopes already allowed records nothing | the user → themselves | `clientId`: the app; `scopes`: everything the app may now see, space-separated |
 | `consent_revoked` | an app was disconnected: by the person (`DELETE /auth/apps/:clientId`), or by a password change or reset (one event per app). Disconnecting an app that wasn't connected records nothing | the user → themselves | `clientId`: the app; `reason`: `user`, `password_changed` or `password_reset` |
 | `token_reuse_detected` | `POST /oauth/token` was sent an authorization code or refresh token that was already used, or `/oauth/token` or `/oauth/revoke` was sent a refresh token by an app it wasn't issued to: someone copied it, and its refresh tokens were revoked | none → the user | `clientId`: the app the token was issued to; `grant`: `authorization_code` or `refresh_token`; `revoked`: refresh tokens deleted |
@@ -1389,6 +1396,94 @@ Deletes a user and their profile picture. Their sessions end at once: the next r
 | `403` | `Not to be deleted: an admin cannot delete their own account` / `Not to be deleted: an admin cannot delete another admin account` / `Confirm your password to continue` (`REAUTH_REQUIRED`) |
 | `404` | `User not found` |
 | `429` | See [Rate limits](#rate-limits) |
+
+### Apps
+
+The sites and apps that may use [Sign in with CKAuth](#sign-in-with-ckauth-beta). Only admins register them. These endpoints work while Sign in with CKAuth is switched off (`OIDC_ENABLED`), so apps can be prepared before it opens, and switched off after it closes.
+
+- **Every write needs a recent confirmation** (🔑, `REAUTH_REQUIRED`), records one event in the same transaction, and shares one [rate limit](#rate-limits).
+- **Every verified admin gets an email** when an app is registered, gains an address or scope, gets a new secret or is switched on.
+- **Apps are never deleted, only switched off.** Deleting one would also erase what people allowed.
+
+**An app** in every answer below:
+
+```json
+{
+  "clientId": "3f0c8a52-…", "name": "Corner Shop", "type": "confidential", "status": "active",
+  "kind": "web", "host": "shop.example",
+  "redirectUris": ["https://shop.example/callback"], "postLogoutRedirectUris": ["https://shop.example/"],
+  "allowedOrigins": [], "scopes": ["openid", "profile", "email"],
+  "createdAt": "2026-12-27T10:00:00.000Z", "updatedAt": null, "version": "2026-12-27T10:00:00.000Z",
+  "people": 12, "previousSecretEndsAt": null
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `type` | `confidential`: has a server that can keep a secret. `public`: runs in a browser, on a phone or on a computer, so it has no secret. It can't be changed later, and it decides how `/oauth/token` counts the app (see [Rate limits](#rate-limits)). |
+| `kind`, `host` | As in [`GET /auth/apps`](#get-authapps). |
+| `allowedOrigins` | The pages that may call `/oauth/token` from a browser. CKAuth works them out from a public app's redirect addresses: every `https` origin, and every `http://127.0.0.1` with a port. |
+| `people` | How many people allow the app. Never who. |
+| `previousSecretEndsAt` | Until when the secret before the last renewal still works, or `null`. |
+| `version` | Which state of the app this is. Send it back with a change. |
+
+#### `GET /admin/apps`
+
+Newest first, paged like [`GET /admin/users`](#get-adminusers) (`page`, `limit`). `data` is `{ "available": true, "apps": [ … ], "pagination": { … } }`. `available` says whether Sign in with CKAuth is switched on.
+
+#### `GET /admin/apps/:id`
+
+One app. `404 App not found` if there is none.
+
+#### `POST /admin/apps`
+
+🔑 Registers an app.
+
+| Field | Type | Rules |
+|---|---|---|
+| `clientId` | UUID, lowercase | Made by the caller, once per form. It is the app's `client_id`, and it makes a request that is sent twice register one app. |
+| `name` | string | 1 to 80 characters, nothing invisible. |
+| `type` | string | `confidential` or `public`. |
+| `redirectUris` | string[] | 1 to 10. See below. |
+| `postLogoutRedirectUris` | string[] | Optional, at most 10, on the same host or scheme as the redirect addresses. |
+| `scopes` | string[] | `openid` and any of `profile`, `email`, `offline_access`. |
+| `sharesHost` | boolean | Optional: the answer to `HOST_IN_USE`. |
+
+Any other field is a `400`: no field skips a rule.
+
+**Which addresses are accepted.** `/authorize` compares addresses as text, so one is stored exactly as typed or refused, and the error shows the form to copy.
+
+- **A site:** `https://` with a public host name. No port, IP address, `#`, user name or password.
+- **A program on a computer:** `http://127.0.0.1`, with or without a port. Any port then works when signing in.
+- **A phone app:** a scheme in reverse-domain form with one slash, `com.example.app:/callback`. Public apps only.
+- All addresses of a site are on **one host**. A host can't be changed later: people get one ID (`sub`) per host, so a new domain is a new app. A phone or computer app may mix `127.0.0.1` with one scheme, but never with `https`.
+- `code`, `state`, `iss`, `error`, `error_description` and `error_uri` can't be in an address's query: CKAuth adds them.
+
+> **A company's site and its phone app see different IDs for the same person**, unless the phone app also uses an `https` address on the site's host (universal links on iOS, app links on Android). Prefer those.
+
+**Response: `201`**, with `Cache-Control: no-store`: `data` is `{ "app": { … }, "clientSecret": "ckauth_secret_…" }`. **The secret is in this answer and never again**; CKAuth keeps only its hash. A public app has no `clientSecret`.
+
+| Status | Code | Meaning |
+|---|---|---|
+| `400` | | `Invalid input fields: redirectUris.1: Write it exactly like this: https://shop.example/, …`: the number is the address's place in the list, from 0 |
+| `409` | `HOST_IN_USE` | Another app uses this host, so both would know each person by the same ID. If that is meant, send again with `sharesHost: true`. |
+| `409` | `ALREADY_REGISTERED` | This `clientId` exists, usually from the same press sent twice. If the secret was never seen, renew it. |
+
+#### `PATCH /admin/apps/:id`
+
+🔑 Changes `name`, `redirectUris`, `postLogoutRedirectUris` or `scopes`; a list replaces the whole list. `version` is required. Answers with the app.
+
+- **Removing a scope** takes it out of everyone's permission and ends the codes and tokens of the people who had allowed it. Added back, they are asked again.
+- **Removing a redirect address** ends the sign-ins and unused codes on their way to it. Tokens already issued stay: if the address was hostile, switch the app off and on as well.
+- **`409 APP_CHANGED`**: someone changed the app since this `version`. Nothing was saved.
+
+#### `POST /admin/apps/:id/secret`
+
+🔑 A new secret. Body: `version`, and `overlapHours`, how long the current one goes on working: `24` (the default), `168` or `0`. At most two secrets work at a time, so an older one still in its overlap ends at once. Answers like registering, once, with `no-store`. `400` for a public app; `409 APP_CHANGED` as above. It works while the app is off: after a leak, renew first, then switch it on.
+
+#### `POST /admin/apps/:id/disable` and `POST /admin/apps/:id/enable`
+
+🔑 The off switch, and back. Switching off ends everything CKAuth gave the app: waiting sign-ins, codes, refresh tokens and access tokens. None of it works again after switching on. What people allowed is kept, so they aren't asked again. Doing it twice is a `200` that changes nothing.
 
 ---
 

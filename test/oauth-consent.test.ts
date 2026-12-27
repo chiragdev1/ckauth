@@ -7,7 +7,7 @@ import { eq, sql } from 'drizzle-orm'
 import { db } from '../src/db/index.js'
 import { auditEventsTable, oauthClientsTable, oauthCodesTable, oauthConsentsTable, oauthRequestsTable, sessionsTable } from '../src/db/schema.js'
 import { sessionOf } from '../src/app/oauth/browser.js'
-import { issueCode } from '../src/app/oauth/grant.js'
+import { holdApp, issueCode } from '../src/app/oauth/grant.js'
 import { Client, createUser, resetDatabase, sha256, signIn, startApp } from './helpers.js'
 
 // the pending /authorize request after sign-in: GET /oauth/requests/:id, POST …/continue and POST …/consent
@@ -199,7 +199,7 @@ describe('GET /oauth/requests/:id: what the consent screen shows', () => {
     const {browser, id} = await consentStart({scope: 'email offline_access openid profile'})
     const result = await browser.get(`/oauth/requests/${id}`)
     assert.equal(result.status, 200)
-    assert.deepEqual(result.body.data, {app: {name: 'Shop', host: 'shop.example'}, scopes: ['openid', 'profile', 'email', 'offline_access']})
+    assert.deepEqual(result.body.data, {app: {name: 'Shop', kind: 'web', host: 'shop.example'}, scopes: ['openid', 'profile', 'email', 'offline_access']})
     assert.equal(result.headers.get('cache-control'), 'no-store')
     // reading it uses nothing up
     assert.equal((await rows()).requests.length, 1)
@@ -467,13 +467,13 @@ describe('a code always names a consent that covers it (rule 19)', () => {
       clientId, redirectUri: 'https://shop.example/callback', scopes: ['openid', 'email'] as ('openid' | 'email')[], state: undefined,
       nonce: undefined, codeChallenge: createHash('sha256').update(randomBytes(32).toString('base64url')).digest('base64url'), prompt: [], maxAge: undefined,
     }
-    await assert.rejects(issueCode(db, session, request), (error: any) => /null value in column "grant_id"/.test(String(error?.cause?.message)))
+    await assert.rejects(issueCode(db, session, await holdApp(db, request)), (error: any) => /null value in column "grant_id"/.test(String(error?.cause?.message)))
     await db.insert(oauthConsentsTable).values({userId: user.id, clientId, scopes: ['openid', 'profile']})
-    await assert.rejects(issueCode(db, session, request), (error: any) => /null value in column "grant_id"/.test(String(error?.cause?.message)))
+    await assert.rejects(issueCode(db, session, await holdApp(db, request)), (error: any) => /null value in column "grant_id"/.test(String(error?.cause?.message)))
     assert.equal((await db.select().from(oauthCodesTable)).length, 0)
     // and once the consent covers it, the code names that consent
     await db.update(oauthConsentsTable).set({scopes: ['openid', 'profile', 'email']}).where(eq(oauthConsentsTable.userId, user.id))
-    assert.match(await issueCode(db, session, request), /[?&]code=/)
+    assert.match(await issueCode(db, session, await holdApp(db, request)), /[?&]code=/)
     const [[code], [consent]] = await Promise.all([db.select().from(oauthCodesTable), db.select().from(oauthConsentsTable)])
     assert.equal(code?.grantId, consent?.grantId)
   })
