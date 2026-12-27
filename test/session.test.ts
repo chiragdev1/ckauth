@@ -270,3 +270,14 @@ describe('DELETE /auth/sessions', () => {
     assert.equal((await laptop.get('/auth/me')).status, 200)
   })
 })
+
+test('logout with a refresh token renewed a moment earlier still ends the session, and that token can do nothing else', async () => {
+  const user = await createUser()
+  const tab = await signIn(baseUrl, user)
+  const stale = tab.clone()
+  assert.equal((await tab.post('/auth/refresh')).status, 200)
+  assert.equal((await stale.clone().post('/auth/refresh')).status, 401)
+  assert.equal((await stale.post('/auth/logout')).status, 200)
+  assert.equal((await sessionsOf(user.id)).length, 0)
+  assert.equal((await tab.get('/auth/me')).status, 401)
+})

@@ -19,7 +19,7 @@ type ConsentProps = {
 
 // unicode's first-strong isolate: what <bdi> does, for text that has to stay a string (the shell compares titles to
 // move focus). an app or person named in a right-to-left script then can't reorder the english around it
-const isolate = (text: string) => `⁨${text}⁩`
+export const isolate = (text: string) => `⁨${text}⁩`
 
 // the consent screen of sign in with ckauth (docs/OIDC.md, step 4). picked 25 Nov 2026 over a two-tile "handshake" and
 // a one-sentence "continue as …" version: it lists each thing shared with the person's own value, so the consent is
@@ -78,7 +78,7 @@ function Decision({ user, pending, onAllow, onDeny, onSwitchAccount }: Omit<Cons
 // the host is where the person will be sent: shown in full, never truncated, so a look-alike name can't hide it
 // (paypal.com.evil.example cut short reads as paypal.com…). it wraps after a dot (<wbr>) or a hyphen, and only
 // mid-label (overflow-wrap) when one label alone is wider than the card
-function AppHost({ host }: { host: string }) {
+export function AppHost({ host }: { host: string }) {
   const labels = host.split('.')
   return (
     <span className="font-medium wrap-anywhere text-foreground">

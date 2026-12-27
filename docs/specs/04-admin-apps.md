@@ -1,0 +1,107 @@
+# Spec 04: Registering and managing apps (admin)
+
+**Milestone:** M6 · **Needs first:** specs 02 and 06 · **Migration:** none expected · **Rules:** 5–8, 12, 20, 24, 27–33; ASVS 5 10.4.1, 10.4.11
+
+## Goal
+
+An admin registers an app, changes it, renews its secret and can switch it off in seconds. Until now an app exists only if someone writes SQL.
+
+## Endpoints
+
+All under `/admin`, so signed-in admins only. Every write also needs sudo mode, the shared admin write limit, and records an event in the same transaction.
+
+| Endpoint | Does |
+|---|---|
+| `GET /admin/apps`, `GET /admin/apps/:id` | Settings, status, number of people connected, whether an old secret is still valid and until when. Paged like `/admin/users` |
+| `POST /admin/apps` | Registers. Returns the `client_id` and, for a confidential app, the secret, **once** |
+| `PATCH /admin/apps/:id` | Changes name, redirect addresses, post-logout addresses or scopes |
+| `POST /admin/apps/:id/secret` | New secret. The old one keeps working for `0`, `24` (default) or `168` hours |
+| `POST /admin/apps/:id/disable`, `…/enable` | The off switch, and back |
+
+## Behaviour
+
+### What an admin may enter
+
+| # | CKAuth must |
+|---|---|
+| A1 | Accept unknown fields never (`.strict()`). There is no field that skips a rule, and no field for the sector, the origins or the type after registration |
+| A2 | Accept an address only if it is already in its **canonical form** (parsing and printing it gives the same text), uses only characters RFC 3986 allows, is at most 512 characters, and has no fragment, user name or password. The error shows the canonical form to copy |
+| A3 | For `https`: a public host name with at least two labels. No IP addresses, ports, reserved names (`.localhost`, `.test`, `.invalid`, `.local`, `.internal`), and not CKAuth's own host |
+| A4 | For local development and desktop apps: `http://127.0.0.1` with an optional port. For mobile apps: a reverse-domain scheme, public apps only |
+| A5 | Refuse `code`, `state`, `iss`, `error`, `error_description` and `error_uri` in an address's query. They would arrive twice |
+| A6 | Not mix kinds: either every address is `https` on **one host**, or every address is local or private-scheme (those two may mix). Post-logout addresses follow the same host or scheme |
+| A7 | Refuse a name that is blank, over 80 characters, or has invisible or direction-changing characters (the database already does) |
+
+### What CKAuth works out itself
+
+| # | CKAuth must |
+|---|---|
+| A8 | Set the **sector** (which decides the app's `sub` values) once, at registration: the host for `https` apps, and `<client_id>.invalid` for local and private-scheme apps. `.invalid` can never be a real host |
+| A9 | Never change the sector. A new domain is a new app. Otherwise everyone's `sub` would change and people would lose their accounts there |
+| A10 | Set a public app's **allowed origins** from its redirect addresses: the origin of each `https` address, and of each `127.0.0.1` address that names a port. Private schemes and port-less local addresses add none |
+| A11 | Show on the consent screen the host for `https` apps, the scheme for mobile apps, and "an app on this device" for `127.0.0.1` |
+| A12 | Warn, before saving, when another app already has the same host: both will see the same `sub` |
+
+### Secrets
+
+| # | CKAuth must |
+|---|---|
+| A13 | Make 32 random bytes with a fixed prefix (`ckauth_secret_`), so leak scanners can spot it. Store only its hash |
+| A14 | Send it once, with `Cache-Control: no-store`. The page keeps it in memory only and warns before it is closed |
+| A15 | On a second renewal during an overlap, drop the oldest. `0` hours ends the old secret immediately. Refuse it for public apps, which have none. Allow it while an app is disabled: after a leak, renew first, then enable |
+
+### Changes take effect everywhere
+
+| # | CKAuth must |
+|---|---|
+| A16 | **Removing a scope:** remove it from every person's consent, give those consents a new grant ID, and delete their codes and refresh tokens. If it is added back, everyone is asked again (rule 29) |
+| A17 | **Removing a redirect address:** delete pending requests and unused codes that name it. Tokens already issued stay. If the address was hostile, disable and enable the app too, which ends them all |
+| A18 | **Disabling:** give every consent a new grant ID and delete the app's pending requests, codes and refresh tokens. People stay "allowed", so after enabling they sign in without the consent screen, but nothing issued before works again |
+| A19 | **Every path that makes a code** first locks the app's row (`FOR SHARE`) and checks again that it is active, allows these scopes and has this address. That includes the direct path in `/oauth/authorize`, which runs outside a transaction today. The lock comes after the session's and before the pending request's. Admin changes lock it `FOR NO KEY UPDATE`. So a change and an "Allow" can't cross, and a refresh in progress can't deadlock with the change: its new row takes a key-share lock on the app, which `NO KEY UPDATE` permits and `UPDATE` would block |
+| A20 | Refuse a `PATCH` based on an old copy (`409`), so two admins don't undo each other |
+
+### Being seen
+
+| # | CKAuth must |
+|---|---|
+| A21 | Record `app_registered`, `app_updated`, `app_secret_rotated`, `app_disabled`, `app_enabled` with the app's ID and name, the changed fields, and the **addresses added or removed**. Those are evidence, not personal data. A save that changes nothing records nothing. People's consents changing with the app (A16, A18) is one event on the app, not one per person |
+| A22 | Email every admin when an app is registered, gains an address or scope, gets a new secret, or is enabled |
+| A23 | Show the number of people connected, never who |
+| A24 | Ask the admin to confirm that the Privacy Policy already names the app (rule 33). It is a reminder, not a lock: code can't read the policy's meaning. Spec 08 compares the two lists |
+
+## It must not
+
+- Return a secret or its hash after the first time, or log it.
+- Delete apps. Disable them: deleting would also erase what people allowed.
+- Let an admin consent for someone, or see who uses an app.
+
+## Pass or fail
+
+| # | Passes when | Fails if |
+|---|---|---|
+| 1 | A table of at least 60 addresses (good and bad) gives the expected answer, and 10,000 generated ones never store anything `/authorize` would compare differently | one mismatch |
+| 2 | Without admin role, without sudo mode, or from a sibling site: refused, nothing written, no event | any write |
+| 3 | Two local apps: the same person gets **different** `sub` values | the same one |
+| 4 | Remove a scope, add it back: the person is asked again, and tokens from before are dead on `/userinfo` and `/token` | either works |
+| 5 | Disable while 20 "Allow" and 20 refresh calls run: afterwards, and after enabling, no code or token from before works | one survivor, or a deadlock |
+| 6 | Old secret works at 23 h 59 and fails at 24 h 01; with `0` it fails at once | otherwise |
+| 7 | The secret appears in exactly one response, never in logs, events, emails or later answers | a second sighting |
+| 8 | Every change has exactly one event in its transaction; force the event to fail and the change is undone | a change without its event |
+| 9 | Two admins edit the same copy: the second gets `409` | a silent overwrite |
+| 10 | In a browser: register, copy the secret, use it in a real client library, disable, sign-in stops | any step needs SQL |
+
+## Touches
+
+`src/app/admin/` (a new `apps-controller.ts`, models, routes), `src/app/oauth/{requests-controller,controller,grant,redirect-uri}.ts` (A11, A19), `constants.ts`, `mail.ts`, `emails.ts`, the admin pages, `admin.ts`, `frontend/Caddyfile`, API.md, OIDC.md (rule 7 and "Pairwise `sub`"), the Privacy Policy. UI through `/ui-change`, with the Beta badge.
+
+## Decisions
+
+| Choice | Why | Instead of |
+|---|---|---|
+| **`<client_id>.invalid` as the sector of local apps** | Today all of them would share the sector `127.0.0.1`, so unrelated apps could match their users: pairwise IDs would be broken for them | The host, as for `https` |
+| **New grant IDs instead of chasing tokens** | Anything issued a moment before the change dies too, without locking every token | Deleting rows only, which misses a refresh in progress |
+| **Addresses go in the audit log** | A malicious extra address is the main thing an investigator would look for. This is a deliberate exception to "never the values typed", which protects people's data | Field names only |
+| **No ports or IPs on `https`** | Fewer special cases. Nobody needs them in production | Allowing them |
+
+**Known limit:** a company's website and its mobile app see different `sub` values unless the mobile app uses `https` links on the same host (universal links or app links). The docs recommend those. A local or mobile app registered a second time also gets new `sub` values.
+**Undo:** redeploy the previous image. Registered apps stay and keep working.

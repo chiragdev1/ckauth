@@ -46,3 +46,14 @@ export function verifyRefreshToken(token: string) {
 
   return payload
 }
+
+// the session a refresh token was issued for, or null: a token that isn't ours or has expired, or one issued before they
+// carried the id. for signing out only. renewing and recognising a session go by the token's hash, which a replaced token fails
+export function sessionOfRefreshToken(token: string): string | null {
+  try {
+    const {sid} = verifyRefreshToken(token)
+    return typeof sid === 'string' ? sid : null
+  } catch {
+    return null
+  }
+}

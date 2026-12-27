@@ -639,6 +639,15 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **License:** AGPL-3.0-only (`LICENSE`, both `package.json`s, README section). Anyone who lets people use a changed version over a network must share its source. The CKAuth name and crest aren't covered.
 - **Seen live the same day:** C07 and B07 pass, and a `google-site-verification` TXT record exists on the domain; whether the Search Console property is verified and the sitemap submitted is not known.
 
+## 27 Dec 2026 · OIDC M4 complete: sign out at CKAuth, and a sign-out that could miss
+**In short:** an app that signs someone out can now send them to `/oauth/logout` to sign out of CKAuth too, and signing out no longer fails silently when another tab has just renewed the session. `OIDC_ENABLED` stays off in production; no migration, no new env vars.
+
+- **`GET`/`POST /oauth/logout`** (OpenID Connect RP-Initiated Logout, [spec 01](docs/specs/01-logout.md)) changes nothing by itself: it leads to `/authorize/logout`, which always asks. An `id_token_hint` proves which app is asking (expiry ignored, an access token refused), never who is signed in. The browser returns only to an address the app registered, character for character.
+- **Fixed, live since sessions began:** renewing a session replaces the refresh token's hash, so a sign-out sent with the old cookie matched no row, answered "signed out" and left the session alive. Refresh tokens now carry the session ID (`sid`), and signing out matches the hash or that ID. A replaced token can still do only this one thing.
+- **Limits:** the page and the front door are counted apart, and the sign-out itself has no limit, so nobody can use up someone else's way out.
+- **Faster tests:** `pnpm test`, `test:only`, the coverage run and CI now work on four files at once. Each file claims one of four databases with a Postgres advisory lock, so files can't empty each other's tables, and a second run waits for a free one. Same 524 results.
+- **Checks:** 22 new API tests and 11 browser tests in four browser setups; eight deliberate breaks of the code were each caught by a test.
+
 ---
 
 ## Lessons

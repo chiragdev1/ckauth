@@ -33,6 +33,24 @@ async function loadSigningKey(pem: string | undefined): Promise<SigningKey> {
   return {kid, privateKey, publicJwk: {...publicJwk, kid, alg: OIDC_SIGNING_ALG, use: 'sig'}}
 }
 
+// the public half of the signing key as a key object, imported once per loaded key
+let verifyKey: {for: SigningKey, key: Promise<CryptoKey | Uint8Array>} | null = null
+
+// how ckauth checks a token it signed itself (an access token, an id_token_hint): the key for our kid, and no other. no
+// kid, or another one, is refused before any signature is checked, and a key the token brings along is never used (rule 14)
+export async function ownKeyForKid(signing: SigningKey): Promise<jose.JWTVerifyGetKey> {
+  if(verifyKey?.for !== signing) {
+    verifyKey = {for: signing, key: jose.importJWK(signing.publicJwk, OIDC_SIGNING_ALG)}
+  }
+  const publicKey = await verifyKey.key
+  return (header) => {
+    if(header.kid !== signing.kid) {
+      throw new jose.errors.JWKSNoMatchingKey()
+    }
+    return publicKey
+  }
+}
+
 // tests only: forget the loaded key (or the failure), as a restart would, so a test can change OIDC_SIGNING_KEY
 export function resetSigningKeyForTests() {
   signingKey = null

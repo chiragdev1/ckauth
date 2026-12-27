@@ -1,6 +1,7 @@
 import express from 'express'
 import type {Router} from 'express'
 import { handleAuthorizeFailure, OauthController } from './controller.js'
+import { handleLogoutFailure, logoutBody, OauthLogoutController } from './logout-controller.js'
 import { OauthRequestsController } from './requests-controller.js'
 import { OauthRevokeController } from './revoke-controller.js'
 import { OauthTokenController } from './token-controller.js'
@@ -19,6 +20,7 @@ export const oauthRouter: Router = express.Router()
 
 const oauthController = new OauthController()
 const requestsController = new OauthRequestsController()
+const logoutController = new OauthLogoutController()
 const tokenController = new OauthTokenController()
 const revokeController = new OauthRevokeController()
 const userinfoController = new OauthUserinfoController()
@@ -34,6 +36,15 @@ oauthRouter.get('/authorize', rateLimits.oauthAuthorizePerIp, oauthController.ha
 oauthRouter.get('/requests/:id', refuseCrossSite, authenticateToken, rateLimits.oauthConsentPerUser, requestsController.handleShow.bind(requestsController))
 oauthRouter.post('/requests/:id/continue', refuseCrossSite, authenticateToken, rateLimits.oauthConsentPerUser, requestsController.handleContinue.bind(requestsController))
 oauthRouter.post('/requests/:id/consent', refuseCrossSite, authenticateToken, rateLimits.oauthConsentPerUser, requestsController.handleConsent.bind(requestsController))
+
+// signing out at ckauth when an app asks (docs/specs/01-logout.md). get and post only lead to the page that asks the person:
+// any site can send a browser here, so neither changes anything. the post redirects to the get, which counts it
+oauthRouter.get('/logout', rateLimits.oauthLogoutPerIp, logoutController.handleLogout.bind(logoutController), handleLogoutFailure)
+oauthRouter.post('/logout', logoutBody, logoutController.handleLogoutPost.bind(logoutController), handleLogoutFailure)
+// the page's own two calls. no authenticateToken: like /auth/logout, they work after the access token has expired. confirm
+// has no limit on purpose, also like /auth/logout (rate-limit.ts says why)
+oauthRouter.get('/logout/request', refuseCrossSite, rateLimits.oauthLogoutPagePerIp, logoutController.handleShow.bind(logoutController))
+oauthRouter.post('/logout/confirm', refuseCrossSite, logoutController.handleConfirm.bind(logoutController))
 
 // the back channel (docs/OIDC.md, steps 6 and 8): an app's server swaps a code or a refresh token for tokens. a form body,
 // parsed here alone; the client proves who it is before the per-app limit counts it. not behind refuseCrossSite (other

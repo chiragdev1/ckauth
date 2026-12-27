@@ -1,9 +1,11 @@
 // loaded with --import before any test file (and before the app's own `dotenv/config`), so these values win:
 // dotenv never overrides a variable that is already set, even to ''
-import { testDatabaseUrl } from './database-url.js'
+import { claimTestDatabase, testDatabaseUrl } from './database-url.js'
 
 process.env.NODE_ENV = 'test'
-process.env.DATABASE_URL = testDatabaseUrl()
+// NODE_TEST_CONTEXT is set in the processes that run test files. the runner itself loads this too, and claims nothing: it
+// opens no database, but must not keep the development one either
+process.env.DATABASE_URL = process.env.NODE_TEST_CONTEXT ? await claimTestDatabase() : testDatabaseUrl(1)
 
 // mails go to the in-memory outbox in src/utils/mail.ts instead of Resend
 process.env.MAIL_TRANSPORT = 'memory'

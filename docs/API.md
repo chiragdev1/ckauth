@@ -145,6 +145,8 @@ Every response from a limited endpoint carries the standard `RateLimit-Policy` a
 | `POST /metrics/visit` | 30 per hour | IP address. A real visitor posts once per tab; this only stops a script inflating the counts. |
 | `GET /oauth/authorize` | 100 per 15 min | IP address. A real person passes through once per app sign-in; this stops a script filling the pending-request table. |
 | `GET /oauth/requests/:id` and `POST /oauth/requests/:id/continue` and `POST /oauth/requests/:id/consent` | 60 per 15 min, shared | Signed-in user. Each sign-in to an app makes two or three of these calls; an answer can write an activity-log event kept for a year. |
+| `GET /oauth/logout` | 100 per 15 min | IP address. `POST /oauth/logout` isn't counted: it only redirects to the `GET`. |
+| `GET /oauth/logout/request` | 100 per 15 min | IP address, counted apart, so another site can't use it up. `POST /oauth/logout/confirm` has no limit, like `POST /auth/logout`: signing out must always work. |
 | `POST /oauth/token` | 50 **failed** requests per 15 min | IP address. An app's server exchanges every user's code from one address, so its successful calls never count; only refusals (a wrong secret, a dead code) do. |
 | `POST /oauth/token` | 600 **successful** requests per 15 min | App (its `client_id`, once it has authenticated). Counts tokens issued, so strangers sending a public app's `client_id` with bad codes can't use up its allowance. Over either limit the answer is `429` with `{"error": "temporarily_unavailable"}`. |
 | `POST /oauth/revoke` | 50 **failed** requests per 15 min | IP address. The same counter as `/oauth/token`'s failures, so the two add up. |
@@ -718,7 +720,7 @@ The discovery document (OpenID Connect Discovery 1.0): a client library needs on
 }
 ```
 
-> **Not built yet:** of the `/oauth/*` endpoints it lists, [`authorize`](#get-oauthauthorize), [`token`](#post-oauthtoken), [`userinfo`](#get-oauthuserinfo) and [`revoke`](#post-oauthrevoke) exist so far; `logout` doesn't. It's advertised ahead of the code while the feature is built behind the kill switch.
+> **Not built yet:** of the `/oauth/*` endpoints it lists, [`authorize`](#get-oauthauthorize), [`token`](#post-oauthtoken), [`userinfo`](#get-oauthuserinfo), [`revoke`](#post-oauthrevoke) and [`logout`](#get-oauthlogout) exist, but none is reachable at its public address yet: the edge proxy doesn't route `/oauth/*` to the API.
 
 ### `GET /.well-known/jwks.json`
 
@@ -796,7 +798,7 @@ What happens between `/authorize` saving a request (steps 4 and 5 above) and the
 |---|---|---|
 | `/sign-in?continue=<request id>` | step 4 | The usual sign-in form, with the Beta label, also shown to a person who is already signed in when the app asked for `prompt=login`, `select_account` or `max_age` (the sign-in then replaces their session, see [sign-in](#post-authsign-in)). After signing in it calls `POST …/continue` and goes wherever that says. |
 | `/authorize/consent?request=<request id>` | step 5, or `…/continue` | The consent screen: the app's name and host, and what it will see. **Allow** and **Cancel** post to `…/consent`; **Switch account** signs out and goes to `/sign-in?continue=<request id>`. |
-| `/authorize/error?error=<code>` | `/authorize`, or a failed call below | Fixed text for `invalid_client`, `invalid_redirect_uri`, `temporarily_unavailable`, `server_error` and `request_expired`; any other value gets a generic line. Nothing from the URL is shown. |
+| `/authorize/error?error=<code>` | `/authorize`, or a failed call below | Fixed text for `invalid_client`, `invalid_redirect_uri`, `temporarily_unavailable`, `server_error`, `request_expired` and `invalid_logout` (from [`/oauth/logout`](#get-oauthlogout)); any other value gets a generic line. Nothing from the URL is shown. |
 
 The pages live under `/authorize/`, not `/oauth/`, because `/oauth/*` belongs to the API once Caddy routes it there.
 
@@ -999,6 +1001,58 @@ It ends **that one sign-in**: every refresh token descended from the same code. 
 | `500` | `server_error` | CKAuth failed; try again |
 
 Like `/oauth/userinfo`, it can't be called from a browser on another site yet (no CORS).
+
+---
+
+### `GET /oauth/logout`
+
+Sign-out at CKAuth, started by an app (OpenID Connect *RP-Initiated Logout* 1.0, the `end_session_endpoint` in discovery). The app ends its own session first, then sends the browser here. **This never signs anyone out by itself**: it leads to a page that asks.
+
+| Parameter | |
+|---|---|
+| `id_token_hint` | Recommended. Any ID token CKAuth issued to the app, expired or not, at most 4 KB. It proves which app is asking, never who is signed in |
+| `client_id` | The app, when it has no ID token. Must match the hint if both are sent |
+| `post_logout_redirect_uri` | Where to return. Must equal one of the app's registered post-logout addresses, character for character, with no free port for `127.0.0.1` |
+| `state` | Given back on return. At most 512 printable ASCII characters, or it's left out |
+
+All are optional, and a wrong one is dropped rather than reported: the person can still sign out, but stays on CKAuth. A parameter sent twice, or a hint and `client_id` that disagree, means no app is recognised.
+
+| Answer (`302`, `Cache-Control: no-store`) | When |
+|---|---|
+| `/authorize/logout`, with `client_id`, `post_logout_redirect_uri` and `state` if the app and address are valid | Normally. The hint is never passed on, since it holds a name and email |
+| `post_logout_redirect_uri?state=…` | This browser has no CKAuth session cookie, and a valid hint proved the app |
+| `/authorize/error?error=temporarily_unavailable` or `server_error` | Over the [rate limit](#rate-limits), or a fault |
+
+**For app developers:** the person may choose to stay signed in to CKAuth, and the return address is called either way, so don't say "you're signed out of CKAuth" there. Signing out doesn't revoke your refresh token: call [`POST /oauth/revoke`](#post-oauthrevoke).
+
+### `POST /oauth/logout`
+
+The same request as a form body (`application/x-www-form-urlencoded`, at most 8 KB). Answers `303` to the `GET` above. A body that can't be read, or that is too long for an address, goes to `/authorize/error?error=invalid_logout`.
+
+### The sign-out page: `/authorize/logout`
+
+CKAuth's own page calls these two; an app never does. Neither needs a live access token, like [`POST /auth/logout`](#post-authlogout). Both check the app and the address again.
+
+#### `GET /oauth/logout/request`
+
+Takes `client_id` and `post_logout_redirect_uri`. `app` is `null` unless both are valid; `signedInAs` is `null` when nobody is signed in.
+
+```json
+{ "success": true, "message": "Sign-out request checked", "data": { "app": { "name": "Shop", "host": "shop.example" }, "signedInAs": "asha@example.com" } }
+```
+
+#### `POST /oauth/logout/confirm`
+
+```json
+{ "clientId": "<uuid>", "postLogoutRedirectUri": "https://shop.example/signed-out", "state": "af0ifjsldkj", "signOut": true }
+```
+
+Only `signOut` is required. `true` ends this browser's session and clears its cookies; other devices, consents and apps' refresh tokens are untouched. Answers `{ "redirectTo": "<address with state>" }`, or `null` when there's no valid address.
+
+| Status | When |
+|---|---|
+| `400` | `signOut` is missing, or there's an unknown field |
+| `403` | A write from any origin but CKAuth's own |
 
 ---
 

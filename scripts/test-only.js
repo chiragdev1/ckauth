@@ -2,7 +2,7 @@
 // running a file directly (`tsx --test test/x.test.ts`) skips test/env.ts: mail is no longer in memory (real Resend
 // sends), the real secrets load, and the test setup wipes whatever database DATABASE_URL names, the dev one included.
 // so this takes the exact `pnpm test` command from package.json and swaps only its file list: the env, the separate
-// ckauth_test database and the reporter can't drift apart. not a gate: pnpm check:pr and CI still run every file,
+// ckauth_test_* databases and the reporter can't drift apart. not a gate: pnpm check:pr and CI still run every file,
 // with coverage (a subset's coverage means nothing, so it isn't measured here)
 import { existsSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'

@@ -1,10 +1,11 @@
+import crypto from 'crypto'
 import type { Request, Response } from 'express'
-import { and, desc, eq, lt, notInArray } from 'drizzle-orm'
+import { and, desc, eq, lt, notInArray, or } from 'drizzle-orm'
 
 import { db } from '../../../db/index.js'
 import { sessionsTable } from '../../../db/schema.js'
 import { cookieOptions } from './constants.js'
-import { generateAccessToken, generateRefreshToken, getTokenExpiry } from './jwt-token.js'
+import { generateAccessToken, generateRefreshToken, getTokenExpiry, sessionOfRefreshToken } from './jwt-token.js'
 import { hashToken } from './tokens.js'
 
 // signing in on an 11th device signs out the one used least recently, so a leaked password can't pile up sessions forever
@@ -22,12 +23,15 @@ export function describeClient(req: Request) {
   }
 }
 
-// a new row and a new pair of tokens; the access token carries the session id, so ending the session ends the token too
+// a new row and a new pair of tokens. both carry the session id: ending the session ends the access token too, and a refresh
+// token that was just replaced can still sign its own session out (endBrowserSession)
 export async function startSession(executor: Executor, userId: string, req: Request) {
-  const refreshToken = generateRefreshToken({userId})
+  const id = crypto.randomUUID()
+  const refreshToken = generateRefreshToken({userId, sid: id})
   const expiresAt = getTokenExpiry(refreshToken)
 
   const [session] = await executor.insert(sessionsTable).values({
+    id,
     userId,
     refreshTokenHash: hashToken(refreshToken),
     expiresAt,
@@ -58,6 +62,22 @@ async function pruneSessions(executor: Executor, userId: string) {
 export function setSessionCookies(res: Response, tokens: {accessToken: string, refreshToken: string}) {
   res.cookie('access_token', tokens.accessToken, {...cookieOptions, expires: getTokenExpiry(tokens.accessToken)})
   res.cookie('refresh_token', tokens.refreshToken, {...cookieOptions, expires: getTokenExpiry(tokens.refreshToken)})
+}
+
+// signs this browser out: its session row goes, then its cookies. the access token carries the session id, so it stops
+// working at once, and sudo mode (stored on the session) ends with it. found by the refresh token, so it works after the
+// access token has expired, and only someone holding one of this session's own tokens can end it. by its hash, or by the
+// session id signed into it: another tab may have renewed the session a moment ago, and a sign-out that then matched
+// nothing would report success and leave the session alive. this is the one thing a replaced token can still do
+export async function endBrowserSession(req: Request, res: Response) {
+  const refreshToken: unknown = req.cookies?.refresh_token
+  if(typeof refreshToken === 'string' && refreshToken !== '') {
+    const sid = sessionOfRefreshToken(refreshToken)
+    const byHash = eq(sessionsTable.refreshTokenHash, hashToken(refreshToken))
+    await db.delete(sessionsTable).where(sid ? or(byHash, eq(sessionsTable.id, sid)) : byHash)
+  }
+  // cleared even with no session row, so a browser holding a dead cookie is fixed too
+  clearSessionCookies(res)
 }
 
 export function clearSessionCookies(res: Response) {

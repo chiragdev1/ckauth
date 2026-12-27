@@ -39,7 +39,12 @@ export function clientRedirectUrl(redirectUri: string, answer: Record<string, st
     query.set('state', state)
   }
   query.set('iss', oidcIssuer())
-  return `${redirectUri}${redirectUri.includes('?') ? '&' : '?'}${query}`
+  return withQuery(redirectUri, query)
+}
+
+// a registered address plus our parameters, as text
+export function withQuery(uri: string, query: URLSearchParams) {
+  return `${uri}${uri.includes('?') ? '&' : '?'}${query}`
 }
 
 // prompt=login, prompt=select_account and an exceeded max_age all mean the person has to sign in again (rule 22), even

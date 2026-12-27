@@ -2,12 +2,15 @@ import pg from 'pg'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
 // .ts, not .js: node loads this file itself (before tsx is in play) and only strips the types, without remapping extensions
-import { testDatabaseUrl } from './database-url.ts'
+import { TEST_DATABASES, testDatabaseUrl } from './database-url.ts'
 
-// runs once before every test file (node --test-global-setup): creates the test database if needed and applies
+// runs once before every test file (node --test-global-setup): creates the test databases if needed and applies
 // the same migrations production gets, so the tests always run against the current schema
 export async function globalSetup() {
-  await prepareDatabase(testDatabaseUrl())
+  // one after another: the migrations also touch the ckauth_api role, which every database on the server shares
+  for(let slot = 1; slot <= TEST_DATABASES; slot++) {
+    await prepareDatabase(testDatabaseUrl(slot))
+  }
 }
 
 // also used by e2e/start-api.ts for its own database, so the two suites can run at the same time

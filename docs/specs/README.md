@@ -1,0 +1,83 @@
+# Specs: Sign in with CKAuth, up to the Beta
+
+One spec per feature, written and reviewed **before** any code. The design and the 33 security rules stay in [OIDC.md](../OIDC.md); a spec says how one piece must behave and how we'll know it does.
+
+**Status (20 Dec 2026):** designed and reviewed twice. Built: 01 (27 Dec 2026).
+
+## The order
+
+| # | Spec | What it adds | Needs | Migration |
+|---|---|---|---|---|
+| 01 | [Sign out at CKAuth](01-logout.md) | `/oauth/logout` and its page | revoke merged | no |
+| 02 | [Public routes and browser apps](02-public-routes.md) | Caddy routes, `POST /oauth/authorize`, CORS, two consent and hint gaps | 01 | no |
+| 03 | [Changing the signing key](03-signing-keys.md) | Several published keys, and a runbook | none | no |
+| 05 | [Connected apps](05-connected-apps.md) | See and disconnect apps on the dashboard | none | no |
+| 06 | [Second factor for admins](06-admin-mfa.md) | A code at admin sign-in, set up on the server | none | **yes** |
+| 04 | [Registering apps](04-admin-apps.md) | The admin pages and their rules | 02, 06 | no |
+| 07 | [Proving it](07-proof.md) | 14 gates, 13 of them blockers | 01–06 | no |
+| 08 | [Launch](08-launch.md) | Checklist, steps, and how to go back | 07, staging, demo | no |
+
+Staging and the demo app have their own plan, outside this repository.
+
+## How a spec becomes code
+
+1. **Read one spec**, the files in its "Touches" and nothing else. That is what keeps a session small.
+2. **Name the tests first:** each "Pass or fail" row becomes a `test.todo`.
+3. **Build** until every row passes and each test was seen to fail once.
+4. **If the code must differ, change the spec first**, with the reason.
+5. **Review** (`/security-review`, `/code-review`), then ship. Add "Built: date, PR" to the spec.
+
+**A feature passes** when every row in its "Passes when" column is true, every "must not" holds, coverage of the OIDC code stays at 100%, and `pnpm check:pr` is green.
+**It fails** if any "Fails if" happens, even once in a hundred race rounds; if a test was never seen to fail; or if a rule was loosened to get there.
+
+**A new spec has:** goal, behaviour (numbered), what it must not do, pass or fail, touches, decisions with their alternatives, known limits, how to undo it.
+
+## The four big decisions
+
+**Decided 20 Dec 2026: all four recommendations accepted.** Each is cheap to change until its deadline.
+
+| # | Question | Decision | Change it |
+|---|---|---|---|
+| G1 | Conformance: CKAuth can't pass "Basic OP" while it requires PKCE from everyone and refuses `client_secret_post` | **Keep the rules.** Pass "Config OP" and explain each Basic OP failure. Certification isn't possible this way | before spec 07 |
+| G2 | Signing against future quantum computers | **Launch with ES256.** Spec 03 makes adding a key easy. What changed: ML-DSA for tokens became a standard in May 2026 ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964)), so "wait for the standard" no longer holds; "wait until client libraries support it" does | before launch |
+| G3 | Access tokens: signed, or random strings looked up in the database | **Keep signed ones** and look again before anyone outside connects; afterwards a change breaks apps | before the first outside app |
+| G4 | When the Beta ends | **The proposed exit criteria:** every rule proved by a test, an outside security test with high findings fixed, 30 days without a severe incident, 99.5% uptime, 3 outside apps with 100 real sign-ins, one integration from the docs alone, the legal texts published, and at least 60 days | before launch |
+
+## What the reviews found
+
+### Already in today's code (off in production, so nobody is affected)
+
+| Severity | Gap | Fixed in |
+|---|---|---|
+| High | Two unrelated apps on `127.0.0.1` would share a *sector*, so they could match their users by `sub`. Nothing sets the sector yet, so there is nothing to repair | 04, A8 |
+| High | A remembered consent skips the screen for apps on private schemes and `127.0.0.1`, which any program on the device can pose as (RFC 8252 §8.6, ASVS 10.7.1) | 02, R12 |
+| Medium | Nothing checks the app again when a code is made, so an admin's change could miss a sign-in in progress | 04, A19 |
+| Medium | `id_token_hint` is ignored, so a silent sign-in could return a different person | 02, R13 |
+| Medium | The restore runbook doesn't know about consents, disabled apps or old client secrets | 08, B9 |
+| Low | The consent screen doesn't say how long "Stay connected" lasts (ASVS 10.7.2) | 05, C10 |
+
+### Review 1: the drafts against the code and the standards
+
+- **Admin code:** a password change starts a new session and would have dropped the second-factor mark (M7). Asking for the code counted as a failed sign-in (M4).
+- **Apps:** the obvious row lock would have deadlocked with a refresh in progress (A19). The Privacy Policy rule was missing (A24). Renewing a secret while disabled was undefined (A15).
+- **Logout:** a large form could exceed Node's header limit once moved into an address (L2). The app lookup could have revealed app names.
+- **Keys:** with a broken key, `/oauth/authorize` would still have handed out codes nobody could redeem (K6).
+- **Launch:** the first restore plan relied on events that the restore itself erases (B9).
+
+### Review 2: the corrected specs, read as the builder
+
+- **Admin code:** guesses sent in parallel would have passed the lockout together. Tries are now taken before the check (M6).
+- **Apps:** removing a hostile address left its stolen tokens working, and now says what to do (A17). Which origins are derived was vague (A10).
+- **Logout:** review 1's own test contradicted L5 on large hints. "Stay signed in" with nowhere to return to was undefined (L9).
+- **Proof:** P1 asked for a refusal test of rules that no test can reach.
+- **Launch:** apps registered after a backup weren't mentioned (B9).
+
+### Checked, not assumed
+
+Chromium, Firefox and WebKit: a cross-site `POST` carries no `SameSite=Lax` cookie, and the `GET` after its `303` does. Specs 01 and 02 depend on it.
+
+**Not proven yet:** everything else. These are designs; the tests prove them. The locking in A19 and the popup behaviour in R2 deserve the first tests.
+
+## Standards used
+
+OIDC Core and RP-Initiated Logout 1.0 · RFC 6749, 7009, 7636, 8252, 9068, 9207, [9700](https://www.rfc-editor.org/rfc/rfc9700) · [RFC 10017](https://www.rfc-editor.org/rfc/rfc10017) (OAuth for browser-based apps, August 2026) · RFC 6238 · [OWASP ASVS 5.0](https://github.com/OWASP/ASVS) level 2. ASVS level 3 asks for PAR and sender-bound tokens, which [OIDC.md](../OIDC.md#later-not-in-the-first-version) leaves for later.
