@@ -2,7 +2,7 @@
 
 **Milestone:** M7 · **Needs first:** specs 01–06 · **Migration:** none · **Rules:** 26 and all the others
 
-**Built:** 27 Dec 2026. The results are in [OIDC-PROOF.md](../OIDC-PROOF.md): P1 to P4, P7 to P11 and P14 pass; **P5 and P6 fail; P12 and P13 aren't done** (they need staging). So the launch isn't cleared
+**Built:** 27 Dec 2026. The results are in [OIDC-PROOF.md](../OIDC-PROOF.md): P1 to P3, P7, P8, P10, P11 and P14 pass; **P4 and P9 wait for a clean run; P5 and P6 fail; P12 and P13 aren't done** (they need staging). So the launch isn't cleared
 
 ## Goal
 
@@ -60,6 +60,6 @@ any blocker is red, any blocker was skipped, or a result can't be reproduced fro
 | Q2 | Two tabs, in P4 and P7 |
 | Q4 | Every limit and its key is in [API.md](../API.md). One case is an accepted risk in P2: a window sent to CKAuth's pages again and again |
 | Q7 | P14 starts the API with each secret setting broken. `REDIS_URL` printed its password |
-| Q9 | Mutation testing found 36 changes in the strict files that a new test now notices; 21 more are harmless, each with its reason |
+| Q9 | Mutation testing found 37 changes in the strict files that a new test now notices; 22 more are harmless, each with its reason |
 | Q10 | The Caddy tests run in the proof workflow, with production's own Caddy |
 | Q12 | Pairs that delete or insert the same rows are forced with a held lock, in `test/oidc-races.test.ts` |

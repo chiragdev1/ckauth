@@ -10,7 +10,7 @@ Turn `OIDC_ENABLED` on in production, safely and reversibly, with words that mat
 
 | # | Must be true |
 |---|---|
-| B1 | Every blocker in [spec 07](07-proof.md) is green on the exact commit being deployed. On 27 Dec 2026 three weren't: P5 (no RS256: the owner decides), P6 (ordinary sign-in against ASVS chapters 6 and 7) and P12 (the drills). A green `proof.yml` isn't enough: it doesn't know about those |
+| B1 | Every blocker in [spec 07](07-proof.md) is green on the exact commit being deployed. On 27 Dec 2026 five weren't: P4 and P9 (each needs a clean run of the final code), P5 (no RS256: the owner decides), P6 (ordinary sign-in against ASVS chapters 6 and 7) and P12 (the drills). A green `proof.yml` isn't enough: it doesn't know about those |
 | B2 | The owner's accounts have a strong second factor: inbox, registrar, GitHub, hosting panel, mail, backups. Branch protection is on |
 | B3 | The signing key and the encryption key are in an offline copy, and neither matches staging's |
 | B4 | **Privacy Policy and Terms** say what each scope shares, name every registered app, how to disconnect, that apps keep what they received, and how long things are kept. Their date is new |

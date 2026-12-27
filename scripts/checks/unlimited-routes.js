@@ -53,7 +53,7 @@ export function checkUnlimitedRoutes(sources, allowed = UNLIMITED, index) {
     for(const name of Object.keys(listed)) if(!found.has(name)) failures.push(`scripts/checks/unlimited-routes.js lists "${name}" of ${file}, which has a limit now or is gone`)
   }
   // the app itself has one: anything else belongs in a routes.ts, where it is read
-  for(const [, method, route] of (index ?? '').matchAll(/\bapp\.(get|post|patch|put|delete|all)\(\s*['"`]([^'"`]*)/g)) {
+  for(const [, method, route] of (index ?? '').matchAll(/\bapp\.(get|post|patch|put|delete|all|route)\(\s*['"`]([^'"`]*)/g)) {
     if(`${method} ${route}` !== 'get /') failures.push(`src/app/index.ts: "${method} ${route}" belongs in a routes.ts, where its rate limit is checked`)
   }
   for(const file of Object.keys(allowed)) if(!sources.has(file)) failures.push(`scripts/checks/unlimited-routes.js lists ${file}, which is gone`)

@@ -268,7 +268,7 @@ The one list of known gaps; other docs link here. These are planned but not done
 - **The API starts with a weak or missing cookie secret.** `ACCESS_TOKEN_SECRET_KEY` and `REFRESH_TOKEN_SECRET_KEY` aren't checked at start, for length or for being different from each other.
 - **The session cookies have no `__Host-` prefix**, which would stop other sites on the same parent domain from setting them. The Sign in with CKAuth cookie already has it.
 - **Browser end-to-end tests cover only sign-up, sign-in (with an admin's code) and Sign in with CKAuth (its dashboard card and the admin's Apps page included) so far**, and aren't in CI yet. The rest of the app (the rest of the dashboard, password reset, inviting and deleting as an admin) is covered by the API tests and by hand.
-- **Sign in with CKAuth isn't fully conformant with OpenID Connect.** It signs ID tokens with ES256 only, and the standard asks every provider for RS256 as well, so an app whose library accepts only RS256 can't use it. Two of the gates for its launch fail and two wait for a staging server: [docs/OIDC-PROOF.md](docs/OIDC-PROOF.md#the-gates).
+- **Sign in with CKAuth isn't fully conformant with OpenID Connect.** It signs ID tokens with ES256 only, and the standard asks every provider for RS256 as well, so an app whose library accepts only RS256 can't use it. Two of the gates for its launch fail, two wait for a clean run and two for a staging server: [docs/OIDC-PROOF.md](docs/OIDC-PROOF.md#the-gates).
 - **SEO and traffic:** the full list, with test IDs and the score, is in [docs/SEO-AUDIT.md](docs/SEO-AUDIT.md). The prerendered footer year is the build year until the browser re-renders it.
 
 ---

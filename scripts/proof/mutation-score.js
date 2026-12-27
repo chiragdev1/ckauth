@@ -22,7 +22,11 @@ for(const { files } of reports) {
       if(['CompileError', 'Ignored'].includes(status)) continue
       if(['Killed', 'Timeout', 'RuntimeError'].includes(status)) {
         counts.caught++
-        if(status === 'Timeout') counts.timeouts++
+        if(status === 'Timeout') {
+          counts.timeouts++
+          // for a person to read: a handler that never answers belongs here, a slow machine doesn't
+          if(STRICT.includes(file)) console.log(`time  ${file}:${start.line}:${start.column} ${mutatorName}  →  ${String(replacement).replace(/\s+/g, ' ').slice(0, 110)}`)
+        }
         continue
       }
       counts.survived++
