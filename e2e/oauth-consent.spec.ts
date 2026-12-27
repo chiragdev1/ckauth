@@ -85,12 +85,17 @@ test('a click in the first half second of the screen is not a yes', async ({page
   page.on('request', (request) => { if(request.url().endsWith('/consent') && request.method() === 'POST') answers.push(request.url()) })
   await page.addInitScript(() => {
     const scope = globalThis as any
+    const allow = () => [...scope.document.querySelectorAll('button')].find((button: any) => button.textContent === 'Allow')
     const observer = new scope.MutationObserver(() => {
-      const allow = [...scope.document.querySelectorAll('button')].find((button: any) => button.textContent === 'Allow')
-      if(!allow) return
+      if(!allow()) return
       observer.disconnect()
-      // only a button still on the page counts as clicked
-      setTimeout(() => { scope.clickedEarly = allow.isConnected; allow.click() }, 100)
+      // found again, as the page may have drawn it anew; counted only if there is a button to click
+      setTimeout(() => {
+        const button = allow()
+        if(!button) return
+        button.click()
+        scope.clickedEarly = true
+      }, 100)
     })
     observer.observe(scope.document, {subtree: true, childList: true})
   })
