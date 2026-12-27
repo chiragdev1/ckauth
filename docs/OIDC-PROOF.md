@@ -2,7 +2,7 @@
 
 The evidence behind [Sign in with CKAuth](OIDC.md): 14 **gates** (checks with a pass mark, set before the work began in [spec 07](specs/07-proof.md)), what each one found, and a table for every rule, threat and public checklist. It names what fails and what hasn't been done as plainly as what passes.
 
-> **The launch is not cleared.** 13 of the 14 gates are blockers. Two of those fail today (P5 and P6), two wait for a clean run of the final code (P4 and P9), and one hasn't been done (P12), because it needs a **staging** server: a copy of production to practise on. `OIDC_ENABLED` stays off in production until they pass, or until the owner changes a gate in writing.
+> **The launch is not cleared.** 13 of the 14 gates are blockers. Two of those fail today (P5 and P6), and one hasn't been done (P12), because it needs a **staging** server: a copy of production to practise on. `OIDC_ENABLED` stays off in production until they pass, or until the owner changes a gate in writing.
 
 Results are from 27 Dec 2026. The heavy checks run on GitHub (`.github/workflows/proof.yml`): on every pull request that changes the code they cover, every Wednesday, and by hand. The logs are public, so a scanner there says how many problems it has, never which.
 
@@ -13,12 +13,12 @@ Results are from 27 Dec 2026. The heavy checks run on GitHub (`.github/workflows
 | P1 | One test per rule and per row of the specs | **Passed.** 31 rules have a test, and 51 deliberate breaks of the code were each caught by the test named for them. Rules 26 and 33 are about process. One row (03-6) needs staging | `node scripts/check-repo.js`, `node scripts/proof/breaks.js` |
 | P2 | Threat model | **Passed.** Every threat [below](#threat-model) has a control and a test, or is an accepted risk with a reason | `node scripts/check-repo.js` checks that the tests exist |
 | P3 | An independent client library | **Passed**, with `openid-client`, as an app with a server and as an app in the browser | `pnpm e2e oauth-server-app oauth-browser-app` |
-| P4 | Browser tests, with two tabs | **Not passed yet.** Every flow has passed in Chromium, Firefox, WebKit and a phone size, but the last full run ended with 203 passed and one test whose process crashed on the machine running it. It needs one clean run. It found a [real fault](#what-the-proof-found) | `pnpm e2e`, or the `e2e` jobs, one for each browser setup |
+| P4 | Browser tests, with two tabs | **Passed:** all 208 tests on GitHub, in Chromium, Firefox, WebKit and a phone size. It found a [real fault](#what-the-proof-found) | `pnpm e2e`, or the `e2e` jobs, one for each browser setup |
 | P5 | The OpenID Foundation's conformance suite | **Failed.** See [below](#p5-conformance) | The `conformance` job |
 | P6 | Public checklists | **Failed.** RFC 9700 and RFC 10017 are answered in full. ASVS 10.4.2 is only partly met, and chapters 6 and 7, about ordinary sign-in, aren't met yet: [the lists](#checklists) | Read them again when the code or the standards change |
 | P7 | Races, 100 rounds each | **Passed:** no survivor and no deadlock, also with the bad order forced. It found one fault | `RACE_ROUNDS=100 pnpm test:only oidc-races oauth-app-locks connected-apps` |
 | P8 | Generated input, 10,000 cases each | **Passed:** no crash, no `500`, nothing wrongly accepted | `FUZZ_CASES=10000 pnpm test:only oidc-generated oauth-authorize-fuzz` |
-| P9 | Mutation testing | **Not passed yet.** 2,099 of 2,191 changes caught (95.8%; 90% is needed), but two survivors in `keys.ts` had neither a test nor a reason, and some others were hidden by timeouts. All of them have one now, and a complete run has yet to confirm it | The `mutate` and `mutation-score` jobs |
+| P9 | Mutation testing | **Passed:** 2,095 of 2,187 changes caught (95.8%; 90% is needed), and no survivor without a reason in the files where each must have one | The `mutate` and `mutation-score` jobs |
 | P10 | Scans | **Passed:** nothing high or critical left open. CodeQL's 26 were each read and explained, by exact number (`scripts/proof/codeql.js`, which counts them in the analysis files of the whole code, on a pull request too); ZAP's two of medium risk too (`scripts/proof/zap.js`). No secret in the whole history, no known vulnerability in the packages | The `codeql`, `secrets-and-packages` and `zap` jobs |
 | P11 | Reviews | **Passed:** each spec was reviewed in rounds when it was built. Then an agent that had written none of it read all the OIDC code: ten findings, none critical or high. Eight were fixed and two accepted with a reason. It reviewed the fixes twice more, and the last round found nothing important | |
 | P12 | Key change and restore drills | **Not done:** needs staging | [Steps](#p12-the-drills) |

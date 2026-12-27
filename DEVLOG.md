@@ -723,7 +723,7 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Checks:** 74 new API tests, 8 browser tests in four browser setups, one of them with `openid-client` as the app's server, and more than 120 deliberate breaks of the code. The home page's test count is 720, from the same day's coverage run (753).
 
 ## 27 Dec 2026 · OIDC M7: proving it is safe
-**In short:** 14 checks with a pass mark set beforehand, run on Sign in with CKAuth before anyone can use it ([spec 07](docs/specs/07-proof.md)). Eight pass, two fail, two wait for a clean run of the final code and two need a staging server, so **the launch isn't cleared**. The results are in [docs/OIDC-PROOF.md](docs/OIDC-PROOF.md). No migration, no new settings.
+**In short:** 14 checks with a pass mark set beforehand, run on Sign in with CKAuth before anyone can use it ([spec 07](docs/specs/07-proof.md)). Ten pass, two fail and two need a staging server, so **the launch isn't cleared**. The results are in [docs/OIDC-PROOF.md](docs/OIDC-PROOF.md). No migration, no new settings.
 
 - **Every rule names its test,** and a script takes each rule out of the code and checks that the test notices: 51 breaks, 51 caught.
 - **A new workflow, `proof.yml`,** does the slow work on GitHub: 100 rounds of every race, 10,000 generated inputs, thousands of small changes to the code, three scanners, and the OpenID Foundation's conformance suite.

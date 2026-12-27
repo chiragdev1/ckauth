@@ -2,7 +2,7 @@
 
 **Milestone:** M7 · **Needs first:** specs 01–06 · **Migration:** none · **Rules:** 26 and all the others
 
-**Built:** 27 Dec 2026. The results are in [OIDC-PROOF.md](../OIDC-PROOF.md): P1 to P3, P7, P8, P10, P11 and P14 pass; **P4 and P9 wait for a clean run; P5 and P6 fail; P12 and P13 aren't done** (they need staging). So the launch isn't cleared
+**Built:** 27 Dec 2026. The results are in [OIDC-PROOF.md](../OIDC-PROOF.md): P1 to P4, P7 to P11 and P14 pass; **P5 and P6 fail; P12 and P13 aren't done** (they need staging). So the launch isn't cleared
 
 ## Goal
 
