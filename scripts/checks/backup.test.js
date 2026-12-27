@@ -49,8 +49,8 @@ const oldFile = (name, ageMs) => {
   utimesSync(join(backups, name), at, at)
 }
 
-function run({ args = [], fail = '' } = {}) {
-  const env = { PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: dir, APP_DIR: join(dir, 'app'), CALLS: join(dir, 'calls'), SNAPSHOTS: join(dir, 'snapshots'), FAIL: fail }
+function run({ args = [], fail = '', tz } = {}) {
+  const env = { PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: dir, APP_DIR: join(dir, 'app'), CALLS: join(dir, 'calls'), SNAPSHOTS: join(dir, 'snapshots'), FAIL: fail, ...(tz && { TZ: tz }) }
   const result = spawnSync('bash', [script, ...args], { encoding: 'utf8', env })
   return { status: result.status, output: result.stdout + result.stderr, calls: readFileSync(join(dir, 'calls'), 'utf8'), files: readdirSync(backups) }
 }
@@ -66,6 +66,19 @@ describe('backup.sh', () => {
     assert.match(calls, /restic check/)
     assert.match(calls, /curl .*https:\/\/ping\.test\/1/)
     assert.match(output, /backup ok[\s\S]*off-site backup ok/)
+  })
+
+  // the restore runbook takes the time of the backup from this name and compares it with the database's times, which are utc
+  test('a dump is named by the time in UTC, whatever the server\'s own time zone', () => {
+    const minute = at => at.toISOString().slice(0, 16).replace('T', '-').replace(':', '')
+    const before = minute(new Date())
+    // five and a half hours ahead of utc, written so it needs no time zone database
+    const { status, output, files } = run({ tz: 'IST-05:30' })
+    const after = minute(new Date())
+    assert.equal(status, 0, output)
+    const [name] = newDumps(files)
+    const stamp = name.slice('ckauth-'.length, -'.sql.gz'.length)
+    assert.ok(stamp >= before && stamp <= after, `${name} isn't between ${before} and ${after} UTC`)
   })
 
   test('dumps are gone by day 13, so within the 14 days promised even after one missed night', () => {

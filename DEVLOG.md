@@ -733,6 +733,19 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 
 ---
 
+## 27 Dec 2026 · OIDC M8, the parts that need no server
+**In short:** everything [spec 08](docs/specs/08-launch.md) asks for that can be done without a server: a developer guide, a way to report security problems, and written steps for bad days. **The launch isn't cleared**, and `OIDC_ENABLED` stays off in production. No migration, no new settings.
+
+- **A developer guide,** [docs/OIDC-GUIDE.md](docs/OIDC-GUIDE.md): quickstarts for a server, browser and mobile app, every error and what to do. The server and browser quickstarts and the version 5 setting were run against the real app (the browser one in Node, not in a browser); the mobile one wasn't. An independent review found a request that ended the server example's process, and a sign-out in the browser example that a refresh in another tab could undo; both are fixed.
+- **Reporting security problems:** [SECURITY.md](SECURITY.md) and `/.well-known/security.txt`, with a repo check that fails when the file's expiry date is near or too far off.
+- **Runbooks** (written steps for a bad moment) in [DEPLOYMENT.md](docs/DEPLOYMENT.md), none practised yet.
+- **A restore no longer brings things back:** two SQL files withdraw again the permissions people had withdrawn and switch off apps changed since the backup. They're tested from the files.
+- **Fixed after an independent review of the restore steps:** the repair now shows how each app stood in the backup, so one that was already off stays off, and counts the events it worked from. With the events lost, every app's secret is renewed. Backup files are now named by the time in UTC, which is what the restore steps compare.
+- **A deploy can't go backwards by accident.** The deploy job now refuses a run or an image older than what's live, before it copies any file, so re-running an old run no longer puts an old version back. Rolling back on purpose works as before: type the tag into a new run. It hasn't run on a real deploy yet.
+- **The launch page,** [docs/OIDC-LAUNCH.md](docs/OIDC-LAUNCH.md): the checklist, the wording for the Privacy Policy and Terms (not applied: the pages describe only what's live), the alerts and the five steps.
+
+---
+
 ## Lessons
 Mistakes and the rules learned from them are kept topic by topic in [LEARNINGS.md](LEARNINGS.md).
 

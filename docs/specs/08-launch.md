@@ -2,6 +2,8 @@
 
 **Milestone:** M8 · **Needs first:** specs 01–07, staging, the demo app · **Migration:** none · **Rules:** 12, 24, 33
 
+**Built:** 27 Dec 2026, in part: what needs no server (the developer guide, `SECURITY.md` and `security.txt`, the runbooks and restore repair, the wording and alert conditions), and B11's check in the deploy job, not yet seen on a real deploy. **Nothing is switched on and the launch isn't cleared.** Where each row stands: [OIDC-LAUNCH.md](../OIDC-LAUNCH.md#the-checklist)
+
 ## Goal
 
 Turn `OIDC_ENABLED` on in production, safely and reversibly, with words that match what the code does.
@@ -33,6 +35,23 @@ Turn `OIDC_ENABLED` on in production, safely and reversibly, with words that mat
 | 5 | Announce: home page, search text, articles | A week of step 4 without trouble | |
 
 **Switching off:** set `OIDC_ENABLED=false`, then `docker compose up -d api`. Apps can't sign anyone in, refresh or read profiles; people already inside an app stay until its own session ends. CKAuth's own sign-in is untouched. People can still see and disconnect their apps on the dashboard. Nothing is deleted, so switching on again resumes.
+
+## B11: a deploy can't go backwards
+
+The deploy job gets one step, **Refuse to go backwards**, after it can reach the server and **before it copies any file**. The step reads only the `API_TAG` and `WEB_TAG` lines of `/opt/ckauth/.env`: the commits that are live. It compares them with the run's commit and the image's commit, using Git's history. "Contains" means the same commit, or a later one that includes it.
+
+| Rule | A deploy goes on only if | Why |
+|---|---|---|
+| 1, the stack files | the run's commit contains the live commit of **both** services | `compose.yml`, the site file and the deploy scripts come from the run's commit, so an older run would put them back |
+| 2, the image | the image's commit contains the live commit of the service being deployed, or this is a **deliberate rollback** | an older image is a step back |
+
+A rollback is deliberate when someone starts the workflow by hand with a tag typed in, and it's that run's **first attempt**. Re-running an old rollback isn't deliberate. Rule 1 applies to a rollback too.
+
+A live tag of exactly `latest` passes: it's what `.env` holds before the first deploy. Anything else that isn't a commit Git knows stops the deploy, and so does a failure to read the server or the history. The message says what to do: start a new run of the workflow on `main` with the tag empty, or type the tag to roll back on purpose.
+
+**Tests** (`scripts/checks/deploy-direction.test.js`): forward, the same commit, an older commit, a commit on another line, a rollback's first and second attempt, the other service being newer, `latest`, a value that isn't a commit, an empty one, and Git or the server failing. The workflow's own step is run with a stand-in server.
+
+A run started before this change has its own old workflow file, so re-running it isn't guarded.
 
 ## It must not
 
@@ -66,3 +85,12 @@ When every exit criterion in decision G4 of the [index](README.md#the-four-big-d
 | 07 | The checklist items marked "for the app" in [OIDC-PROOF.md](../OIDC-PROOF.md#checklists) are what B5's docs must cover. The words of B4 and the announcement can't claim conformance with OpenID Connect while P5 fails |
 | Q15 | Each alert in B7 is seen to fire, and each runbook in B8 to work, before it counts |
 | 05 | Step 1: with the switch off, a dashboard without apps shows no "Connected apps" card. In step 2 it appears, empty |
+
+## What building it taught
+
+- **A restore can revive an access token.** B9 named consents, apps and codes. An access token names the permission it came from, so an unexpired one would work again wherever that permission survived. The repair gives every kept permission a new ID.
+- **A removed scope that was added back can't be repaired by SQL safely.** The repair switches the app off and lists what changed; the admin removes the scope and adds it again, which takes it out of everyone's permission.
+- **A file on the server isn't there by being in the repository.** A deploy copies four named files, so the restore steps fetch the SQL from the server's clone.
+- **The private reporting that B6 points to is a switch on GitHub,** not something the repository can set. It's checked before the file goes live.
+- **A guard in a workflow doesn't reach old runs.** A re-run uses its own run's workflow file, so B11 protects only runs started after it.
+- **The expiry check runs only with the other repo checks,** which no workflow runs. A date a year away needs a reminder that doesn't depend on someone working on the code.

@@ -11,6 +11,7 @@ import { checkOidcRoutes } from './checks/oidc-routes.js'
 import { checkSecondFactorEnrolment } from './checks/second-factor.js'
 import { checkUnlimitedRoutes } from './checks/unlimited-routes.js'
 import { checkSpecs } from './checks/specs.js'
+import { checkSecurityTxt } from './checks/security-txt.js'
 import { breaks } from './proof/break-list.js'
 
 const failures = []
@@ -195,6 +196,10 @@ failures.push(...checkOidcRoutes({
 // an admin's second factor is set up on the server only (docs/specs/06-admin-mfa.md): no file of the api may reach the code
 // that does it, or a stolen password could enrol the thief's own phone
 failures.push(...checkSecondFactorEnrolment(new Map(apiSources.map(file => [file, readFileSync(file, 'utf8')]))))
+
+// where to report a security problem, and until when that can be trusted (docs/specs/08-launch.md, B6)
+const securityTxt = 'frontend/public/.well-known/security.txt'
+failures.push(...checkSecurityTxt(existsSync(securityTxt) ? readFileSync(securityTxt, 'utf8') : undefined))
 
 // each spec hands on what building it taught (docs/specs/README.md)
 failures.push(...checkSpecs(new Map(committable.filter(file => /^docs\/specs\/\d\d-[\w-]+\.md$/.test(file) && existsSync(file)).map(file => [file, readFileSync(file, 'utf8')]))))

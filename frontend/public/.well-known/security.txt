@@ -1,0 +1,7 @@
+# how to report a security problem in CKAuth (RFC 9116)
+# renew Expires before it runs out: scripts/check-repo.js fails 30 days ahead
+Contact: https://github.com/chiragdev1/ckauth/security/advisories/new
+Expires: 2027-11-27T00:00:00Z
+Preferred-Languages: en
+Canonical: https://ckauth.chiragdev.com/.well-known/security.txt
+Policy: https://github.com/chiragdev1/ckauth/blob/main/SECURITY.md

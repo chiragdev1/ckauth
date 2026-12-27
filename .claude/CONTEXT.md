@@ -340,7 +340,7 @@ pathless route in `app.tsx` → `frontend/Caddyfile` `@app` list (check-repo fai
 `docs/API.md` "Frontend pages the emails link to" (150). UI look: `/ui-change` + `design-lab.tsx` `looks`.
 
 **New rate limit**: `rateLimits` entry in `middlewares/rate-limit.ts` → `routes.ts` → `docs/API.md` table (112; `check-repo.js` fails until it matches) and
-`docs/DEPLOYMENT.md` "Rate limits" (741) → `test/rate-limits.test.ts`.
+`docs/DEPLOYMENT.md` "Rate limits" → `test/rate-limits.test.ts`.
 
 **New audit action**: `auditActions` → `recordEvent(tx, …)` in the transaction → retention bucket in
 `pruneAuditEvents` (`audit.ts`) if routine → frontend `activityActions` label → `test/activity.test.ts` →
@@ -426,6 +426,16 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
   a router is made as `export const xRouter: Router = express.Router()` and never handed to a function or used in another file), both called from `check-repo.js`; `proof-answers.js` (reads CodeQL's SARIF; what counts as an explained finding or a known conformance failure).
 - Backups: `deploy/backup.sh` (dump → restic upload → cleanup by date → check → heartbeat); tests with stand-in commands in
   `scripts/checks/backup.test.js`.
+- `security.txt` (RFC 9116): `scripts/checks/security-txt.js`, called from `check-repo.js`; `security-txt.test.js`. Fails when
+  `frontend/public/.well-known/security.txt` misses a field, expires within 30 days or is over a year out. `frontend/Caddyfile`
+  serves it as `text/plain`. No workflow runs `check-repo.js`, so the expiry is noticed only by `pnpm check:pr`.
+- Deploys can't go backwards (spec 08, B11): `deploy.yml`'s "Refuse to go backwards" step, before the upload, runs
+  `scripts/deploy-direction.js` (rules in `scripts/checks/deploy-direction.js`, tests beside it, which also run the step as
+  written). `api.yml` and `web.yml` pass `rollback`. It compares against the server's `API_TAG`/`WEB_TAG`, not the stack
+  files, so a failed deploy that already uploaded newer files isn't seen.
+- After a restore: `deploy/after-restore-oidc.sql` and `-no-events.sql` (run by hand as the owner; they leave the transaction
+  open and only read `audit_events`), run from the files by `test/after-restore.test.ts`. A new table that holds something a
+  person can withdraw or an admin can switch off goes into both.
   A false positive: fix the detector and add the name to the test's "left alone" list; never add an exemption.
 - `check-dist.js` [133+]: title 50–60 chars with "sign-in", description 140–160, OG tags, one h1, prerendered home,
   empty app.html shell, robots/sitemap (no named crawler group), `llms.txt` (written by `prerender.js` through `scripts/llms-txt.js`; its "doesn't do yet" section is hand-written), maker Person in JSON-LD, og.png 1200×630, brand PNG hashes, no render-blocking CSS/JS, size budgets
@@ -445,10 +455,13 @@ failure, never traces). `perf.yml` weekly → `scripts/perf/`.
 | Question | Doc (line) |
 |---|---|
 | Endpoint contract, response format, errors, rate-limit table | `docs/API.md`: Basics 29, rate limits 113, email-link pages 157, endpoints 172, metrics 673, Sign in with CKAuth 696, admin 967, health 1203, flows 1225 |
-| Production, VPS, deploy, rollback, secrets, backups | `docs/DEPLOYMENT.md`: how it works 52, first-time setup 114, everyday ops 477 (deploy 481, rollback 496, settings 511, migrations 566, admins 576, logs 614, restore 640), troubleshooting 843, reference 899; off-site backups (restic → R2, `/opt/ckauth/backup.env`) in step 10, 418 |
+| Production, VPS, deploy, rollback, secrets, backups | `docs/DEPLOYMENT.md`: how it works 53, first-time setup 117, everyday ops 497 (deploy 501, rollback 516, settings 531, OIDC runbooks 652, migrations 771, admins 781, logs 856, restore 886), troubleshooting 1150, reference 1206; off-site backups (restic → R2, `/opt/ckauth/backup.env`) in step 10, 423 |
 | SSH, GitHub deploy keys | `docs/VPS-ACCESS.md` |
 | OIDC design (being built, Beta) | `docs/OIDC.md`: decisions 24, flow 56, tokens 167, endpoints 217, storage 233, the 33 security rules 247, code impact 307 |
-| A term | `docs/GLOSSARY.md` (sections: web 21, security 78, OIDC 156, database 246, server 292, frontend 352, hosting 392, logs 455, email 485, SEO 499, legal 584) |
+| Adding Sign in with CKAuth to an app | `docs/OIDC-GUIDE.md` (quickstarts, every error and limit); change it with `src/app/oauth/` |
+| The OIDC launch: checklist, alerts, legal wording, steps | `docs/OIDC-LAUNCH.md`; runbooks and restore repair in `docs/DEPLOYMENT.md` 652 and 886 |
+| Reporting a security problem | `SECURITY.md`, `frontend/public/.well-known/security.txt` |
+| A term | `docs/GLOSSARY.md` (sections: web 21, security 80, OIDC 160, database 280, server 328, frontend 388, hosting 428, logs 491, email 527, SEO 541, legal 630) |
 | SEO scores, tests, plan | `docs/SEO-AUDIT.md` (tests 51, plan 168) |
 | Name, colours, voice, brand files | `docs/BRAND.md` (colours 40, files 87, emails 120) |
 | Why something is the way it is | `LEARNINGS.md` (passwords 13, tokens 22, enumeration 42, email verification 51, concurrency 68, uploads 79, tooling 87, testing 134, performance 190, logging 220, SEO 229, languages 244, frontend UX 254, process 282) |

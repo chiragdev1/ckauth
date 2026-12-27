@@ -772,6 +772,8 @@ Counts one visit that arrived through one of our own tagged links, such as `http
 
 ## Sign in with CKAuth (Beta)
 
+This section is the contract, endpoint by endpoint. To add CKAuth sign-in to an app, start with [the developer guide](OIDC-GUIDE.md). It isn't open to apps yet ([the launch](OIDC-LAUNCH.md)).
+
 These endpoints are the start of the OpenID Connect provider (OIDC: the standard that lets other sites sign their users in through CKAuth; design in [OIDC.md](OIDC.md)). They exist only when the `OIDC_ENABLED` kill switch is `true`; otherwise they answer `404`. It is off in production until the Beta launches. Their paths are fixed by the standards, so they sit under `/.well-known` and `/oauth`, not `/auth`. The two `/.well-known` documents are public: no authentication, no rate limit, and no database read. They answer with the plain JSON their standards define, **not** the `{ success, message, data }` envelope, because client libraries read the fields at the top level. Those two send `Cache-Control: public, max-age=300` and `Access-Control-Allow-Origin: *` (CORS, so a browser app on another site can read them).
 
 ### `GET /.well-known/openid-configuration`
