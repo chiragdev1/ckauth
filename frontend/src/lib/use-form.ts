@@ -7,11 +7,13 @@ type Options<F extends string> = {
   initial: Record<F, string>
   validate?: Partial<Record<F, Validator<F>>>
   submit: (values: Record<F, string>) => Promise<void>
+  // for a page that shows two forms with the same field names: labels find their field by its id
+  idPrefix?: string
 }
 
 // one place for every form's behaviour: errors appear once a field is left (or on submit), then update as the user types,
 // and api failures land on the field they belong to instead of one vague banner
-export function useForm<F extends string>({ initial, validate = {}, submit }: Options<F>) {
+export function useForm<F extends string>({ initial, validate = {}, submit, idPrefix = '' }: Options<F>) {
   const [values, setValues] = useState(initial)
   const [touched, setTouched] = useState<Partial<Record<F, boolean>>>({})
   const [serverErrors, setServerErrors] = useState<FieldErrors>({})
@@ -36,11 +38,11 @@ export function useForm<F extends string>({ initial, validate = {}, submit }: Op
   function register(name: F) {
     return {
       name,
-      id: name,
+      id: `${idPrefix}${name}`,
       value: values[name],
       // aria-describedby is set by the field (components/form.tsx), which knows its hint and requirements too
       'aria-invalid': errors[name] ? true : undefined,
-      onChange: (event: ChangeEvent<HTMLInputElement>) => {
+      onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
         setValues(previous => ({ ...previous, [name]: event.target.value }))
         setServerErrors(({ [name]: _dropped, ...rest }) => rest)
       },
@@ -55,7 +57,7 @@ export function useForm<F extends string>({ initial, validate = {}, submit }: Op
 
     const firstInvalid = fieldNames.find(name => errorFor(name))
     if(firstInvalid) {
-      formRef.current?.querySelector<HTMLInputElement>(`[name="${firstInvalid}"]`)?.focus()
+      formRef.current?.querySelector<HTMLElement>(`[name="${firstInvalid}"]`)?.focus()
       return
     }
 

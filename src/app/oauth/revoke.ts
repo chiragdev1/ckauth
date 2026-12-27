@@ -1,7 +1,7 @@
 import type { Request } from 'express'
-import { and, eq, isNull, type SQL } from 'drizzle-orm'
+import { and, asc, eq, isNull, sql, type SQL, type SQLWrapper } from 'drizzle-orm'
 
-import { oauthCodesTable, oauthConsentsTable, oauthRefreshTokensTable, usersTable } from '../../db/schema.js'
+import { oauthClientsTable, oauthCodesTable, oauthConsentsTable, oauthRefreshTokensTable, usersTable } from '../../db/schema.js'
 import { recordEvent } from '../auth/utils/audit.js'
 import { auditActions } from '../auth/utils/constants.js'
 import type { Executor } from '../auth/utils/sessions.js'
@@ -13,24 +13,37 @@ export type GrantKind = 'authorization_code' | 'refresh_token'
 export type TokenFamily = {familyId: string, userId: string, clientId: string}
 export type ReuseReport = {userId: string, clientId: string, revoked: number}
 
+// the row of the person whose code or refresh token this is, before that code or token itself. saving a new token locks the
+// person anyway (its foreign key), and deleting the account locks the person first and those second: in the other order, each
+// would wait for the other. key share, so it waits for a deletion and nothing else. with no such person (an unknown token, or
+// an account just deleted), what follows finds nothing
+export async function holdPersonOf(tx: Executor, person: SQLWrapper) {
+  await tx.select({id: usersTable.id}).from(usersTable).where(eq(usersTable.id, person)).for('key share')
+}
+
 // deletes these refresh tokens, repeated until nothing is left, because one delete sees only the rows that existed when it
 // started: a refresh running at the same moment makes it wait for the old token, and the new one the refresh just added
 // would survive. each repeat sees what was committed meanwhile, and a refresh still running holds its old token's row,
 // which the delete waits for, so a delete that finds nothing means they are gone
+// locked by id first: two deletes that share rows (an app switched off while it throws a family away) then take them in the
+// same order, and can't each hold what the other waits for. so tx must be a transaction
 // at least one condition, by its type: a delete without any would sign everyone out of every app
-async function deleteUntilGone(tx: Executor, ...which: [SQL, ...SQL[]]) {
+export async function deleteUntilGone(tx: Executor, ...which: [SQL, ...SQL[]]) {
   let total = 0
-  let deleted: number
-  do {
-    const result = await tx.delete(oauthRefreshTokensTable).where(and(...which))
-    deleted = Number(result.rowCount)
-    total += deleted
-  } while(deleted > 0)
-  return total
+  for(;;) {
+    const rows = await tx.select({id: oauthRefreshTokensTable.id}).from(oauthRefreshTokensTable).where(and(...which)).orderBy(asc(oauthRefreshTokensTable.id)).for('update')
+    if(rows.length === 0) {
+      return total
+    }
+    // one array, not one parameter per row: postgres allows 65,535 of those
+    await tx.delete(oauthRefreshTokensTable).where(sql`${oauthRefreshTokensTable.id} = any(${sql.param(rows.map(({id}) => id))}::uuid[])`)
+    total += rows.length
+  }
 }
 
 // every refresh token of one family
 export async function deleteFamily(tx: Executor, familyId: string) {
+  await holdPersonOf(tx, tx.select({userId: oauthRefreshTokensTable.userId}).from(oauthRefreshTokensTable).where(eq(oauthRefreshTokensTable.familyId, familyId)).limit(1))
   return deleteUntilGone(tx, eq(oauthRefreshTokensTable.familyId, familyId))
 }
 
@@ -59,7 +72,7 @@ export function reportReuse(req: Request, reuse: ReuseReport | null, grant: Gran
 // one event per app (rule 24), and returns how many there were. deleting an account needs no call: the foreign keys cascade
 export async function revokeAllApps(tx: Executor, req: Request, userId: string, reason: 'password_changed' | 'password_reset') {
   const consents = await tx.delete(oauthConsentsTable).where(eq(oauthConsentsTable.userId, userId)).returning({clientId: oauthConsentsTable.clientId})
-  await tx.delete(oauthRefreshTokensTable).where(eq(oauthRefreshTokensTable.userId, userId))
+  await deleteUntilGone(tx, eq(oauthRefreshTokensTable.userId, userId))
   for(const {clientId} of consents) {
     await recordEvent(tx, req, {action: auditActions.CONSENT_REVOKED, actorId: userId, targetId: userId, details: {clientId, reason}})
   }
@@ -67,8 +80,7 @@ export async function revokeAllApps(tx: Executor, req: Request, userId: string, 
 }
 
 // the person disconnects one app from their dashboard (docs/specs/05): its consent, its codes nobody has redeemed yet and
-// its refresh tokens go, with one event. with no
-// consent there is nothing to withdraw, and nothing is recorded.
+// its refresh tokens go, with one event. with no consent there is nothing to withdraw, and nothing is recorded.
 // - deleting the consent is what cuts the app off: everything it holds names that consent's grant id. an Allow or a second
 //   disconnect running now holds the consent's row, so this waits for it and then sees how it ended
 // - codes before tokens: a redemption running now holds its code's row, so by the time the tokens are deleted, the ones it
@@ -77,7 +89,9 @@ export async function revokeAllApps(tx: Executor, req: Request, userId: string, 
 export async function disconnectApp(tx: Executor, req: Request, userId: string, clientId: string) {
   // deleting the account removes the same rows in another order (the foreign keys': codes, then consents). holding the
   // user's row makes the two take turns; without it each could wait for the other, and postgres would end one with an error
-  await tx.select({id: usersTable.id}).from(usersTable).where(eq(usersTable.id, userId)).for('key share')
+  await holdPersonOf(tx, sql`${userId}`)
+  // the same for an admin changing the app: it removes codes before consents too, so the two take turns on the app's row
+  await tx.select({id: oauthClientsTable.id}).from(oauthClientsTable).where(eq(oauthClientsTable.id, clientId)).for('share')
   const [withdrawn] = await tx.delete(oauthConsentsTable)
     .where(and(eq(oauthConsentsTable.userId, userId), eq(oauthConsentsTable.clientId, clientId)))
     .returning({clientId: oauthConsentsTable.clientId})

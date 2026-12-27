@@ -69,6 +69,9 @@ const fieldFallbacks: Record<string, string> = {
   code: 'The code is 6 digits',
 }
 
+// written for people by the api (src/app/admin/models.ts), and only it knows what is wrong with an address
+const keptMessages = new Set(['name', 'redirectUris', 'postLogoutRedirectUris'])
+
 // "Invalid input fields: email: Invalid email address, password: Too small: …" → { email, password }
 function parseInvalidFields(message: string): FieldErrors | null {
   const prefix = 'Invalid input fields: '
@@ -76,9 +79,15 @@ function parseInvalidFields(message: string): FieldErrors | null {
   const fieldErrors: FieldErrors = {}
   // split only before "name: ", since zod messages can contain commas themselves
   for(const part of message.slice(prefix.length).split(/,\s(?=[\w.]+:\s)/)) {
-    const field = part.slice(0, part.indexOf(':')).split('.')[0] ?? ''
+    const [field = '', index] = part.slice(0, part.indexOf(':')).split('.')
     // the refine on change-password carries a message written for people, so keep it
     const detail = part.slice(part.indexOf(':') + 1).trim()
+    if(keptMessages.has(field)) {
+      // one line per wrong item of a list
+      const line = index === undefined ? detail : `Address ${Number(index) + 1}: ${detail}`
+      fieldErrors[field] = fieldErrors[field] ? `${fieldErrors[field]}\n${line}` : line
+      continue
+    }
     fieldErrors[field] = detail.startsWith('New password must be different') ? detail : fieldFallbacks[field] ?? 'Check this field'
   }
   return fieldErrors

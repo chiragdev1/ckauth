@@ -17,6 +17,7 @@ import { parseOrThrow } from '../../utils/validate.js';
 import { auditActions, getFrontendUrl, PASSWORD_HASH_ROUNDS, userRolesEnum } from './utils/constants.js';
 import { recordEvent } from './utils/audit.js';
 import { checkCode, withFactor } from './utils/second-factor.js';
+import { placeOfApp } from '../oauth/app-addresses.js';
 import { disconnectApp, revokeAllApps } from '../oauth/revoke.js';
 import { isOidcEnabled } from '../oidc/enabled.js';
 import { sendAccountDeletedMail, sendAccountExistsMail, sendConfirmEmailChangeMail, sendEmailChangedMail, sendPasswordChangedMail, sendEmailChangeRequestedMail, sendEmailTakenMail, sendNewSignInMail, sendEmailVerificationMail, sendResetPasswordMail, sendWelcomeMail } from '../../utils/mail.js';
@@ -361,7 +362,7 @@ export class AuthController {
     const apps = await db.select({
       clientId: oauthClientsTable.id,
       name: oauthClientsTable.name,
-      host: oauthClientsTable.sector,
+      redirectUris: oauthClientsTable.redirectUris,
       status: oauthClientsTable.status,
       scopes: oauthConsentsTable.scopes,
       allowedAt: oauthConsentsTable.createdAt,
@@ -371,7 +372,11 @@ export class AuthController {
       .where(eq(oauthConsentsTable.userId, userId))
       .orderBy(desc(oauthConsentsTable.createdAt), asc(oauthClientsTable.id))
 
-    return ApiResponse.ok(res, 'Connected apps fetched successfully', {available: isOidcEnabled(), apps})
+    return ApiResponse.ok(res, 'Connected apps fetched successfully', {
+      available: isOidcEnabled(),
+      // where the app is, not its sector: a local or mobile app's is made up (docs/specs/04, A8, A11)
+      apps: apps.map(({redirectUris, ...app}) => ({...app, ...placeOfApp(redirectUris)})),
+    })
   }
 
   public async handleDisconnectApp(req: Request, res: Response) {

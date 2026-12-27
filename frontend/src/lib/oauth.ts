@@ -4,7 +4,11 @@ import { api } from './api.ts'
 // here with only its id. every answer that leaves ckauth comes back as {redirectTo}, and the page navigates there itself,
 // because a plain form post would be stopped by the csp's form-action 'self' (docs/OIDC.md, rule 11)
 
-export type PendingRequest = { app: { name: string, host: string }, scopes: string[] }
+// where an app is (docs/API.md): a site by its host, a mobile app by its private scheme, or a program on this device.
+// optional: an api from before it was added sends only the host
+export type AppPlace = { host: string, kind?: 'web' | 'mobile' | 'device' }
+
+export type PendingRequest = { app: AppPlace & { name: string }, scopes: string[] }
 
 type Redirect = { redirectTo: string }
 
@@ -38,7 +42,7 @@ export function pageAfterFailure(status: number | undefined, id: string) {
 // signing out at ckauth on an app's request (docs/specs/01-logout.md). the page's url is anyone's to write, so it only
 // passes the values on: the api decides which app this is and whether its address is one to go back to
 
-export type LogoutRequest = { app: { name: string, host: string } | null, signedInAs: string | null }
+export type LogoutRequest = { app: AppPlace & { name: string } | null, signedInAs: string | null }
 
 // no `authed` on either: they work without a live access token, like /auth/logout
 export async function getLogoutRequest(params: URLSearchParams) {
@@ -55,10 +59,9 @@ export async function answerLogoutRequest(params: URLSearchParams | null, signOu
 
 // the apps this person allowed, on their dashboard (docs/specs/05-connected-apps.md)
 
-export type ConnectedApp = {
+export type ConnectedApp = AppPlace & {
   clientId: string
   name: string
-  host: string
   // disabled: ckauth switched it off, and it can't sign anyone in until it's switched on again
   status: 'active' | 'disabled'
   scopes: string[]

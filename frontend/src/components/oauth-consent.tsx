@@ -1,11 +1,12 @@
 import { Check } from 'lucide-react'
 import type { User } from '@/lib/api.ts'
+import type { AppPlace } from '@/lib/oauth.ts'
 import { describeScopes } from '@/lib/oauth-scopes.ts'
 import { AuthShell } from '@/components/auth-shell.tsx'
 import { BetaBadge, BetaNote } from '@/components/beta-badge.tsx'
 import { Button } from '@/components/ui/button.tsx'
 
-export type ConsentApp = { name: string, host: string }
+export type ConsentApp = AppPlace & { name: string }
 
 type ConsentProps = {
   app: ConsentApp
@@ -34,7 +35,7 @@ export function ConsentScreen({ app, scopes, user, ...rest }: ConsentProps) {
       badge={<BetaBadge />}
       title={`${isolate(app.name)} wants to know who you are`}
       titleClassName="wrap-anywhere"
-      subtitle={<AppHost host={app.host} />}
+      subtitle={<AppHost {...app} />}
       footer={<ConsentFooter app={app} />}
     >
       <p className="text-sm font-medium">It will see:</p>
@@ -77,8 +78,10 @@ function Decision({ user, pending, onAllow, onDeny, onSwitchAccount }: Omit<Cons
 
 // the host is where the person will be sent: shown in full, never truncated, so a look-alike name can't hide it
 // (paypal.com.evil.example cut short reads as paypal.com…). it wraps after a dot (<wbr>) or a hyphen, and only
-// mid-label (overflow-wrap) when one label alone is wider than the card
-export function AppHost({ host }: { host: string }) {
+// mid-label (overflow-wrap) when one label alone is wider than the card. a mobile app's private scheme (com.example.app) is
+// shown the same way; 127.0.0.1 would mean nothing to most people, so it's said in words
+export function AppHost({ host, kind }: AppPlace) {
+  if(kind === 'device') return <span className="font-medium text-foreground">an app on this device</span>
   const labels = host.split('.')
   return (
     <span className="font-medium wrap-anywhere text-foreground">

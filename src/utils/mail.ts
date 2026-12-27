@@ -1,7 +1,7 @@
 import "dotenv/config"
 import {Resend} from "resend"
 import {renderEmailHtml, renderEmailText} from "./email-layout.js"
-import {emails, type Email} from "./emails.js"
+import {emails, type AppChange, type Email} from "./emails.js"
 
 const resendClient = new Resend(process.env.RESEND_API_KEY)
 // no fallback address: the sender domain is configuration (it must be verified in resend), never baked into the code
@@ -86,6 +86,10 @@ export async function sendMfaEnrolledMail(to: string, firstName: string, replace
 
 export async function sendMfaLockedMail(to: string, firstName: string, lockedMinutes: number, resetUrl: string) {
   return await sendMail(to, emails.mfaLocked(firstName, lockedMinutes, resetUrl))
+}
+
+export async function sendAppChangedMail(to: string, firstName: string, change: AppChange) {
+  return await sendMail(to, emails.appChanged(firstName, change))
 }
 
 export async function sendConfirmEmailChangeMail(to: string, firstName: string, confirmUrl: string, expiresInMinutes: number) {

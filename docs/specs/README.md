@@ -2,7 +2,7 @@
 
 One spec per feature, written and reviewed **before** any code. The design and the 33 security rules stay in [OIDC.md](../OIDC.md); a spec says how one piece must behave and how we'll know it does.
 
-**Status (20 Dec 2026):** designed and reviewed twice. Built: 01, 02, 03, 05 and 06 (27 Dec 2026; 03 still has to be practised on staging).
+**Status (20 Dec 2026):** designed and reviewed twice. Built: 01 to 06 (27 Dec 2026; 03 still has to be practised on staging).
 
 ## The order
 
@@ -50,9 +50,9 @@ Ask these of every spec, before building and again in review. Each comes from a 
 | Q7 | **What if a setting is wrong or missing?** Only this feature stops, the log says why once, and never quotes the value | A parser's message would have logged part of a private key (03) |
 | Q8 | **What is already in progress when this changes?** An open page, a waiting request, a refresh | Waiting consents could still get codes nobody could redeem (03) |
 | Q9 | **Is each refusal test wrong in one way only**, and was it seen to fail? | A test stayed green with the rule removed, because its token was wrong twice (03) |
-| Q10 | **Did the test really run, as a real browser would?** A skipped test proves nothing | An extra header made one browser behave differently, and the Caddy test is skipped in CI (02) |
+| Q10 | **Did the test really run, as a real browser would?** A skipped test proves nothing, and a race that passes once may be luck: force the bad order | An extra header made one browser behave differently, and the Caddy test is skipped in CI (02) |
 | Q11 | **Is what is live what was merged?** | A re-run of an older deploy put the API back a version (27 Dec 2026) |
-| Q12 | **What else locks or deletes these rows, and in what order?** Two orders can block each other | Disconnecting an app while the account was being deleted ended in a deadlock (05) |
+| Q12 | **What else locks or deletes these rows, and in what order?** Two orders can block each other. Count the cascades, and count inserts: each locks the row it points to | Disconnecting an app while the account was being deleted ended in a deadlock (05), and so did redeeming a code (04) |
 | Q13 | **Does the page stay still, and go where it promised?** Leaving a field, or a redirect guard, can act before the click or the form does | An error pushed a link from under the pointer, and a guard sent people to the wrong page after sign-in (06) |
 
 ## The four big decisions
@@ -70,7 +70,7 @@ Ask these of every spec, before building and again in review. Each comes from a 
 
 ### Already in the code when the specs were written (off in production, so nobody is affected)
 
-Rows naming specs 02 and 05 were fixed on 27 Dec 2026.
+Rows naming specs 02, 04 and 05 were fixed on 27 Dec 2026.
 
 | Severity | Gap | Fixed in |
 |---|---|---|

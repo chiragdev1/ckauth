@@ -115,6 +115,8 @@ test('row 7: a single-page app on another site signs in, reads the profile, refr
     await expect(page.locator('#out')).toHaveText('"ready"')
     await page.getByRole('button').click()
     await signIn(page, verifiedUser)
+    // 127.0.0.1 says nothing to most people (docs/specs/04-admin-apps.md, A11)
+    await expect(page.getByText('an app on this device')).toBeVisible()
     await page.getByRole('button', {name: 'Allow'}).click()
     await expect(page.locator('#out')).toContainText('{')
     const shown = JSON.parse(await page.locator('#out').innerText())

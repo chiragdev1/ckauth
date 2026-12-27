@@ -11,7 +11,7 @@ import { getSigningKey } from '../oidc/keys.js'
 import type { OidcScope } from './authorize-params.js'
 import { clientOf, type AuthenticatedClient } from './client-auth.js'
 import { ACCESS_TOKEN_LIFETIME_SECONDS, issueRefreshToken, signTokens, type SignedGrant, type TokenUser } from './issue-tokens.js'
-import { deleteFamily, reportReuse, revokeStolenFamily, type ReuseReport } from './revoke.js'
+import { deleteFamily, holdPersonOf, reportReuse, revokeStolenFamily, type ReuseReport } from './revoke.js'
 import { subjectFor } from './subjects.js'
 import { formParam, TokenError } from './token-errors.js'
 
@@ -119,6 +119,7 @@ export class OauthTokenController {
 
     const codeHash = hashToken(code)
     const outcome = await db.transaction(async (tx): Promise<Outcome> => {
+      await holdPersonOf(tx, tx.select({userId: oauthCodesTable.userId}).from(oauthCodesTable).where(eq(oauthCodesTable.codeHash, codeHash)))
       // the one statement that spends a code: of two racing requests, one gets the row and the other waits, then finds
       // used_at set. the database clock decides expiry, as it set it
       const [redeemed] = await tx.update(oauthCodesTable).set({usedAt: sql`now()`})
@@ -185,6 +186,7 @@ export class OauthTokenController {
 
     const tokenHash = hashToken(presented)
     const outcome = await db.transaction(async (tx): Promise<Outcome> => {
+      await holdPersonOf(tx, tx.select({userId: oauthRefreshTokensTable.userId}).from(oauthRefreshTokensTable).where(eq(oauthRefreshTokensTable.tokenHash, tokenHash)))
       // only this app's own token is spent. a transaction that holds one row of a family never deletes the others: two
       // doing that at once would each wait for the other's row, and postgres would end one with an error
       const [current] = await tx.update(oauthRefreshTokensTable).set({usedAt: sql`now()`})
@@ -235,7 +237,8 @@ export class OauthTokenController {
       if(outcome.deadFamily !== undefined) {
         // it can never be used again, so it goes now rather than waiting for the prune. after the commit, which let go of
         // the spent token's row
-        await deleteFamily(db, outcome.deadFamily)
+        const {deadFamily} = outcome
+        await db.transaction((tx) => deleteFamily(tx, deadFamily))
       }
       reportReuse(req, outcome.reuse, 'refresh_token')
       throw refreshRefused()

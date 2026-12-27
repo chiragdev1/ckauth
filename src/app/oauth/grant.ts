@@ -1,7 +1,8 @@
 import { and, arrayContains, eq, sql } from 'drizzle-orm'
 
 import { db } from '../../db/index.js'
-import { oauthCodesTable, oauthConsentsTable } from '../../db/schema.js'
+import { oauthClientsTable, oauthCodesTable, oauthConsentsTable } from '../../db/schema.js'
+import { ApiError } from '../../utils/api-error.js'
 import { insertedRow } from '../../utils/inserted-row.js'
 import { createTempToken } from '../auth/utils/tokens.js'
 import type { Executor } from '../auth/utils/sessions.js'
@@ -9,6 +10,7 @@ import { oidcIssuer } from '../oidc/controller.js'
 import { getSigningKey } from '../oidc/keys.js'
 import type { OidcScope, PromptValue } from './authorize-params.js'
 import type { BrowserSession } from './browser.js'
+import { isRegisteredRedirectUri } from './redirect-uri.js'
 
 // the pieces /authorize and the pending-request endpoints share: when to ask again, and how a request becomes a code
 
@@ -76,11 +78,42 @@ export async function needsConsent(userId: string, request: Pick<GrantRequest, '
   return !consent || request.scopes.some((scope) => !consent.scopes.includes(scope))
 }
 
+// one answer for an unknown id, an expired request, another browser's request and a disabled app's: none of them tells
+// someone guessing ids anything, and the person's next step is the same (start again from the app)
+export const REQUEST_GONE = 'This sign-in request has expired or was started in another browser'
+
+// an admin switched the app off, or took away the address or a scope, after this request was checked. a 404 like any
+// request that can't go on; /authorize, which has no request to lose, shows its own page (handleAuthorizeFailure)
+export class AppChangedError extends ApiError {
+  constructor() {
+    super(404, REQUEST_GONE)
+  }
+}
+
+// a request whose app is locked and still allows it. only holdApp makes one, and issueCode takes nothing else, so no
+// path can make a code without the lock
+declare const held: unique symbol
+export type HeldRequest = GrantRequest & {readonly [held]: true}
+
+// every code starts here (docs/specs/04-admin-apps.md, A19): lock the app's row, then check it again. an admin's change
+// locks the same row (app-changes.ts), so the two take turns: either the code is made first and the change deletes it, or
+// the change comes first and this refuses. share, so sign-ins to one app don't wait for each other.
+// the order, always: the person's row, their session, the app, then the pending request. two orders could block each other
+export async function holdApp(tx: Executor, request: GrantRequest): Promise<HeldRequest> {
+  const [app] = await tx.select({redirectUris: oauthClientsTable.redirectUris}).from(oauthClientsTable)
+    .where(and(eq(oauthClientsTable.id, request.clientId), eq(oauthClientsTable.status, 'active'), arrayContains(oauthClientsTable.allowedScopes, request.scopes)))
+    .for('share')
+  if(!app || !isRegisteredRedirectUri(app.redirectUris, request.redirectUri)) {
+    throw new AppChangedError()
+  }
+  return request as HeldRequest
+}
+
 // the one place a code is made: a random value the app gets once, stored only as its hash with everything /token will
 // check again. returns the app's redirect uri carrying it. every caller has just found (or saved) a consent covering the
 // request; the code names that consent's grant id, read in the same statement, so a consent withdrawn in between leaves
 // it null, which the not-null column refuses: no code without a grant
-export async function issueCode(executor: Executor, session: BrowserSession, request: GrantRequest) {
+export async function issueCode(executor: Executor, session: BrowserSession, request: HeldRequest) {
   // a request can wait up to 10 minutes for its person, across a restart that broke the keys: a 503 here rolls back the
   // caller's transaction, rather than handing out a code /token can't redeem
   await getSigningKey()

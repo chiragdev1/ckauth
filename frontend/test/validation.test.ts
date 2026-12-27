@@ -69,3 +69,11 @@ describe('describeError', () => {
     assert.deepEqual(describeError(new ApiRequestError(409, 'A user with this email already exists')), { formError: 'A user with this email already exists', fieldErrors: {} })
   })
 })
+
+test('an app\'s addresses: every wrong one by its place in the list, in the api\'s own words', () => {
+  const error = new ApiRequestError(400, 'Invalid input fields: name: Enter the app\'s name, redirectUris.0: Write it exactly like this: https://shop.example/, redirectUris.2: Use https. Only http://127.0.0.1, for apps on this device, may use http, redirectUris: Enter at least one address')
+  assert.deepEqual(describeError(error), {formError: null, fieldErrors: {
+    name: 'Enter the app\'s name',
+    redirectUris: 'Address 1: Write it exactly like this: https://shop.example/\nAddress 3: Use https. Only http://127.0.0.1, for apps on this device, may use http\nEnter at least one address',
+  }})
+})

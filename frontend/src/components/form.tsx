@@ -30,6 +30,24 @@ export function TextField({ label, error, hint, action, optional, className, ...
   )
 }
 
+type AreaProps = ComponentProps<'textarea'> & Pick<FieldProps, 'label' | 'error' | 'hint' | 'optional'>
+
+// several lines of plain text, such as one address per line
+export function TextAreaField({ label, error, hint, optional, className, ...props }: AreaProps) {
+  return (
+    <FieldShell id={props.id} label={label} error={error} hint={hint} optional={optional}>
+      <textarea
+        rows={3}
+        spellCheck={false}
+        autoCapitalize="none"
+        aria-describedby={describedBy(props.id, error, hint)}
+        className={cn('w-full min-w-0 rounded-md border border-input bg-card px-3 py-2 text-base shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive md:text-sm', className)}
+        {...props}
+      />
+    </FieldShell>
+  )
+}
+
 // the six digits from an authenticator app. one-time-code lets a password manager that holds the secret fill it in
 export function CodeField(props: Omit<FieldProps, 'label'>) {
   return <TextField label="Code from your authenticator app" inputMode="numeric" autoComplete="one-time-code" placeholder="123456" maxLength={10} className="tracking-widest" {...props} />
@@ -81,7 +99,7 @@ function FieldShell({ id, label, error, hint, action, optional, children }: Pick
       {error ? (
         <p id={`${id}-error`} className="flex items-start gap-1.5 text-[0.8rem] text-destructive animate-in fade-in slide-in-from-top-1">
           <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-          {error}
+          <span className="min-w-0 wrap-anywhere whitespace-pre-line">{error}</span>
         </p>
       ) : hint ? (
         <p id={`${id}-hint`} className="text-[0.8rem] text-muted-foreground">{hint}</p>

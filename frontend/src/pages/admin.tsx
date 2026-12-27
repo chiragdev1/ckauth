@@ -1,16 +1,16 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from 'react'
-import { Dialog } from 'radix-ui'
-import { History, KeyRound, Link2, RefreshCw, Search, ShieldCheck, Trash2, UserPlus, Users, X } from 'lucide-react'
-import { useNavigate } from 'react-router'
-import { api, ApiRequestError } from '@/lib/api.ts'
+import { useCallback, useState, type ReactNode } from 'react'
+import { Navigate } from 'react-router'
+import { History, Link2, RefreshCw, Search, ShieldCheck, Trash2, UserPlus, Users, X } from 'lucide-react'
+import { api } from '@/lib/api.ts'
 import { useAuth } from '@/lib/auth.tsx'
-import { useActivity, useAdminData, type AdminLock, type AdminStats, type AdminUser } from '@/lib/admin.ts'
+import { useActivity, useAdminData, type AdminStats, type AdminUser } from '@/lib/admin.ts'
 import { useForm } from '@/lib/use-form.ts'
-import { describeError, validateCode, validateEmail, validateExistingPassword, validateFirstName, validateLastName } from '@/lib/validation.ts'
+import { describeError, validateEmail, validateFirstName, validateLastName } from '@/lib/validation.ts'
 import { useDocumentTitle } from '@/lib/use-document-title.ts'
 import { timeAgo } from '@/lib/time.ts'
 import { cn } from '@/lib/utils.ts'
-import { CodeField, FormAlert, PasswordField, TextField, UsernameHint } from '@/components/form.tsx'
+import { AdminFrame, useReauth } from '@/components/admin-frame.tsx'
+import { FormAlert, TextField } from '@/components/form.tsx'
 import { Spinner } from '@/components/brand.tsx'
 import { AvatarLightbox } from '@/components/avatar-lightbox.tsx'
 import { ActivitySection } from '@/components/admin-activity.tsx'
@@ -19,12 +19,23 @@ import { Badge } from '@/components/ui/badge.tsx'
 import { Button } from '@/components/ui/button.tsx'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.tsx'
 import { Input } from '@/components/ui/input.tsx'
+import { OauthApps } from './oauth-apps.tsx'
 
 type AdminData = ReturnType<typeof useAdminData>
 type UserActions = { onChanged: () => void, onShowActivity: (user: AdminUser) => void }
 
+// /admin and /admin/apps. one entry for both, and the role is checked here and not in app.tsx, because all of it there would
+// be in the home page's first download. RequireAuth is around this, so the session check is done; the server is still the
+// real gate (authorizeRoles)
+export function Admin({ apps = false }: { apps?: boolean }) {
+  const { user } = useAuth()
+
+  if(user?.role !== 'admin') return <Navigate to="/dashboard" replace />
+  return apps ? <OauthApps /> : <UsersPage />
+}
+
 // one card per user, with "invite a user" as the first card in the grid
-export function Admin() {
+function UsersPage() {
   useDocumentTitle('Admin')
   const data = useAdminData()
   const activity = useActivity()
@@ -40,64 +51,13 @@ export function Admin() {
     }, [setActivityFilter]),
   }
 
-  if(data.locked) return <AdminLocked reason={data.locked} />
-
   return (
-    <ReauthProvider>
-      <div className="relative flex-1">
-        <div aria-hidden className="bg-wall pointer-events-none absolute inset-x-0 top-0 h-72" />
-        <div className="relative mx-auto max-w-6xl space-y-6 px-4 py-10 sm:px-6 sm:py-14">
-          <div>
-            <p className="eyebrow">Admin</p>
-            <h1 className="font-display mt-1 text-4xl font-semibold">Users</h1>
-            <p className="mt-1 text-sm text-muted-foreground">Everyone with a CKAuth account. Admins are managed on the server.</p>
-          </div>
-          <StatTiles stats={data.stats} />
-          <ReferralsCard referrals={data.stats?.referrals ?? []} />
-          <UsersSection data={data} actions={actions} />
-          <ActivitySection activity={activity} />
-        </div>
-      </div>
-    </ReauthProvider>
-  )
-}
-
-// the api refuses every admin request until this account signs in with a code, so there is nothing else to show. the code is
-// set up on the server only, so the page can say how but never do it
-function AdminLocked({ reason }: { reason: AdminLock }) {
-  const { signOut, user } = useAuth()
-  const navigate = useNavigate()
-
-  async function signInAgain() {
-    await signOut()
-    navigate('/sign-in', { replace: true, state: { from: '/admin' } })
-  }
-
-  return (
-    <div className="mx-auto w-full max-w-xl flex-1 px-4 py-10 sm:py-14">
-      <Card className="dossier">
-        <CardHeader>
-          <CardTitle className="font-display flex items-center gap-2 text-lg font-semibold">
-            <h1 className="flex items-center gap-2"><ShieldCheck aria-hidden className="size-5 text-primary" />{reason === 'MFA_REQUIRED' ? 'Sign in with your code' : 'Set up a sign-in code first'}</h1>
-          </CardTitle>
-          <CardDescription>
-            {reason === 'MFA_REQUIRED'
-              ? 'This device was signed in without a code from your authenticator app, so the admin pages are closed here. Sign in again and type the code.'
-              : 'The admin pages open only for an account that signs in with a password and a code from an authenticator app. For safety, that is set up on the server, never here.'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4 text-sm">
-          {reason === 'MFA_ENROLL_REQUIRED' && (
-            <>
-              <p>On the server, run this and follow what it says. It signs you out everywhere; then sign in here with the code.</p>
-              <pre className="overflow-x-auto rounded-md border border-border bg-muted p-3 text-xs"><code>manage-users mfa {user?.email}</code></pre>
-              <p className="text-muted-foreground">The full command is in the deployment guide, under "Admins".</p>
-            </>
-          )}
-          {reason === 'MFA_REQUIRED' && <Button onClick={signInAgain}>Sign in again</Button>}
-        </CardContent>
-      </Card>
-    </div>
+    <AdminFrame section="users" title="Users" subtitle="Everyone with a CKAuth account. Admins are managed on the server." locked={data.locked}>
+      <StatTiles stats={data.stats} />
+      <ReferralsCard referrals={data.stats?.referrals ?? []} />
+      <UsersSection data={data} actions={actions} />
+      <ActivitySection activity={activity} />
+    </AdminFrame>
   )
 }
 
@@ -169,91 +129,6 @@ function UsersSection({ data, actions }: { data: AdminData, actions: UserActions
       </ListState>
       <Pager data={data} />
     </>
-  )
-}
-
-// ---- sudo mode: an admin write that answers REAUTH_REQUIRED asks for the password and a code once, then runs again
-
-class ReauthCancelled extends Error {
-  constructor() {
-    super('Nothing was changed: you didn\'t confirm it\'s you.')
-  }
-}
-
-type RunWithReauth = <T>(action: () => Promise<T>) => Promise<T>
-
-const ReauthContext = createContext<RunWithReauth>(action => action())
-
-function ReauthProvider({ children }: { children: ReactNode }) {
-  const [pending, setPending] = useState<{ resolve: () => void, reject: (error: Error) => void } | null>(null)
-
-  const runWithReauth = useCallback<RunWithReauth>(async action => {
-    try {
-      return await action()
-    } catch (error) {
-      if(!(error instanceof ApiRequestError && error.code === 'REAUTH_REQUIRED')) throw error
-      await new Promise<void>((resolve, reject) => setPending({ resolve, reject }))
-      return action()
-    }
-  }, [])
-
-  return (
-    <ReauthContext.Provider value={runWithReauth}>
-      {children}
-      {pending && (
-        <ReauthDialog
-          onConfirmed={() => { pending.resolve(); setPending(null) }}
-          onCancel={() => { pending.reject(new ReauthCancelled()); setPending(null) }}
-        />
-      )}
-    </ReauthContext.Provider>
-  )
-}
-
-function ReauthDialog({ onConfirmed, onCancel }: { onConfirmed: () => void, onCancel: () => void }) {
-  const { user } = useAuth()
-  const form = useForm({
-    initial: { password: '', code: '' },
-    validate: { password: validateExistingPassword, code: validateCode },
-    submit: async values => {
-      await api('/admin/reauth', { method: 'POST', body: { password: values.password, code: values.code }, authed: true })
-      onConfirmed()
-    },
-  })
-
-  // a radix dialog: focus stays inside while it's open, the page behind doesn't scroll, escape or a click outside cancels,
-  // and focus goes back to the button that opened it
-  return (
-    <Dialog.Root open onOpenChange={open => { if(!open && !form.pending) onCancel() }}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-background/70 backdrop-blur-sm" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 focus:outline-none">
-          <Card className="dossier">
-            <CardHeader>
-              <Dialog.Title asChild>
-                <CardTitle className="font-display flex items-center gap-2 text-lg font-semibold"><KeyRound className="size-5 text-primary" />Confirm it's you</CardTitle>
-              </Dialog.Title>
-              <Dialog.Description asChild>
-                <CardDescription>Inviting and deleting users needs your password and a new code from your authenticator app. It stays confirmed for 15 minutes.</CardDescription>
-              </Dialog.Description>
-            </CardHeader>
-            <CardContent>
-              <form ref={form.formRef} onSubmit={form.onSubmit} noValidate className="space-y-4">
-                <UsernameHint email={user?.email} />
-                {form.formError && <FormAlert kind="error">{form.formError}</FormAlert>}
-                <PasswordField label="Your password" autoComplete="current-password" autoFocus error={form.errors.password} {...form.register('password')} />
-                <CodeField hint="Just signed in? Wait for the next code: each one works once." error={form.errors.code} {...form.register('code')} />
-                <div className="flex gap-2">
-                  <Button type="submit" disabled={form.pending}>{form.pending ? 'Checking…' : 'Confirm'}</Button>
-                  {/* the press doesn't take the focus: leaving the empty password box would show an error that pushes this button away */}
-                  <Button type="button" variant="ghost" onMouseDown={event => event.preventDefault()} onClick={onCancel} disabled={form.pending}>Cancel</Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
   )
 }
 
@@ -428,7 +303,7 @@ function UserBadges({ user }: { user: AdminUser }) {
 // two clicks to delete, since there is no undo; admins (including you) can't be deleted here, the api refuses too
 function DeleteUserButton({ user, onDeleted }: { user: AdminUser, onDeleted: () => void }) {
   const { user: me } = useAuth()
-  const runWithReauth = useContext(ReauthContext)
+  const runWithReauth = useReauth()
   const [state, setState] = useState<'idle' | 'confirm' | 'pending'>('idle')
   const [error, setError] = useState<string | null>(null)
 
@@ -470,7 +345,7 @@ function DeleteUserButton({ user, onDeleted }: { user: AdminUser, onDeleted: () 
 }
 
 function InviteUserForm({ onInvited }: { onInvited: () => void }) {
-  const runWithReauth = useContext(ReauthContext)
+  const runWithReauth = useReauth()
   const [invited, setInvited] = useState<string | null>(null)
 
   const form = useForm({

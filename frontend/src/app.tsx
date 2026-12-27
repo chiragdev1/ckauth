@@ -4,7 +4,7 @@ import { RouterProvider } from 'react-router/dom'
 import { AuthProvider } from './lib/auth.tsx'
 import { ThemeProvider } from './lib/theme.tsx'
 import { LookProvider } from './lib/design-lab.tsx'
-import { GuestOnly, Layout, RequireAdmin, RequireAuth } from './components/layout.tsx'
+import { GuestOnly, Layout, RequireAuth } from './components/layout.tsx'
 import { Home } from './pages/home.tsx'
 import { NotFound } from './pages/not-found.tsx'
 import { RouteError } from './pages/route-error.tsx'
@@ -64,10 +64,9 @@ export const routes: RouteObject[] = [
             element: <RequireAuth />,
             children: [
               { path: '/dashboard', element: <Dashboard /> },
-              {
-                element: <RequireAdmin />,
-                children: [{ path: '/admin', element: <Admin /> }],
-              },
+              // admin.tsx sends everyone but admins to the dashboard
+              { path: '/admin', element: <Admin /> },
+              { path: '/admin/apps', element: <Admin apps /> },
             ],
           },
           ...(DevEmails ? [{ path: '/dev/emails', element: <DevEmails /> }] : []),
