@@ -27,10 +27,10 @@ Results are from 27 Dec 2026. The heavy checks run on GitHub (`.github/workflows
 
 ### What the proof found
 
-Each was fixed with a test that failed first. The feature is off in production, so nobody was affected.
+Each was fixed with a test that failed first. Sign in with CKAuth is off in production, so nobody was affected.
 
 - **Someone else's details could be shared** (P4). Two tabs: another account signs in in one, and Allow in the other, still showing the first person, shared the second person's name and email. Allow now names the account on the screen, and the screen is shown again if it changed.
-- **A mistyped `REDIS_URL` printed its password** in the log at start (P14). The message is now fixed text.
+- **A mistyped `REDIS_URL` with a password in it printed that password** in the log at start (P14). The address in `deploy/compose.yml` has no password, so that setup had nothing to leak. The message is now fixed text.
 - **Changing the password while the account was being deleted answered `500`** (P7). It's now the usual `401`.
 - **From the independent review** (P11): a double click could be steered onto Allow by a hostile app's window, so Allow ignores the first half second. Allow without an account skipped the check above, so it's now refused. Parameters sent without a value were refused, though the standard says to read them as left out. And four of the proof's own checks could have passed without checking anything.
 

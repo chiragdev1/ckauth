@@ -727,7 +727,7 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 
 - **Every rule names its test,** and a script takes each rule out of the code and checks that the test notices: 51 breaks, 51 caught.
 - **A new workflow, `proof.yml`,** does the slow work on GitHub: 100 rounds of every race, 10,000 generated inputs, thousands of small changes to the code, three scanners, and the OpenID Foundation's conformance suite.
-- **Faults found and fixed:** with two tabs open, Allow could share the details of a person the screen wasn't showing. A mistyped `REDIS_URL` put its password in the log. Changing a password while the account was being deleted answered `500`. An independent review added more: Allow now ignores the first half second, so a hostile window can't steer a double click onto it, and empty parameters count as left out.
+- **Faults found and fixed:** with two tabs open, Allow could share the details of a person the screen wasn't showing. A mistyped `REDIS_URL` would have put a password, if it held one, in the log; the address in `deploy/compose.yml` holds none, so that setup had nothing to leak. Changing a password while the account was being deleted answered `500`. An independent review added more: Allow now ignores the first half second, so a hostile window can't steer a double click onto it, and empty parameters count as left out.
 - **What fails:** the conformance suite wants RS256, an older signature that CKAuth doesn't offer (P5). And ordinary sign-in doesn't meet every item of the OWASP list yet (P6), as the README already said.
 - **What waits:** the key-change and restore drills (P12) and the load test (P13).
 
