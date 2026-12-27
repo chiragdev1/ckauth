@@ -8,7 +8,7 @@ import { scopeClaims } from './issue-tokens.js'
 
 export class OauthUserinfoController {
 
-  // oidc core 5.3, behind authenticateAccessToken → oauthUserinfoPerClient (routes.ts), so the token is one ckauth signed
+  // oidc core 5.3, behind authenticateAccessToken → oauthUserinfoPerClientIp (routes.ts), so the token is one ckauth signed
   // for this api and still in date. what's left is rule 19: does the grant behind it still stand? one query, so every
   // condition is checked against the same moment:
   // - the app is still active (disabling an app stops its tokens at once)

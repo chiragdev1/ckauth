@@ -676,6 +676,19 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Found by the review:** browser apps share their visitor's IP address, so any page could have used up the limits on failed `/oauth/token` calls (50 junk forms) or on `/oauth/authorize` (100 hidden images) and locked the visitor out of every app for 15 minutes. Such requests are now counted apart.
 - **Checks:** a single-page app built on `openid-client` signs in, reads the profile, refreshes and revokes in four browser setups. The whole browser suite also ran once through the real Caddy files. 41 deliberate breaks of the code were each caught by a test.
 
+## 27 Dec 2026 · One person can't use up an app's limits
+**In short:** the limits on `/oauth/token` and `/oauth/userinfo` were per app, so one person's stuck refresh loop could have stopped everyone else's sign-ins to an app that runs in the browser.
+
+- **`/oauth/token`:** a public app (no secret, no server) is counted per app and IP address. An app with a secret is still counted as one, so a stolen secret has one allowance.
+- **`/oauth/userinfo`:** every app is counted per app and IP address, because the access token doesn't say which kind of app it is. A server calling from one address sees no change.
+
+## 27 Dec 2026 · Specs that learn from each other
+**In short:** what building one spec teaches now reaches the ones after it, and a check makes sure of it.
+
+- **Eleven questions** in the [specs index](docs/specs/README.md#what-building-taught-us), each from a real mistake in specs 01 to 03 or in a deploy. Every spec not built yet answers the ones that touch it, under "Carried forward".
+- **Lines that earlier work had made wrong or left out are corrected:** consent after re-enabling a local app (04), a broken encryption key and a double press at admin sign-in (06), one independent review and no skipped tests before launch (07), and a deploy that can't go backwards by accident (08).
+- **`check-repo.js`** fails if a built spec doesn't say what it taught, or an unbuilt one has no answers.
+
 ---
 
 ## Lessons

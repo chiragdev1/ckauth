@@ -616,20 +616,36 @@ describe('rate limits (rule 23)', () => {
     assertTokenError(await token({grant_type: 'password'}, {clientId: got.clientId}), 400, 'unsupported_grant_type')
   })
 
-  test('per app only issued tokens count, so strangers can\'t use up a public app\'s allowance', async () => {
+  test('a public app: only issued tokens count, per address, so one stuck refresh loop stops nobody else', async () => {
     const clientId = await registerApp({type: 'public', secretHash: null})
-    // a stranger who knows the public client_id: refused calls, from many addresses
-    for(let index = 0; index < 650; index++) {
-      assertTokenError(await token({grant_type: 'refresh_token', refresh_token: 'x', client_id: clientId}), 400, 'invalid_grant')
+    const ip = '10.251.0.1'
+    for(let index = 0; index < 40; index++) {
+      assertTokenError(await token({grant_type: 'refresh_token', refresh_token: 'x', client_id: clientId}, {ip}), 400, 'invalid_grant')
     }
     const got = await codeFor({clientId})
-    let current = (await exchange(got, {client_id: clientId}, {authorization: null})).body.refresh_token as string
+    let current = (await exchange(got, {client_id: clientId}, {authorization: null, ip})).body.refresh_token as string
     for(let index = 1; index < 600; index++) {
-      const result = await token({grant_type: 'refresh_token', refresh_token: current, client_id: clientId})
+      const result = await token({grant_type: 'refresh_token', refresh_token: current, client_id: clientId}, {ip})
       assert.equal(result.status, 200, `refresh ${index}: ${JSON.stringify(result.body)}`)
       current = result.body.refresh_token
     }
-    assertTokenError(await token({grant_type: 'refresh_token', refresh_token: current, client_id: clientId}), 429, 'temporarily_unavailable')
+    assertTokenError(await token({grant_type: 'refresh_token', refresh_token: current, client_id: clientId}, {ip}), 429, 'temporarily_unavailable')
+    // someone else, at another address, still signs in to the same app
+    assert.equal((await exchange(await codeFor({clientId}), {client_id: clientId}, {authorization: null})).status, 200)
+    // and the person at the used-up address still signs in to a different public app
+    const other = await registerApp({name: 'Other', type: 'public', secretHash: null})
+    assert.equal((await exchange(await codeFor({clientId: other}), {client_id: other}, {authorization: null, ip})).status, 200)
+  })
+
+  test('an app with a secret has one allowance, from however many addresses it calls', async () => {
+    const got = await codeFor()
+    let current = (await exchange(got)).body.refresh_token as string
+    for(let index = 1; index < 600; index++) {
+      const result = await refresh(got.clientId, current)
+      assert.equal(result.status, 200, `refresh ${index}: ${JSON.stringify(result.body)}`)
+      current = result.body.refresh_token
+    }
+    assertTokenError(await refresh(got.clientId, current), 429, 'temporarily_unavailable')
     // a different app has its own allowance
     const other = await codeFor({clientId: await registerApp({name: 'Other', redirectUris: ['https://other.example/cb'], sector: 'other.example'}), redirectUri: 'https://other.example/cb'})
     assert.equal((await token({grant_type: 'authorization_code', code: other.code, redirect_uri: 'https://other.example/cb', code_verifier: other.verifier}, {clientId: other.clientId})).status, 200)

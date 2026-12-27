@@ -60,10 +60,10 @@ async function signedInApp({clientId, scope = 'openid profile email', user, redi
   return {clientId: app, user: person, accessToken: body.access_token, idToken: body.id_token, subject: claims.sub as string, grantId: claims.gid as string}
 }
 
-type Call = {method?: 'GET' | 'POST', authorization?: string | null, query?: string}
+type Call = {method?: 'GET' | 'POST', authorization?: string | null, query?: string, ip?: string}
 
-async function userinfo(accessToken: string | null, {method = 'GET', authorization, query = ''}: Call = {}) {
-  const headers: Record<string, string> = {}
+async function userinfo(accessToken: string | null, {method = 'GET', authorization, query = '', ip}: Call = {}) {
+  const headers: Record<string, string> = ip === undefined ? {} : {'x-forwarded-for': ip}
   const auth = authorization === undefined ? (accessToken !== null ? `Bearer ${accessToken}` : null) : authorization
   if(auth !== null) {
     headers.authorization = auth
@@ -356,7 +356,7 @@ describe('the grant behind the token must still stand (rule 19)', () => {
 })
 
 describe('rate limits and faults', () => {
-  test('per app every verified call counts; forged tokens naming the app don\'t; other apps keep theirs (rule 23)', async () => {
+  test('per app and address every verified call counts; forged tokens naming the app don\'t; other apps keep theirs (rule 23)', async () => {
     const grant = await signedInApp()
     const other = await registerApp({name: 'Other', redirectUris: ['https://other.example/cb'], sector: 'other.example'})
     const stranger = await jose.generateKeyPair('ES256')
@@ -371,6 +371,8 @@ describe('rate limits and faults', () => {
     assert.equal(limited.status, 429)
     assert.equal(limited.body.error, 'temporarily_unavailable')
     assert.equal(limited.headers.get('cache-control'), 'no-store')
+    // the same app at another address, i.e. another person's browser, is not limited
+    assert.equal((await userinfo(grant.accessToken, {ip: '10.252.0.1'})).status, 200)
     // a validly signed token naming another app has its own allowance: refused for having no grant, not limited
     assertRefused(await userinfo(await forge(grant, {claims: {client_id: other}})), 401, 'invalid_token')
   })

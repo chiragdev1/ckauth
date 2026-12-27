@@ -255,10 +255,10 @@ describe('row 8: errors are readable, and every answer varies by origin', () => 
     }
   })
 
-  test('a 429 on /userinfo too, on the app\'s own allowance', async () => {
+  test('a 429 on /userinfo too, for this app at this address', async () => {
     const clientId = await registerApp(SPA)
     const {body: tokens} = await call('/oauth/token', {origin: SPA, form: (await codeFor(clientId, SPA)).form})
-    const options = {method: 'GET', origin: SPA, headers: {authorization: `Bearer ${tokens.access_token}`}}
+    const options = {method: 'GET', origin: SPA, ip: freshIp(), headers: {authorization: `Bearer ${tokens.access_token}`}}
     for(let i = 0; i < 1200; i += 100) {
       const batch = await Promise.all(Array.from({length: 100}, () => call('/oauth/userinfo', options)))
       assert.ok(batch.every((result) => result.status === 200))
