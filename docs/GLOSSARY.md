@@ -261,6 +261,18 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 
 **CodeQL, ZAP, gitleaks.** Three scanners: CodeQL reads code for risky patterns, OWASP ZAP visits a running site and reads its answers, and gitleaks searches a repository's whole history for secrets.
 
+**Quickstart.** The shortest working example of using something, to start from and then change.
+
+**Runbook.** A written list of steps for a bad moment, such as a leaked key, so nobody has to think them up then. CKAuth's are in [DEPLOYMENT.md](DEPLOYMENT.md#sign-in-with-ckauth-when-something-goes-wrong).
+
+**Staging.** A copy of the live setup used only for trying things out, so a mistake there hurts nobody.
+
+**Demo app.** A small site of our own that signs people in with CKAuth, so the first real use is our own.
+
+**Private vulnerability reporting.** A GitHub feature that lets anyone report a security hole to a project's maintainer without the report being public. A **vulnerability** is a weakness someone could use to do harm.
+
+**security.txt.** A small text file at `/.well-known/security.txt` that tells a finder where to report a security problem, with a date after which it shouldn't be trusted ([RFC 9116](https://www.rfc-editor.org/rfc/rfc9116)). CKAuth's points to [SECURITY.md](../SECURITY.md).
+
 **PAR, DPoP.** Optional extras for higher security. PAR (Pushed Authorization Requests) sends the sign-in request over the back channel first, so the browser can't tamper with it. DPoP ties a token to a key the app holds, so a stolen token is useless on its own.
 
 ---

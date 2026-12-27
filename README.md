@@ -20,6 +20,8 @@ It handles the full account lifecycle: sign-up with email verification, cookie-b
 |---|---|
 | Run it on my machine | [Getting started](#getting-started), then [Scripts](#scripts) |
 | Call the API from a frontend or app | [docs/API.md](docs/API.md): response format, every endpoint, [rate limits](docs/API.md#rate-limits) |
+| Add "Sign in with CKAuth" to another app (not open yet) | [docs/OIDC-GUIDE.md](docs/OIDC-GUIDE.md): quickstarts, every error and limit. [docs/OIDC-LAUNCH.md](docs/OIDC-LAUNCH.md) says what's left before it opens |
+| Report a security problem | [SECURITY.md](SECURITY.md): privately, never in a public issue |
 | Understand how sign-in works | [How authentication works](#how-authentication-works), then the [glossary](docs/GLOSSARY.md) for any term |
 | Change or add code | [CLAUDE.md](CLAUDE.md): where things live, conventions and the security rules every change keeps |
 | Deploy, or fix production | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): everyday operations, rollbacks and troubleshooting |
@@ -217,10 +219,11 @@ test/                           # Test suite: one file per area, helpers, test d
 scripts/check-pr.js             # `pnpm check:pr`: runs every pre-PR check (rules in scripts/check-repo.js, frontend/scripts/check-dist.js)
 drizzle/                        # Generated SQL migrations
 docs/API.md                     # API reference
+docs/OIDC-GUIDE.md              # For developers adding Sign in with CKAuth to their app
 docs/DEPLOYMENT.md              # Production setup, deploys, rollbacks, backups
 Dockerfile                      # API image
 frontend/                       # React app; frontend/Dockerfile + Caddyfile build the web image (internal static server)
-deploy/                         # CKAuth compose stack, deploy script, site config, env templates, VPS setup
+deploy/                         # CKAuth compose stack, deploy script, site config, env templates, VPS setup, repair SQL for after a restore
 deploy/edge/                    # Shared Caddy proxy for every site on the VPS (owns 80/443)
 .github/workflows/              # api.yml and web.yml build and deploy independently via deploy.yml
 ```
@@ -277,6 +280,8 @@ The one list of known gaps; other docs link here. These are planned but not done
 
 - **[docs/API.md](docs/API.md):** every endpoint, with requests, responses and errors.
 - **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md):** production setup, deploying, rolling back and backups.
+- **[docs/OIDC-GUIDE.md](docs/OIDC-GUIDE.md)** and **[docs/OIDC-LAUNCH.md](docs/OIDC-LAUNCH.md):** Sign in with CKAuth, for an app's developer and for its launch.
+- **[SECURITY.md](SECURITY.md):** how to report a security problem.
 - **[docs/VPS-ACCESS.md](docs/VPS-ACCESS.md):** first-time SSH and GitHub setup for the VPS.
 - **[DEVLOG.md](DEVLOG.md):** how the project was built, step by step.
 - **[ROADMAP.md](ROADMAP.md):** what's planned next.

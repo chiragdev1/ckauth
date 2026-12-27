@@ -1215,6 +1215,7 @@ cd /opt/edge && docker compose up -d --force-recreate caddy
 | `deploy/ckauth.caddy` | Public routing and security headers for `ckauth.chiragdev.com` |
 | `deploy/deploy.sh` | Runs on the VPS during a deploy: `deploy.sh <api\|web> <sha>` |
 | `deploy/backup.sh` | Nightly database dump and its encrypted off-site copy, both kept 13 days |
+| `deploy/after-restore-oidc.sql`, `deploy/after-restore-oidc-no-events.sql` | Run by hand after restoring a backup: take back what Sign in with CKAuth must not bring back ([Restoring a backup](#restoring-a-backup)) |
 | `deploy/edge/` | The shared proxy (`compose.yml`, `Caddyfile`) |
 | `deploy/env.sample`, `deploy/api.env.sample`, `deploy/backup.env.sample` | Templates for `/opt/ckauth/.env`, `api.env` and `backup.env` |
 | `deploy/setup-vps.sh` | One-time server preparation |

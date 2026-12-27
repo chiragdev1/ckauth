@@ -2,6 +2,8 @@
 
 **Milestone:** M8 · **Needs first:** specs 01–07, staging, the demo app · **Migration:** none · **Rules:** 12, 24, 33
 
+**Built:** 27 Dec 2026, in part: what needs no server (the developer guide, `SECURITY.md` and `security.txt`, the runbooks and restore repair, the wording and alert conditions). **Nothing is switched on and the launch isn't cleared.** Where each row stands: [OIDC-LAUNCH.md](../OIDC-LAUNCH.md#the-checklist)
+
 ## Goal
 
 Turn `OIDC_ENABLED` on in production, safely and reversibly, with words that match what the code does.
@@ -66,3 +68,12 @@ When every exit criterion in decision G4 of the [index](README.md#the-four-big-d
 | 07 | The checklist items marked "for the app" in [OIDC-PROOF.md](../OIDC-PROOF.md#checklists) are what B5's docs must cover. The words of B4 and the announcement can't claim conformance with OpenID Connect while P5 fails |
 | Q15 | Each alert in B7 is seen to fire, and each runbook in B8 to work, before it counts |
 | 05 | Step 1: with the switch off, a dashboard without apps shows no "Connected apps" card. In step 2 it appears, empty |
+
+## What building it taught
+
+- **A restore can revive an access token.** B9 named consents, apps and codes. An access token names the permission it came from, so an unexpired one would work again wherever that permission survived. The repair gives every kept permission a new ID.
+- **A removed scope that was added back can't be repaired by SQL safely.** The repair switches the app off and lists what changed; the admin removes the scope and adds it again, which takes it out of everyone's permission.
+- **A file on the server isn't there by being in the repository.** A deploy copies four named files, so the restore steps fetch the SQL from the server's clone.
+- **A limit can answer without saying so.** At `/oauth/authorize` and `/oauth/logout` a rate limit redirects (302), so no log line shows a `429`. Q4's alert can't see those two.
+- **The private reporting that B6 points to is a switch on GitHub.** It's off until the owner turns it on, and until then both addresses lead nowhere.
+- **The expiry check runs only with the other repo checks,** which no workflow runs. A date a year away needs a reminder that doesn't depend on someone working on the code.
