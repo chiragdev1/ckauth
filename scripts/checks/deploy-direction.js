@@ -1,0 +1,59 @@
+// whether a deploy would go backwards (docs/specs/08-launch.md, B11). re-running an old run, or two merges approved out
+// of order, would put an older image, or older stack files, over newer ones. used by scripts/deploy-direction.js
+import { spawnSync } from 'node:child_process'
+
+const SERVICES = {api: 'API_TAG', web: 'WEB_TAG'}
+const COMMIT = /^[0-9a-f]{40}$/
+const short = commit => commit.slice(0, 7)
+
+// the two lines of the server's .env that say what's live. a line that's missing or there twice says nothing
+export function liveTags(text) {
+  const lines = text.split('\n')
+  return Object.fromEntries(Object.entries(SERVICES).map(([service, variable]) => {
+    const found = lines.filter(line => line.startsWith(`${variable}=`))
+    return [service, found.length === 1 ? found[0].slice(variable.length + 1) : undefined]
+  }))
+}
+
+// why the deploy must stop, or null to go on. git.known(commit) says whether git has it, and git.contains(newer, older)
+// whether newer is older itself or a later commit that includes it. both throw when git fails
+export function refusal({service, sha, tag, rollback, attempt, live}, git) {
+  if(!Object.hasOwn(SERVICES, service)) return 'the service to deploy is neither api nor web'
+  const commit = value => COMMIT.test(value ?? '') && git.known(value)
+  if(!commit(sha)) return "this run's commit isn't one git knows"
+  if(!commit(tag)) return "the tag to deploy isn't the full sha of a commit git knows"
+
+  const running = {}
+  for(const [name, variable] of Object.entries(SERVICES)) {
+    // what env.sample holds, before the service's first deploy
+    if(live[name] === 'latest') continue
+    // the value isn't repeated: whatever it is, it came out of the file with the passwords
+    if(!commit(live[name])) return `${variable} on the server is missing, or isn't the full sha of a commit git knows`
+    running[name] = live[name]
+  }
+
+  // compose.yml, the site file and deploy.sh come from this run's commit, whichever service it deploys
+  for(const [name, value] of Object.entries(running)) {
+    if(!git.contains(sha, value)) return `the stack files would go back: the live ${name} is ${short(value)}, which this run's commit ${short(sha)} doesn't contain`
+  }
+
+  // a re-run keeps the tag that was typed the first time, so only a first attempt is someone deciding now
+  const deliberate = rollback && attempt === '1'
+  if(running[service] && !deliberate && !git.contains(tag, running[service])) {
+    return `the ${service} would go back: ${short(running[service])} is live, and ${short(tag)} doesn't contain it`
+  }
+  return null
+}
+
+export function gitIn(cwd) {
+  // the exit code is git's answer: anything else than these is a failure, never a "no"
+  const answer = args => {
+    const {status, error} = spawnSync('git', args, {cwd, encoding: 'utf8'})
+    if(error || (status !== 0 && status !== 1)) throw new Error(`git ${args[0]} failed, so nothing can be compared`)
+    return status === 0
+  }
+  return {
+    known: commit => answer(['rev-parse', '--verify', '--quiet', `${commit}^{commit}`]),
+    contains: (newer, older) => answer(['merge-base', '--is-ancestor', older, newer]),
+  }
+}

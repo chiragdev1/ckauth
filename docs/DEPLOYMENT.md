@@ -518,9 +518,11 @@ Pull requests run the same build checks without deploying. Merge only when they'
 Use this when a deploy is live but broken.
 
 1. 🌐 GitHub → **Actions** → the **API** or **Web** workflow → find the last good run → copy its full commit SHA (click the commit to see all 40 characters).
-2. **Run workflow** → paste the SHA into **tag** → **Run**.
+2. **Run workflow** (leave the branch on `main`) → paste the SHA into **tag** → **Run**.
 
 This skips the build and deploys the existing image for that SHA. Only that one service changes.
+
+**A deploy can't go backwards by accident.** Before it copies anything, the deploy job compares what's live (the `API_TAG` and `WEB_TAG` lines on the server) with what it's about to send, using the history of the code. It stops if the image is older than the live one, or if the run is older than either live service, which would put back old stack files. Typing a tag, as above, is how you go back on purpose. That works on the run's **first attempt** only: don't **Re-run** a rollback, start a new one. Re-running a run from before this check was added isn't guarded, because a re-run uses that run's own old workflow file, so never re-run one.
 
 > ⚠️ **Rollbacks don't undo database migrations.** An older API has to work with the newer database. That's why migrations must stay backwards-compatible ([see below](#database-changes-migrations)).
 
@@ -1219,6 +1221,9 @@ cd /opt/edge && docker compose up -d --force-recreate caddy
 | `caddy validate` fails | A syntax error in `deploy/ckauth.caddy` | Fix it and push; the proxy kept its old, working config |
 | Smoke test fails, everything else passed | The `DOMAIN` variable is missing or wrong in the `production` environment; or, for the API, `/api/health` answers `503` because the new API can't reach its database (check `DATABASE_URL` in `api.env` and `docker compose logs api`) | Step 7d |
 | The deploy job never starts | Required reviewers are on | Approve it in the run |
+| `Refusing to deploy: … would go back` | The run or its image is older than what's live: a re-run, or an older merge approved after a newer one | Start a new run of the workflow on `main` (**Run workflow**, tag empty). If the older merge was the only one to change this service, that run is what deploys it. To go back on purpose, [type the tag](#rolling-back) |
+| `Refusing to deploy: …_TAG on the server is missing, or isn't the full sha…` | A tag line in `/opt/ckauth/.env` was edited by hand, or names a commit that's no longer in the history | 🖥️ `docker ps` shows the commit each image runs: put the full SHA on its line in `.env`. If that commit was removed from the history, put `latest` there and start a run on `main` at once |
+| `Refuse to go backwards` fails without a `Refusing` line | The server couldn't be reached, or `.env` has neither tag line | Check the SSH secrets and `.env` |
 
 ### On the server
 
@@ -1248,6 +1253,7 @@ cd /opt/edge && docker compose up -d --force-recreate caddy
 | `deploy/setup-vps.sh` | One-time server preparation |
 | `.github/workflows/api.yml`, `web.yml` | Build and deploy pipelines (by changed path) |
 | `.github/workflows/deploy.yml` | The deploy job both pipelines share |
+| `scripts/deploy-direction.js` | Run by that job before it copies anything: [a deploy can't go backwards](#rolling-back) |
 | `.github/workflows/perf.yml` | Weekly speed measurement of the live site (see "Performance measurements") |
 
 ### Files on the VPS

@@ -99,4 +99,5 @@ jobs:
     with:
       service: api
       tag: ${{ inputs.tag || github.sha }}
+      rollback: ${{ github.event_name == 'workflow_dispatch' && inputs.tag != '' && github.run_attempt == 1 }}
       smoke-path: /api/health

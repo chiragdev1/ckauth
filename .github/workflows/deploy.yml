@@ -13,6 +13,11 @@ on:
       smoke-path:
         required: true
         type: string
+      # an older image on purpose: a tag typed by hand, on the run's first attempt (the callers decide)
+      rollback:
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   deploy:
@@ -27,6 +32,10 @@ jobs:
       packages: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          # the whole history, to tell whether this run is older than what's live. no token is left in the checkout
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Configure SSH
         run: |
@@ -36,6 +45,20 @@ jobs:
           # pinned host key: a server we don't recognise gets no credentials
           echo "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
           echo "VPS=${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" >> "$GITHUB_ENV"
+
+      # re-running an old run would put an older image, or older stack files, over newer ones (docs/specs/08-launch.md,
+      # B11). before the upload, so a refused run changes nothing on the server
+      - name: Refuse to go backwards
+        shell: bash
+        env:
+          SERVICE: ${{ inputs.service }}
+          TAG: ${{ inputs.tag }}
+          ROLLBACK: ${{ inputs.rollback }}
+          ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          # only these two lines are read: nothing else in the file leaves the server
+          live=$(ssh "$VPS" "grep -E '^(API|WEB)_TAG=' /opt/ckauth/.env")
+          printf '%s\n' "$live" | node scripts/deploy-direction.js
 
       - name: Upload stack files
         run: scp deploy/compose.yml deploy/ckauth.caddy deploy/deploy.sh deploy/backup.sh "$VPS:/opt/ckauth/"

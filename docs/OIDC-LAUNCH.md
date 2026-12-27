@@ -22,7 +22,7 @@ Nothing is ticked from memory: a row is done only when its proof can be opened. 
 | B8 | Runbooks, each practised once | **Needs staging** | Written, none practised: [when something goes wrong](DEPLOYMENT.md#sign-in-with-ckauth-when-something-goes-wrong) |
 | B9 | The restore runbook also takes back what a backup brings back | **Needs staging** | [Restoring a backup](DEPLOYMENT.md#restoring-a-backup). Its SQL is tested on a test database ([after-restore.test.ts](../test/after-restore.test.ts)); the drill on a real server isn't done |
 | B10 | The four big decisions have been looked at again | **Owner does it** | [The decisions](specs/README.md#the-four-big-decisions). G1 is open again (RS256) |
-| B11 | A deploy can't go backwards by accident | **Not built** | Until then: approve deploys in order, and never re-run an old one |
+| B11 | A deploy can't go backwards by accident | **Owner does it** (built) | Built, with [its tests](../scripts/checks/deploy-direction.test.js) ([how it decides](specs/08-launch.md#b11-a-deploy-cant-go-backwards)). It counts once it's seen working on the first deploy after it merges. Never re-run a run from before it |
 
 ## Privacy Policy and Terms
 
