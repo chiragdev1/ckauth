@@ -55,8 +55,8 @@ export const routes: RouteObject[] = [
           { path: '/confirm-email', element: <ConfirmEmail /> },
           { path: '/privacy', element: <PrivacyPolicy /> },
           { path: '/terms', element: <Terms /> },
-          // sign in with ckauth (docs/OIDC.md). /authorize/*, not /oauth/*: once caddy sends /oauth/* to the api (M5),
-          // pages there would never reach the web app. /authorize/logout and /authorize/error are fixed by the api's redirects
+          // sign in with ckauth (docs/OIDC.md). /authorize/*, not /oauth/*, which holds the api's public addresses
+          // (deploy/ckauth.caddy, @oidc). /authorize/logout and /authorize/error are fixed by the api's redirects
           { path: '/authorize/consent', element: <OauthConsent /> },
           { path: '/authorize/logout', element: <OauthLogout /> },
           { path: '/authorize/error', element: <OauthError /> },

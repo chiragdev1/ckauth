@@ -8,7 +8,7 @@ import { createExpressApplication } from '../src/app/index.js'
 import { isOidcEnabled } from '../src/app/oidc/enabled.js'
 import { getSigningKey, resetSigningKeyForTests } from '../src/app/oidc/keys.js'
 import { oidcIssuer } from '../src/app/oidc/controller.js'
-import { startApp } from './helpers.js'
+import { createUser, resetDatabase, signIn, startApp } from './helpers.js'
 
 const baseUrl = await startApp()
 const testKey = process.env.OIDC_SIGNING_KEY
@@ -170,6 +170,23 @@ describe('OIDC_ENABLED (the kill switch)', () => {
       })
     })
   }
+
+  test('docs/specs/02, row 2: all seven public addresses are a 404 whatever is sent, and signing in to ckauth still works', async () => {
+    await resetDatabase()
+    const user = await createUser()
+    await withSwitchedOffApp('false', async (url) => {
+      const paths = ['/.well-known/openid-configuration', '/.well-known/jwks.json', ...['authorize', 'token', 'userinfo', 'revoke', 'logout'].map((name) => `/oauth/${name}`)]
+      for(const path of paths) {
+        for(const [method, contentType, body] of [['GET'], ['OPTIONS'], ['POST', 'application/x-www-form-urlencoded', 'a=b'], ['POST', 'application/json', '{"broken":']] as const) {
+          const response = await fetch(`${url}${path}`, {method, body: body ?? null, redirect: 'manual', headers: {origin: 'https://spa.example', ...(contentType ? {'content-type': contentType} : {})}})
+          assert.equal(response.status, 404, `${method} ${path} ${contentType}`)
+          assert.equal(response.headers.get('access-control-allow-origin'), null)
+        }
+      }
+      const signedIn = await signIn(url, user)
+      assert.equal((await signedIn.get('/auth/me')).status, 200)
+    })
+  })
 
   test('"true" mounts them (the rest of this file runs with it on)', () => {
     assert.equal(isOidcEnabled('true'), true)

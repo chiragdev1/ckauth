@@ -45,6 +45,14 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
   → `/auth/refresh` tells a renewed session (`SESSION_RENEWED`: wait and ask again) from an ended one, whose cookies it clears itself. The page never signs anyone out without a click.
   **Rule:** clean-up code must not call an action that destroys something still in use. When you make an action stronger, look at every caller, not only the one you had in mind.
 
+- **A rate limit that was safe for servers wasn't safe for browsers.** `/oauth/token` counts failures per IP address. That was fine while only apps' servers called it. Once pages call it too, they share the address with every other page the visitor opens, and a form post needs no permission: 50 junk posts from any site would have locked the visitor out.
+  → Requests from an unregistered origin, and images or frames at `/oauth/authorize`, are counted apart.
+  **Rule:** when a new kind of caller can reach an endpoint, ask again who else shares its limit's key.
+
+- **CORS hides answers; it doesn't stop requests.** Leaving the header out would still have spent the code.
+  → A wrong origin is refused before the transaction.
+  **Rule:** on an endpoint that uses something up, check the origin before acting, not only when answering.
+
 ## Account enumeration (revealing who has an account)
 
 - **Sign-in revealed which emails exist.** It returned 404 for an unknown user and 403 for a wrong password (`2623376`), so anyone could test an email list against it.
@@ -222,6 +230,10 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **A refusal test wrong in two ways at once.** "A token with an unknown key ID is refused" used a token that a stranger's key had also signed, so code that fell back to CKAuth's own key still refused it, for the signature. Breaking the code on purpose showed it: the test stayed green.
   → The token is signed with the right key, and only its key ID is wrong.
   **Rule:** a negative test is correct in every way but the one it's about.
+
+- **A test helper's extra header changed what the browser did.** The fixtures add `X-Forwarded-For` to every request; Chromium treated it as a custom header and sent a preflight no real visitor would, so discovery looked broken in one browser only.
+  → The test clears the header before the app's page loads. The browser's own console message, in the trace, showed the cause.
+  **Rule:** a cross-origin test must send only what a real browser sends.
 
 ## Performance
 

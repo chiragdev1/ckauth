@@ -16,8 +16,8 @@ import { requestLogger } from './middlewares/request-logger.js';
 import { refuseCrossSite } from './middlewares/refuse-cross-site.js';
 import { getFrontendUrl } from './auth/utils/constants.js';
 
-// matched the way express matches a route: any case, with or without a trailing slash
-const formRoutes = /^\/oauth\/(token|revoke|logout)\/?$/i
+// the addresses other sites call. matched the way express matches a route: any case, with or without a trailing slash
+const publicOidcRoutes = /^\/(oauth\/(authorize|token|userinfo|revoke|logout)|\.well-known\/(openid-configuration|jwks\.json))\/?$/i
 
 export function createExpressApplication(): Express {
   // email links, the cross-site check and the oidc issuer are all built from it. a value without http(s)://
@@ -36,10 +36,10 @@ export function createExpressApplication(): Express {
   // first, so every request gets an id and a log line, including ones a later middleware rejects
   app.use(requestLogger)
   // json only: no endpoint takes a form body, and a form is the one body another site can post without a cors preflight.
-  // /oauth/token, /revoke and /logout take forms, parsed on their own router. json is skipped there, so a broken json body
-  // gets those routes' own refusal instead of this parser's error
+  // sign in with ckauth's public addresses read no json: some take a form, parsed on their own router. skipped there, so a
+  // broken json body gets the route's own answer (a 404 while the feature is off) instead of this parser's error
   const parseJson = express.json({limit: '50kb'})
-  app.use((req, res, next) => formRoutes.test(req.path) ? next() : parseJson(req, res, next))
+  app.use((req, res, next) => publicOidcRoutes.test(req.path) ? next() : parseJson(req, res, next))
   app.use(cookieParser())
 
   // the cookie-authenticated areas take writes from the web app's own origin only (see refuse-cross-site.ts)
@@ -47,8 +47,8 @@ export function createExpressApplication(): Express {
   app.use('/admin', refuseCrossSite, adminRouter)
   app.use('/metrics', refuseCrossSite, metricsRouter)
   // sign in with ckauth (docs/OIDC.md), behind OIDC_ENABLED until the beta launches. unmounted rather than answering 503,
-  // so a switched-off server looks like one that never had the feature. also not public yet: deploy/ckauth.caddy
-  // doesn't route /.well-known or /oauth to the api (M5)
+  // so a switched-off server looks like one that never had the feature. deploy/ckauth.caddy sends exactly seven addresses
+  // here, which answer 404 until then
   if(isOidcEnabled()) {
     // not awaited: requests wait for the same promise, and it never rejects
     void loadOidcKeys()

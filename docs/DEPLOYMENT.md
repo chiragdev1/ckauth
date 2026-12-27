@@ -88,6 +88,8 @@ You'll understand the steps better if you know what you're building.
 
 Because the app and the API share **one address**, the session cookies just work: no CORS, no cross-site cookie problems.
 
+Seven more addresses go to the API without `/api`: `/.well-known/openid-configuration`, `/.well-known/jwks.json` and `/oauth/authorize`, `/token`, `/userinfo`, `/revoke` and `/logout`. Their standards fix them. While `OIDC_ENABLED` is off, all seven answer `404`; the check after each deploy says whether Sign in with CKAuth is on or off, and fails if only some of them answer.
+
 ### What happens on a deploy
 
 ```

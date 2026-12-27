@@ -8,7 +8,7 @@ import * as openid from 'openid-client'
 
 import { createExpressApplication } from '../src/app/index.js'
 import { requestLogger } from '../src/app/middlewares/request-logger.js'
-import { appOfIdTokenHint } from '../src/app/oauth/id-token-hint.js'
+import { readIdTokenHint } from '../src/app/oauth/id-token-hint.js'
 import { publicJwkOf, resetSigningKeyForTests } from '../src/app/oidc/keys.js'
 import { db } from '../src/db/index.js'
 import { oauthClientsTable, oauthCodesTable, oauthConsentsTable, oauthRequestsTable } from '../src/db/schema.js'
@@ -146,7 +146,7 @@ describe('changing the key, seen by an independent client library', () => {
     assert.equal(kidOf((await appAfterWait.refresh(published.refresh_token!)).id_token!), nextKey.jwk.kid)
     assert.equal(shop.jwksFetches(), fetches, 'the app had to fetch the key list again')
     // an old id token still says which app is asking to sign someone out
-    assert.ok(await appOfIdTokenHint(published.id_token!))
+    assert.ok(await readIdTokenHint(published.id_token!))
     const appLater = await shop.discover()
     const later = await appLater.signIn(browser)
 
@@ -155,7 +155,7 @@ describe('changing the key, seen by an independent client library', () => {
     assert.deepEqual((await getJwks()).body.keys, [nextKey.jwk])
     assert.equal(await userinfoStatus(later.access_token), 200)
     assert.equal(kidOf((await appLater.signIn(browser)).id_token!), nextKey.jwk.kid)
-    assert.equal(await appOfIdTokenHint(published.id_token!), null)
+    assert.equal(await readIdTokenHint(published.id_token!), null)
   })
 
   test('why it takes steps: swapping the key in one go breaks an app that holds the old list', async () => {
@@ -181,7 +181,7 @@ describe('changing the key, seen by an independent client library', () => {
     restartWith(nextKey.pem)
     assert.equal(await userinfoStatus(real.access_token), 401)
     assert.equal(await userinfoStatus(forged), 401)
-    assert.equal(await appOfIdTokenHint(real.id_token!), null)
+    assert.equal(await readIdTokenHint(real.id_token!), null)
     // the person carries on: an app that starts again gets tokens from the new key
     await (await shop.discover()).signIn(browser)
   })

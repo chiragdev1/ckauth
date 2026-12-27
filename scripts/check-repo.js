@@ -6,6 +6,7 @@ import path from 'node:path'
 
 import { checkBetaBadge } from './checks/beta-badge.js'
 import { findOidcFlags, scopeOf } from './checks/oidc-flags.js'
+import { checkOidcRoutes } from './checks/oidc-routes.js'
 
 const failures = []
 const warnings = []
@@ -103,7 +104,7 @@ for(const match of readFileSync('scripts/docs-artifact/build.js', 'utf8').matchA
 // failures-only counting. the code side is rebuilt from rate-limit.ts and every routes.ts, mounted as src/app/index.ts says
 const limiterSource = readFileSync('src/app/middlewares/rate-limit.ts', 'utf8')
 const windows = { 'MINUTE': 'minute', '15 * MINUTE': '15 min', 'HOUR': 'hour' }
-const keyKinds = { ipKey: 'ip', emailKey: 'email', userKey: 'user', clientKey: 'client', clientIpKey: 'client and ip' }
+const keyKinds = { ipKey: 'ip', ipAndOriginKey: 'ip', visitKey: 'ip', emailKey: 'email', userKey: 'user', clientKey: 'client', clientIpKey: 'client and ip' }
 const limiters = new Map([...limiterSource.matchAll(/^\s+(\w+): createRateLimiter\(\{([^}]*)\}\)/gm)].map(([, name, options]) => [name, {
   window: windows[options.match(/windowMs: ([^,]+)/)?.[1].trim()] ?? `unknown window in ${name}`,
   limit: Number(options.match(/limit: (\d+)/)?.[1]),
@@ -174,6 +175,14 @@ const caddyRoutes = (caddyLine?.[1] ?? '').split(/\s+/).filter(path => path && p
 if(routes.join(' ') !== caddyRoutes.join(' ')) {
   failures.push(`frontend/Caddyfile @app (${caddyRoutes.join(' ')}) doesn't match app.tsx routes (${routes.join(' ')})`)
 }
+
+// sign in with ckauth's public addresses, and who may read their answers (docs/specs/02-public-routes.md, R1, R2, R9)
+failures.push(...checkOidcRoutes({
+  siteCaddy: readFileSync('deploy/ckauth.caddy', 'utf8'),
+  viteConfig: readFileSync('frontend/vite.config.ts', 'utf8'),
+  apiApp: readFileSync('src/app/index.ts', 'utf8'),
+  sources: new Map(apiSources.map(file => [file, readFileSync(file, 'utf8')])),
+}))
 
 // cross-origin isolation in deploy/ckauth.caddy (docs/OIDC.md, rule 9): COOP on every page except the sign-in chain,
 // which popup sign-in needs. every oidc page in app.tsx (/authorize/…) and both sign-in pages must stay outside COOP,

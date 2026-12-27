@@ -18,6 +18,20 @@ ckauth.chiragdev.com {
 		}
 	}
 
+	# sign in with ckauth's public addresses (docs/OIDC.md), fixed by their standards, so not under /api and nothing stripped.
+	# exact paths, never /oauth/* or /.well-known/*: a new internal route must not become public by accident, and
+	# /.well-known/security.txt stays a plain file. while OIDC_ENABLED is off the api answers 404 to all seven.
+	# the list is also in frontend/vite.config.ts and src/app/index.ts; scripts/checks/oidc-routes.js compares them
+	@oidc path /.well-known/openid-configuration /.well-known/jwks.json /oauth/authorize /oauth/token /oauth/userinfo /oauth/revoke /oauth/logout
+	handle @oidc {
+		reverse_proxy ckauth-api:8080 {
+			# as for /api above
+			transport http {
+				keepalive 60s
+			}
+		}
+	}
+
 	# everything else is the SPA; the web container sets cache headers and the index.html fallback
 	handle {
 		reverse_proxy ckauth-web:8080 {
@@ -43,8 +57,9 @@ ckauth.chiragdev.com {
 
 	# cross-origin isolation (docs/SEO-AUDIT.md B07). COOP cuts every window link between a ckauth page and other sites,
 	# but not on the sign-in chain: "sign in with ckauth" in a popup needs the popup to keep its link to the app that
-	# opened it (docs/OIDC.md, rule 9). api responses aren't pages, so COOP means nothing there
-	@isolated not path /api/* /sign-in /sign-up /authorize/*
+	# opened it (docs/OIDC.md, rule 9), and the chain starts and ends at /oauth/authorize and
+	# /oauth/logout. api responses aren't pages, so COOP means nothing there
+	@isolated not path /api/* /sign-in /sign-up /authorize/* /oauth/authorize /oauth/logout
 	header @isolated Cross-Origin-Opener-Policy "same-origin"
 	# CORP stops other sites embedding ckauth's files, except the ones made to be shown elsewhere: email icons
 	# (mail apps load them from their own pages, src/utils/email-layout.ts) and the link-preview image

@@ -2,13 +2,17 @@ import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import { beforeEach, describe, test } from 'node:test'
 import { eq, sql } from 'drizzle-orm'
+import type { ErrorRequestHandler, Request, Response } from 'express'
+import * as jose from 'jose'
 
 import { db } from '../src/db/index.js'
-import { oauthClientsTable, oauthCodesTable, oauthConsentsTable, oauthRequestsTable, sessionsTable, usersTable } from '../src/db/schema.js'
+import { oauthClientsTable, oauthCodesTable, oauthConsentsTable, oauthRequestsTable, oauthSubjectsTable, sessionsTable, usersTable } from '../src/db/schema.js'
 import { isRegisteredRedirectUri } from '../src/app/oauth/redirect-uri.js'
 import { browserBindingCookieName } from '../src/app/oauth/browser.js'
 import { handleAuthorizeFailure } from '../src/app/oauth/controller.js'
+import { formToGet } from '../src/app/oauth/form-post.js'
 import { pruneExpiredOauthRequests } from '../src/app/oauth/prune.js'
+import { getPublishedJwks, getSigningKey } from '../src/app/oidc/keys.js'
 import { insertedRow } from '../src/utils/inserted-row.js'
 import { routeOf } from '../src/app/middlewares/request-logger.js'
 import { Client, createUser, resetDatabase, sessionsOf, sha256, signIn, startApp } from './helpers.js'
@@ -455,7 +459,8 @@ describe('GET /oauth/authorize: signed in', () => {
     const {user, browser} = await signedInUser()
     await consent(user.id, clientId, ['openid', 'email'])
     const result = await browser.navigate(authorizePath(clientId, {redirect_uri: 'http://127.0.0.1:51234/callback'}))
-    assert.equal(result.location?.host, '127.0.0.1:51234')
+    const allowed = await browser.post(`/oauth/requests/${result.location?.searchParams.get('request')}/consent`, {allow: true})
+    assert.equal(new URL(allowed.body.data.redirectTo).host, '127.0.0.1:51234')
     assert.equal((await savedRows()).codes[0]?.redirectUri, 'http://127.0.0.1:51234/callback')
   })
 
@@ -464,7 +469,8 @@ describe('GET /oauth/authorize: signed in', () => {
     const {user, browser} = await signedInUser()
     await consent(user.id, clientId, ['openid', 'email'])
     const result = await browser.navigate(authorizePath(clientId, {redirect_uri: 'com.example.app:/callback'}))
-    assert.match(result.headers.get('location') ?? '', /^com\.example\.app:\/callback\?code=[0-9a-f]{64}&state=af0ifjsldkj&iss=/)
+    const allowed = await browser.post(`/oauth/requests/${result.location?.searchParams.get('request')}/consent`, {allow: true})
+    assert.match(allowed.body.data.redirectTo, /^com\.example\.app:\/callback\?code=[0-9a-f]{64}&state=af0ifjsldkj&iss=/)
   })
 
   test('prompt=consent shows the screen even with a stored consent (rule 22)', async () => {
@@ -711,5 +717,195 @@ describe('GET /oauth/authorize: review fixes (26 nov 2026)', () => {
     assert.equal(sent.location, `${ISSUER}/authorize/error?error=server_error`)
     assert.equal(sent.headers['Cache-Control'], 'no-store')
     assert.equal(sent.err?.message, 'not an Error')
+  })
+})
+
+// docs/specs/02-public-routes.md, "Pass or fail"; its rows are named in the tests
+describe('POST /oauth/authorize becomes the GET (oidc core 3.1.2.1)', () => {
+  // like a form on the app's own page: no cookie, since a cross-site post doesn't carry a lax one
+  async function postForm(body: string, contentType = 'application/x-www-form-urlencoded', ip = '10.221.0.1') {
+    return fetch(`${baseUrl}/oauth/authorize`, {method: 'POST', redirect: 'manual', body, headers: {
+      'content-type': contentType, 'x-forwarded-for': ip, origin: 'https://shop.example', 'sec-fetch-site': 'cross-site',
+    }})
+  }
+  const queryOf = (path: string) => path.slice(path.indexOf('?') + 1)
+
+  test('row 3: a 303 to the same request as a GET, which gives a signed-in, allowed person their code', async () => {
+    const clientId = await registerApp()
+    const {user, browser} = await signedInUser()
+    await consent(user.id, clientId, ['openid', 'email'])
+    const posted = await postForm(queryOf(authorizePath(clientId)))
+    assert.equal(posted.status, 303)
+    assert.equal(posted.headers.get('cache-control'), 'no-store')
+    const location = posted.headers.get('location') ?? ''
+    // relative, so it works behind any proxy prefix
+    assert.ok(location.startsWith('?'), location)
+    assert.equal((await savedRows()).requests.length, 0, 'the post itself saves nothing')
+    const landed = await browser.navigate(`/oauth/authorize${location}`)
+    assert.match(landed.location?.searchParams.get('code') ?? '', /^[0-9a-f]{64}$/)
+    assert.equal(landed.location?.searchParams.get('state'), 'af0ifjsldkj')
+  })
+
+  test('row 4: a parameter sent twice is refused exactly as on the GET', async () => {
+    const [clientId, other] = [await registerApp(), await registerApp({name: 'Other'})]
+    const twoApps = await postForm(queryOf(authorizePath(clientId, {client_id: [clientId, other]})))
+    await assertErrorPage(await new Client(baseUrl).navigate(`/oauth/authorize${twoApps.headers.get('location')}`), 'invalid_client')
+    const twoScopes = await postForm(queryOf(authorizePath(clientId, {scope: ['openid', 'openid email']})))
+    await assertClientError(await new Client(baseUrl).navigate(`/oauth/authorize${twoScopes.headers.get('location')}`), 'invalid_request')
+  })
+
+  test('a query on the post\'s own address is dropped, so it can\'t mix with the body', async () => {
+    const clientId = await registerApp()
+    const response = await fetch(`${baseUrl}${authorizePath(clientId)}`, {method: 'POST', redirect: 'manual', body: 'scope=openid', headers: {'content-type': 'application/x-www-form-urlencoded'}})
+    assert.equal(response.headers.get('location'), '?scope=openid')
+  })
+
+  test('a body that is not a form, too large, or in an unknown charset ends on the error page', async () => {
+    const attempts: [string, string][] = [
+      ['{"client_id":"x"}', 'application/json'], ['{"client_id":', 'application/json'], ['a=b', 'text/plain'],
+      [`state=${'a'.repeat(9000)}`, 'application/x-www-form-urlencoded'],
+      // under 8 kb as a body, over it once each character is escaped
+      [`state=${'<'.repeat(4000)}`, 'application/x-www-form-urlencoded'],
+      ['a=b', 'application/x-www-form-urlencoded; charset=made-up'],
+    ]
+    for(const [body, type] of attempts) {
+      const response = await postForm(body, type)
+      assert.equal(response.status, 302, type)
+      assert.equal(response.headers.get('location'), `${ISSUER}/authorize/error?error=invalid_request`, type)
+      assert.equal(response.headers.get('cache-control'), 'no-store')
+    }
+  })
+
+  test('a fault of ours while reading the form is a server_error, not blamed on the sender, and is logged', () => {
+    const failure = formToGet('invalid_request').at(-1) as ErrorRequestHandler
+    const redirects: string[] = []
+    const res = {set: () => res, locals: {}, redirect: (url: string) => { redirects.push(url) }} as unknown as Response
+    const fault = new Error('out of memory')
+    failure(fault, {} as Request, res, () => {})
+    assert.deepEqual(redirects, [`${ISSUER}/authorize/error?error=server_error`])
+    assert.equal(res.err, fault)
+  })
+
+  test('the post isn\'t counted: the GET after it is, once', async () => {
+    const clientId = await registerApp()
+    for(let i = 0; i < 101; i++) {
+      assert.equal((await postForm(queryOf(authorizePath(clientId)), undefined, '10.221.0.9')).status, 303)
+    }
+    assert.equal((await new Client(baseUrl, '10.221.0.9').navigate(authorizePath(clientId))).location?.pathname, '/sign-in')
+  })
+})
+
+describe('row 9: an address any program on the device can claim always asks (rfc 8252 §8.6)', () => {
+  const native = [['http://127.0.0.1/callback', 'http://127.0.0.1:51234/callback'], ['http://127.0.0.1:8000/callback', 'http://127.0.0.1:8000/callback'], ['com.example.app:/callback', 'com.example.app:/callback']] as const
+  for(const [registered, redirectUri] of native) {
+    test(`${redirectUri}: consent again, and prompt=none gives consent_required`, async () => {
+      const clientId = await registerApp({type: 'public', secretHash: null, redirectUris: [registered], sector: 'native.example'})
+      const {user, browser} = await signedInUser()
+      await consent(user.id, clientId, ['openid', 'email'])
+      const silent = await browser.navigate(authorizePath(clientId, {redirect_uri: redirectUri, prompt: 'none'}))
+      assert.equal(silent.location?.searchParams.get('error'), 'consent_required')
+      await assertNothingSaved(silent)
+      const asked = await browser.navigate(authorizePath(clientId, {redirect_uri: redirectUri}))
+      assert.equal(asked.location?.pathname, '/authorize/consent')
+      assert.equal((await savedRows()).codes.length, 0)
+    })
+  }
+
+  test('after signing in, too: the pending request goes to the consent page, not back with a code', async () => {
+    const clientId = await registerApp({type: 'public', secretHash: null, redirectUris: ['http://127.0.0.1/callback'], sector: 'native.example'})
+    const user = await createUser()
+    await consent(user.id, clientId, ['openid', 'email'])
+    const browser = new Client(baseUrl)
+    const started = await browser.navigate(authorizePath(clientId, {redirect_uri: 'http://127.0.0.1:5000/callback'}))
+    await browser.post('/auth/sign-in', {email: user.email, password: user.password})
+    const next = await browser.post(`/oauth/requests/${started.location?.searchParams.get('continue')}/continue`)
+    assert.equal(new URL(next.body.data.redirectTo).pathname, '/authorize/consent')
+    assert.equal((await savedRows()).codes.length, 0)
+  })
+
+  test('an app with both kinds: its https address still goes straight back', async () => {
+    const clientId = await registerApp({type: 'public', secretHash: null, redirectUris: [REDIRECT_URI, 'http://127.0.0.1/callback']})
+    const {user, browser} = await signedInUser()
+    await consent(user.id, clientId, ['openid', 'email'])
+    assert.ok((await browser.navigate(authorizePath(clientId))).location?.searchParams.get('code'))
+    assert.ok((await browser.navigate(authorizePath(clientId, {prompt: 'none'}))).location?.searchParams.get('code'))
+  })
+})
+
+describe('row 10: prompt=none with an id_token_hint answers for that person only', () => {
+  type Hint = {claims?: jose.JWTPayload, header?: Partial<jose.JWTHeaderParameters>, key?: CryptoKey | Uint8Array, age?: number}
+  async function hintFor(clientId: string, sub: string, {claims = {}, header = {}, key, age = 0}: Hint = {}) {
+    const signing = await getSigningKey()
+    const now = Math.floor(Date.now() / 1000) - age
+    return new jose.SignJWT({iss: ISSUER, sub, aud: clientId, iat: now, exp: now + 300, ...claims})
+      .setProtectedHeader({alg: 'ES256', kid: signing.kid, typ: 'JWT', ...header}).sign(key ?? signing.privateKey)
+  }
+  const subjects = () => db.select().from(oauthSubjectsTable)
+
+  // asha and ravi both allowed the app and both have a sub there; ravi's browser is the one asking
+  async function twoPeople() {
+    const clientId = await registerApp()
+    const [asha, {user: ravi, browser}] = [await createUser({firstName: 'Asha'}), await signedInUser()]
+    await consent(asha.id, clientId, ['openid', 'email'])
+    await consent(ravi.id, clientId, ['openid', 'email'])
+    await db.insert(oauthSubjectsTable).values([{userId: asha.id, sector: 'shop.example', subject: 'a'.repeat(43)}, {userId: ravi.id, sector: 'shop.example', subject: 'r'.repeat(43)}])
+    return {clientId, browser, ravi, ashaSub: 'a'.repeat(43), raviSub: 'r'.repeat(43)}
+  }
+
+  test('someone else\'s hint: login_required, the same answer as signed out; their own, even expired: a code', async () => {
+    const {clientId, browser, ashaSub, raviSub} = await twoPeople()
+    const refused = await browser.navigate(authorizePath(clientId, {prompt: 'none', id_token_hint: await hintFor(clientId, ashaSub)}))
+    await assertClientError(refused, 'login_required')
+    const signedOut = await new Client(baseUrl).navigate(authorizePath(clientId, {prompt: 'none'}))
+    assert.equal(refused.location?.href, signedOut.location?.href, 'the answers differ, so the app learns someone else is signed in')
+    for(const age of [0, 86_400]) {
+      const own = await browser.navigate(authorizePath(clientId, {prompt: 'none', id_token_hint: await hintFor(clientId, raviSub, {age})}))
+      assert.ok(own.location?.searchParams.get('code'), `age ${age}`)
+    }
+  })
+
+  test('a hint that isn\'t a valid id token for this app: login_required', async () => {
+    const {clientId, browser, raviSub} = await twoPeople()
+    const sameSector = await registerApp({name: 'Sister'})
+    const [jwk] = await getPublishedJwks()
+    const good = await hintFor(clientId, raviSub)
+    const hints = {
+      'another app\'s, with the same sub': await hintFor(sameSector, raviSub),
+      'an access token': await hintFor(clientId, raviSub, {header: {typ: 'at+jwt'}}),
+      'another issuer': await hintFor(clientId, raviSub, {claims: {iss: 'https://evil.example'}}),
+      'another key': await hintFor(clientId, raviSub, {key: (await jose.generateKeyPair('ES256')).privateKey}),
+      'hs256': await hintFor(clientId, raviSub, {header: {alg: 'HS256'}, key: Buffer.from(JSON.stringify(jwk))}),
+      'tampered': `${good.slice(0, -4)}${good.endsWith('AAAA') ? 'BBBB' : 'AAAA'}`,
+      'not a token': 'x', 'too long': 'a'.repeat(4097),
+    }
+    for(const [name, hint] of Object.entries(hints)) {
+      const result = await browser.navigate(authorizePath(clientId, {prompt: 'none', id_token_hint: hint}))
+      assert.equal(result.location?.searchParams.get('error'), 'login_required', name)
+      await assertNothingSaved(result)
+    }
+  })
+
+  test('someone without a sub at this app: login_required, and none is made', async () => {
+    const clientId = await registerApp()
+    const {user, browser} = await signedInUser()
+    await consent(user.id, clientId, ['openid', 'email'])
+    await assertClientError(await browser.navigate(authorizePath(clientId, {prompt: 'none', id_token_hint: await hintFor(clientId, 'someone')})), 'login_required')
+    assert.equal((await subjects()).length, 0)
+  })
+
+  test('the right person who hasn\'t allowed enough: consent_required; the wrong one hears login_required first', async () => {
+    const {clientId, browser, ashaSub, raviSub} = await twoPeople()
+    await db.update(oauthConsentsTable).set({scopes: ['openid']})
+    await assertClientError(await browser.navigate(authorizePath(clientId, {prompt: 'none', id_token_hint: await hintFor(clientId, raviSub)})), 'consent_required')
+    await assertClientError(await browser.navigate(authorizePath(clientId, {prompt: 'none', id_token_hint: await hintFor(clientId, ashaSub)})), 'login_required')
+  })
+
+  test('ignored without prompt=none, and an empty one counts as none; sent twice, it is named', async () => {
+    const {clientId, browser, ashaSub} = await twoPeople()
+    const hint = await hintFor(clientId, ashaSub)
+    assert.ok((await browser.navigate(authorizePath(clientId, {id_token_hint: hint}))).location?.searchParams.get('code'))
+    assert.ok((await browser.navigate(authorizePath(clientId, {prompt: 'none', id_token_hint: ''}))).location?.searchParams.get('code'))
+    const twice = await browser.navigate(authorizePath(clientId, {prompt: 'none', id_token_hint: [hint, hint]}))
+    assert.equal(twice.location?.searchParams.get('error_description'), 'The id_token_hint parameter must appear once')
   })
 })

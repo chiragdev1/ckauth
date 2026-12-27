@@ -1,5 +1,4 @@
-import express from 'express'
-import type { NextFunction, Request, RequestHandler, Response } from 'express'
+import type { Request, Response } from 'express'
 import { and, arrayContains, eq } from 'drizzle-orm'
 
 import { db } from '../../db/index.js'
@@ -10,19 +9,14 @@ import { endBrowserSession } from '../auth/utils/sessions.js'
 import { oidcIssuer } from '../oidc/controller.js'
 import { printableValue, singleParam } from './authorize-params.js'
 import { findBrowserSession, hasSessionCookie } from './browser.js'
-import { handleAuthorizeFailure, showErrorPage } from './controller.js'
 import { uuidFormat, withQuery } from './grant.js'
-import { appOfIdTokenHint } from './id-token-hint.js'
+import { readIdTokenHint } from './id-token-hint.js'
 import { logoutConfirmPayloadModel } from './models.js'
 
 // openid connect rp-initiated logout 1.0 (docs/specs/01-logout.md): an app that signed someone out sends them here to sign
 // out of ckauth too. nothing about the request is stored: no value in it is secret, and each step checks them all again
 
-const MAX_ADDRESS_LENGTH = 8 * 1024
 const logoutParams = ['id_token_hint', 'client_id', 'post_logout_redirect_uri', 'state'] as const
-
-// kept as text, not parsed into an object, so a parameter sent twice arrives at the GET twice and is refused there
-export const logoutBody: RequestHandler = express.text({type: 'application/x-www-form-urlencoded', limit: '8kb'})
 
 type ReturnTarget = {clientId: string, name: string, host: string, uri: string}
 
@@ -57,26 +51,14 @@ async function askingApp(query: Request['query']): Promise<{clientId: string | u
   }
   const named = singleParam(query, 'client_id') || undefined
   const hint = singleParam(query, 'id_token_hint')
-  const hinted = hint ? await appOfIdTokenHint(hint) : null
-  if(hinted === null) {
+  const hinted = hint ? (await readIdTokenHint(hint))?.clientId : undefined
+  if(hinted === undefined) {
     return {clientId: named, proved: false}
   }
   return named === undefined || named === hinted ? {clientId: hinted, proved: true} : {clientId: undefined, proved: false}
 }
 
 export class OauthLogoutController {
-
-  // a cross-site post doesn't carry the lax session cookie, but the get after a 303 does (checked in three browser
-  // engines), and then one handler does all the checking. a relative address keeps the path, whatever proxy prefix it had
-  public handleLogoutPost(req: Request, res: Response) {
-    res.set('Cache-Control', 'no-store')
-    const address = typeof req.body === 'string' ? `?${new URLSearchParams(req.body)}` : null
-    // node refuses a request with over 16 kb of headers, so a long body can't simply become an address
-    if(address === null || address.length > MAX_ADDRESS_LENGTH) {
-      return showErrorPage(res, 'invalid_logout')
-    }
-    return res.redirect(303, address)
-  }
 
   // any site can send a browser here, so it changes nothing: it leads to the page that asks. the hint holds a name and an
   // email, so it stops here; the page gets only the app and the return address, once checked, and the state
@@ -126,14 +108,4 @@ export class OauthLogoutController {
     }
     return ApiResponse.ok(res, signOut ? 'Signed out of CKAuth' : 'Still signed in to CKAuth', {redirectTo: target && returnUrl(target, validState(state))})
   }
-}
-
-// the browser arrived on a navigation, so a failure is a page here too. a body the parser refused (too large, an unknown
-// charset) is the sender's mistake; the rest answers as /authorize does
-export function handleLogoutFailure(err: unknown, req: Request, res: Response, next: NextFunction) {
-  if(err instanceof Error && 'expose' in err && err.expose === true) {
-    res.set('Cache-Control', 'no-store')
-    return showErrorPage(res, 'invalid_logout')
-  }
-  return handleAuthorizeFailure(err, req, res, next)
 }

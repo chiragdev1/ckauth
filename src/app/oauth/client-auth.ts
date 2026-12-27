@@ -9,7 +9,7 @@ import { uuidFormat } from './grant.js'
 import { formParam, TokenError } from './token-errors.js'
 
 // the app calling /token, once it has proved who it is. set on res.locals for the per-app rate limit and the handler
-export type AuthenticatedClient = {id: string, type: 'confidential' | 'public', sector: string}
+export type AuthenticatedClient = {id: string, type: 'confidential' | 'public', sector: string, allowedOrigins: string[]}
 
 export function clientOf(res: Response): AuthenticatedClient {
   return res.locals.oauthClient as AuthenticatedClient
@@ -83,6 +83,7 @@ export async function authenticateClient(req: Request, res: Response, next: Next
       id: oauthClientsTable.id,
       type: oauthClientsTable.type,
       sector: oauthClientsTable.sector,
+      allowedOrigins: oauthClientsTable.allowedOrigins,
       secretHash: oauthClientsTable.secretHash,
       // the old secret of a rotation counts only until its end date, by the database clock (rule 8)
       previousSecretHash: sql<string | null>`case when ${oauthClientsTable.previousSecretExpiresAt} > now() then ${oauthClientsTable.previousSecretHash} end`,
@@ -103,6 +104,6 @@ export async function authenticateClient(req: Request, res: Response, next: Next
     throw clientFailed()
   }
 
-  res.locals.oauthClient = {id: client.id, type: client.type, sector: client.sector} satisfies AuthenticatedClient
+  res.locals.oauthClient = {id: client.id, type: client.type, sector: client.sector, allowedOrigins: client.allowedOrigins} satisfies AuthenticatedClient
   next()
 }

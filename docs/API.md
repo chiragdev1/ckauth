@@ -20,7 +20,7 @@ Everything a client needs in order to use the Authentication API. New to some of
   - [List devices](#get-authsessions) · [Sign out a device](#delete-authsessionsid) · [Sign out other devices](#delete-authsessions)
   - [Forgot password](#post-authforgot-password) · [Reset password](#post-authreset-passwordtoken) · [Change password](#post-authchange-password)
 - [Metrics](#post-metricsvisit): count a visit from a tagged link
-- [Sign in with CKAuth (Beta)](#sign-in-with-ckauth-beta): [discovery](#get-well-knownopenid-configuration) · [signing keys](#get-well-knownjwksjson) · [authorize](#get-oauthauthorize) · [the pending request: consent](#the-pending-request-consent-and-sign-in)
+- [Sign in with CKAuth (Beta)](#sign-in-with-ckauth-beta): [discovery](#get-well-knownopenid-configuration) · [signing keys](#get-well-knownjwksjson) · [authorize](#get-oauthauthorize) · [calling from a browser](#calling-from-a-browser-cors) · [the pending request: consent](#the-pending-request-consent-and-sign-in)
 - [Admin endpoints](#admin-endpoints): [stats](#get-adminstats) · [list users](#get-adminusers) · [activity log](#get-adminactivity) · [confirm password](#post-adminreauth) · [invite user](#post-adminusers) · [delete user](#delete-adminusersid)
 - [Health](#get-health): for an uptime monitor
 - [Typical flows](#typical-flows)
@@ -143,11 +143,11 @@ Every response from a limited endpoint carries the standard `RateLimit-Policy` a
 | `POST /admin/users` and `DELETE /admin/users/:id` | 30 per 15 min, shared | Signed-in admin |
 | `POST /admin/reauth` | 5 **wrong passwords** per 15 min | Signed-in admin |
 | `POST /metrics/visit` | 30 per hour | IP address. A real visitor posts once per tab; this only stops a script inflating the counts. |
-| `GET /oauth/authorize` | 100 per 15 min | IP address. A real person passes through once per app sign-in; this stops a script filling the pending-request table. |
+| `GET /oauth/authorize` | 100 per 15 min | IP address. A real person passes through once per app sign-in; this stops a script filling the pending-request table. Requests from an image or a frame on another page (`Sec-Fetch-Dest`) are counted apart, so a page can't use up its visitor's allowance. `POST /oauth/authorize` isn't counted: it only redirects to the `GET`. |
 | `GET /oauth/requests/:id` and `POST /oauth/requests/:id/continue` and `POST /oauth/requests/:id/consent` | 60 per 15 min, shared | Signed-in user. Each sign-in to an app makes two or three of these calls; an answer can write an activity-log event kept for a year. |
-| `GET /oauth/logout` | 100 per 15 min | IP address. `POST /oauth/logout` isn't counted: it only redirects to the `GET`. |
+| `GET /oauth/logout` | 100 per 15 min | IP address, with images and frames counted apart, as for `/oauth/authorize`. `POST /oauth/logout` isn't counted: it only redirects to the `GET`. |
 | `GET /oauth/logout/request` | 100 per 15 min | IP address, counted apart. Another site's request is refused before it counts, so it can't use this up. `POST /oauth/logout/confirm` has no limit, like `POST /auth/logout`: signing out must always work. |
-| `POST /oauth/token` | 50 **failed** requests per 15 min | IP address. An app's server exchanges every user's code from one address, so its successful calls never count; only refusals (a wrong secret, a dead code) do. |
+| `POST /oauth/token` | 50 **failed** requests per 15 min | IP address. An app's server exchanges every user's code from one address, so its successful calls never count; only refusals (a wrong secret, a dead code) do. Requests from a page on an origin no app registered are counted apart, so another site can't lock its visitor out of real apps. |
 | `POST /oauth/token` | 600 **successful** requests per 15 min | App (its `client_id`, once it has authenticated). Counts tokens issued, so strangers sending a public app's `client_id` with bad codes can't use up its allowance. Over either limit the answer is `429` with `{"error": "temporarily_unavailable"}`. |
 | `POST /oauth/revoke` | 50 **failed** requests per 15 min | IP address. The same counter as `/oauth/token`'s failures, so the two add up. |
 | `POST /oauth/revoke` | 600 per 15 min | App and IP address. An unknown token answers `200`, so a count per app alone would let a stranger who knows a public app's `client_id` block its sign-outs. Over either limit the answer is `429` with `{"error": "temporarily_unavailable"}`. |
@@ -723,7 +723,7 @@ The discovery document (OpenID Connect Discovery 1.0): a client library needs on
 }
 ```
 
-> **Not built yet:** of the `/oauth/*` endpoints it lists, [`authorize`](#get-oauthauthorize), [`token`](#post-oauthtoken), [`userinfo`](#get-oauthuserinfo), [`revoke`](#post-oauthrevoke) and [`logout`](#get-oauthlogout) exist, but none is reachable at its public address yet: the edge proxy doesn't route `/oauth/*` to the API.
+**Seven addresses are public without `/api`**, because the standards and this document fix them: the two `/.well-known` documents and [`/oauth/authorize`](#get-oauthauthorize), [`/oauth/token`](#post-oauthtoken), [`/oauth/userinfo`](#get-oauthuserinfo), [`/oauth/revoke`](#post-oauthrevoke) and [`/oauth/logout`](#get-oauthlogout). The edge proxy sends exactly these to the API. Every other `/oauth/…` route below is for CKAuth's own pages and is reached under `/api`, like the rest of the API.
 
 ### `GET /.well-known/jwks.json`
 
@@ -759,6 +759,7 @@ The authorization endpoint (RFC 6749 §4.1, OpenID Connect Core 3.1.2): where an
 | `nonce` | no | Up to 512 printable ASCII characters; will be copied into the ID token. |
 | `prompt` | no | Space-separated `login`, `consent`, `select_account` (treated as `login`), or `none` on its own. |
 | `max_age` | no | Seconds since the person last typed their password; older than this means sign in again. `0` always asks. |
+| `id_token_hint` | no | With `prompt=none` only: an ID token CKAuth issued to this app, expired or not, at most 4 KB. The answer is `login_required` unless the person signed in is the one it names. Without `prompt=none` it's ignored, because the person may pick another account: compare `sub` yourself. |
 | `response_mode` | no | Only `query`. |
 | `request`, `request_uri`, `registration` | no | Not supported: answered with `request_not_supported`, `request_uri_not_supported` or `registration_not_supported`. |
 
@@ -768,12 +769,12 @@ Other parameters are ignored, unless repeated.
 
 1. **Unknown or inactive app, or a `redirect_uri` it didn't register** → CKAuth's own error page, `/authorize/error?error=invalid_client` or `?error=invalid_redirect_uri`. Never back to the app: until both checks pass, there's no address it's safe to send the browser to.
 2. **Any other invalid parameter** → back to the app: `redirect_uri?error=…&error_description=…&state=…&iss=…`. `state` comes back only if it was valid; `iss` (the issuer, RFC 9207) is on every answer so the app can tell which provider replied.
-3. **Signed in, and the person already allowed this app every scope asked for** (single sign-on) → back to the app with `?code=…&state=…&iss=…`. The code works once, for 60 seconds, only with the same `redirect_uri` and the PKCE secret.
+3. **Signed in, the person already allowed this app every scope asked for, and the `redirect_uri` is `https`** (single sign-on) → back to the app with `?code=…&state=…&iss=…`. The code works once, for 60 seconds, only with the same `redirect_uri` and the PKCE secret.
 4. **Not signed in, or `prompt=login`, `select_account` or an exceeded `max_age`** → `/sign-in?continue=<request id>`.
-5. **Signed in but not yet allowed** (no stored consent, a new scope, or `prompt=consent`) → `/authorize/consent?request=<request id>`.
-6. **`prompt=none`** → never a page: a code as in 3, or back to the app with `error=login_required` or `error=consent_required`.
+5. **Signed in but not yet allowed** (no stored consent, a new scope, or `prompt=consent`), **or the code would go to `http://127.0.0.1` or a private scheme** → `/authorize/consent?request=<request id>`. Any program on a device can claim those two kinds of address and pose as the app, so there the person is asked every time (RFC 8252 §8.6).
+6. **`prompt=none`** → never a page: a code as in 3, or back to the app with `error=login_required` or `error=consent_required`. If the person signed in isn't the one the `id_token_hint` names, the answer is the same `login_required` as when nobody is signed in. An app on `127.0.0.1` or a private scheme always gets `consent_required`.
 
-If the server's signing keys are unusable, the app gets `error=temporarily_unavailable` right after step 2, before anyone is asked to sign in, because no code could be exchanged. If CKAuth itself fails (a database fault), the browser still gets a redirect: back to the app with `error=server_error` once steps 1's checks have passed, or to `/authorize/error?error=server_error` before. So CKAuth's error page shows one of four fixed codes: `invalid_client`, `invalid_redirect_uri`, `temporarily_unavailable`, `server_error`.
+If the server's signing keys are unusable, the app gets `error=temporarily_unavailable` right after step 2, before anyone is asked to sign in, because no code could be exchanged. If CKAuth itself fails (a database fault), the browser still gets a redirect: back to the app with `error=server_error` once steps 1's checks have passed, or to `/authorize/error?error=server_error` before. So CKAuth's error page shows one of five fixed codes: `invalid_client`, `invalid_redirect_uri`, `invalid_request` (a [posted form](#post-oauthauthorize) it couldn't read), `temporarily_unavailable`, `server_error`.
 
 "Signed in" means the browser's `refresh_token` cookie names a session that hasn't expired, of a verified user. Nothing about the session is changed or extended.
 
@@ -791,7 +792,11 @@ In 4 and 5 the validated request is saved for 10 minutes (an hourly job deletes 
 
 `error_description` is a fixed English sentence from CKAuth, never text from the request.
 
-> **Not built yet:** a form `POST` to this endpoint, which OpenID Connect Core also requires, comes before the Beta.
+**Silent sign-in in a hidden iframe doesn't work:** browsers don't send CKAuth's session cookie into another site's frame, so the answer is always `login_required`. Ask for `offline_access` and refresh instead.
+
+#### `POST /oauth/authorize`
+
+The same request as a form (`application/x-www-form-urlencoded`, at most 8 KB), for apps with parameters too long for a link; OpenID Connect Core requires it. The answer is a `303` to the `GET` with the same parameters, which does all the checking, so a repeated parameter is still refused. The parameters go in the body: a query string on the form's own address is dropped. A body that isn't a form, or is too large, ends on `/authorize/error?error=invalid_request`.
 
 ### The pending request: consent and sign-in
 
@@ -801,9 +806,9 @@ What happens between `/authorize` saving a request (steps 4 and 5 above) and the
 |---|---|---|
 | `/sign-in?continue=<request id>` | step 4 | The usual sign-in form, with the Beta label, also shown to a person who is already signed in when the app asked for `prompt=login`, `select_account` or `max_age` (the sign-in then replaces their session, see [sign-in](#post-authsign-in)). After signing in it calls `POST …/continue` and goes wherever that says. |
 | `/authorize/consent?request=<request id>` | step 5, or `…/continue` | The consent screen: the app's name and host, and what it will see. **Allow** and **Cancel** post to `…/consent`; **Switch account** signs out and goes to `/sign-in?continue=<request id>`. |
-| `/authorize/error?error=<code>` | `/authorize`, or a failed call below | Fixed text for `invalid_client`, `invalid_redirect_uri`, `temporarily_unavailable`, `server_error`, `request_expired` and `invalid_logout` (from [`/oauth/logout`](#get-oauthlogout)); any other value gets a generic line. Nothing from the URL is shown. |
+| `/authorize/error?error=<code>` | `/authorize`, or a failed call below | Fixed text for `invalid_client`, `invalid_redirect_uri`, `invalid_request`, `temporarily_unavailable`, `server_error`, `request_expired` and `invalid_logout` (from [`/oauth/logout`](#get-oauthlogout)); any other value gets a generic line. Nothing from the URL is shown. |
 
-The pages live under `/authorize/`, not `/oauth/`, because `/oauth/*` belongs to the API once Caddy routes it there.
+The pages live under `/authorize/`, not `/oauth/`, so a page never shares a prefix with the API's public `/oauth/…` addresses.
 
 All three endpoints are 🔒 **Auth required** (like [`GET /auth/me`](#get-authme), so the page refreshes the session on a `401`), behind the cross-site guard (a write from any origin but CKAuth's own gets `403`), limited to 60 per 15 minutes per user ([Rate limits](#rate-limits)), and sent with `Cache-Control: no-store`. A request belongs to the browser that started it: the `oauth_binding` cookie must match. **An unknown or malformed id, an expired request, another browser's request and a request for an app disabled since all answer the same `404`**, `"This sign-in request has expired or was started in another browser"`, so nobody can learn which it was. The page sends the person to `/authorize/error?error=request_expired`.
 
@@ -852,7 +857,7 @@ Exactly that field, a boolean; anything else is `400`. Both answers use the requ
 
 ### `POST /oauth/token`
 
-The token endpoint (RFC 6749 §3.2, OpenID Connect Core 3.1.3): the **back channel**. The app's *server* (never the browser) swaps an authorization code, or later a refresh token, for tokens. It isn't behind the cross-site guard, because other sites call it on purpose, and it reads no cookie. Like the `/.well-known` documents it answers in its standard's own JSON, **not** the `{ success, message, data }` envelope, and every answer, refusals included, carries `Cache-Control: no-store` and `Pragma: no-cache`.
+The token endpoint (RFC 6749 §3.2, OpenID Connect Core 3.1.3): the **back channel**. The app's server, or the app itself when it runs in the browser or on a device, swaps an authorization code, or later a refresh token, for tokens. It isn't behind the cross-site guard, because other sites call it on purpose, and it reads no cookie. Like the `/.well-known` documents it answers in its standard's own JSON, **not** the `{ success, message, data }` envelope, and every answer, refusals included, carries `Cache-Control: no-store` and `Pragma: no-cache`.
 
 **The request** is a form (`Content-Type: application/x-www-form-urlencoded`, at most 8 KB and 20 parameters). A JSON body is refused. Each parameter may appear once, and one sent with an empty value counts as missing (RFC 6749 §3.1).
 
@@ -914,11 +919,13 @@ Every refresh **rotates** the token: the old one is used up, and the answer carr
 - **`refresh_token`**: a random value, stored only as its SHA-256 hash. Only when `offline_access` was granted.
 - **`scope`**: what the tokens cover, space-separated.
 
+**Browser apps:** see [Calling from a browser](#calling-from-a-browser-cors).
+
 **Errors** (RFC 6749 §5.2): `{ "error": "…", "error_description": "…" }`, where the description is a fixed English sentence, never text from the request.
 
 | Status | `error` | When |
 |---|---|---|
-| `400` | `invalid_request` | Not a form body, a repeated, missing or malformed parameter, `client_secret` in the body, a body `client_id` that differs from the header, a body too large |
+| `400` | `invalid_request` | A public app's request from an origin it didn't register ([CORS](#calling-from-a-browser-cors)), not a form body, a repeated, missing or malformed parameter, `client_secret` in the body, a body `client_id` that differs from the header, a body too large |
 | `401` | `invalid_client` | No credentials, an unknown or disabled app, a wrong secret, a public app sending a secret |
 | `400` | `invalid_grant` | The code or refresh token is unknown, expired, already used, another app's, or its verifier or `redirect_uri` doesn't match; the account isn't verified; the consent it was issued under is gone or no longer covers it |
 | `400` | `unsupported_grant_type` | `grant_type` is anything but `authorization_code` or `refresh_token` |
@@ -968,7 +975,7 @@ Authorization: Bearer eyJ…
 | `503` | `temporarily_unavailable` | The server's signing keys are missing or wrong |
 | `500` | `server_error` | CKAuth failed |
 
-**Browser apps:** there's no CORS yet, so a single-page app can't call this endpoint from the browser. It's planned with the other production edges (OIDC rule 25); until then, call it from a server.
+**Browser apps:** see [Calling from a browser](#calling-from-a-browser-cors).
 
 ### `POST /oauth/revoke`
 
@@ -997,14 +1004,26 @@ It ends **that one sign-in**: every refresh token descended from the same code. 
 
 | Status | `error` | When |
 |---|---|---|
-| `400` | `invalid_request` | Not a form body, or `token` is missing, empty or repeated |
+| `400` | `invalid_request` | A public app's request from an origin it didn't register, not a form body, or `token` is missing, empty or repeated |
 | `401` | `invalid_client` | As for `/oauth/token` |
 | `400` | `unsupported_token_type` | An access or ID token was sent |
 | `400` | `invalid_grant` | The token was issued to another app. Treated as stolen: its family is revoked and `token_reuse_detected` is recorded |
 | `429` | `temporarily_unavailable` | See [Rate limits](#rate-limits) |
 | `500` | `server_error` | CKAuth failed; try again |
 
-Like `/oauth/userinfo`, it can't be called from a browser on another site yet (no CORS).
+### Calling from a browser (CORS)
+
+A single-page app runs on its own site, and a browser lets a page read another site's answer only if that site says so: **CORS** (Cross-Origin Resource Sharing). CKAuth says so on `/oauth/token`, `/oauth/userinfo` and `/oauth/revoke`, for the origins a **public** app registered. An *origin* is the scheme, host and port: `https://notes.example`. Discovery and the signing keys can be read from any origin.
+
+- **The preflight** (the `OPTIONS` request a browser sends first when there's an `Authorization` header) is allowed for the origin of any active public app, because it doesn't say which app is asking. It allows the route's own methods and the headers `Authorization` and `Content-Type`, for 10 minutes.
+- **The real request** must come from an origin registered to **that** app. At `/token` and `/revoke` any other origin gets `400 invalid_request` before the code or refresh token is used up, and `Origin: null` (a sandboxed frame, some app web views) is never accepted. At `/userinfo`, which uses nothing up, the header is left out and the browser hides the answer.
+- **Errors can be read too**, with `WWW-Authenticate` and `Retry-After`. If the browser reports a "CORS error" instead, the page's origin isn't one this app registered.
+- **No cookies:** these endpoints never read one, so don't send `credentials: 'include'`: the browser would refuse the answer.
+- **Without an `Origin` header** (servers, mobile and desktop apps) nothing changes. A confidential app's answer never carries a CORS header once it has authenticated: its secret belongs on a server.
+
+CORS only decides which pages may *read* an answer. PKCE and single-use codes protect the tokens, so keep using both.
+
+> **One refresh at a time.** Two tabs that refresh with the same token look like a stolen token, and the whole sign-in is ended. Share one refresh between tabs, for example with `navigator.locks`.
 
 ---
 

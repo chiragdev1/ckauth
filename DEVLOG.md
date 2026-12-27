@@ -666,6 +666,16 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **A broken or huge JSON body** at `/oauth/logout`, `/oauth/token` and `/oauth/revoke` gets those endpoints' own refusal instead of a `500`.
 - **Tests:** preparing the test databases takes a lock, so two runs started together can't trip over each other.
 
+## 27 Dec 2026 · OIDC M5: public addresses, and apps that run in the browser
+**In short:** Sign in with CKAuth now has its real addresses, and an app with no server of its own can use it from the browser ([spec 02](docs/specs/02-public-routes.md)). `OIDC_ENABLED` stays off in production, so all seven addresses answer `404` there. No migration, no new settings.
+
+- **Exactly seven addresses** go to the API without `/api`. A list, not `/oauth/*`, so a new internal route can't become public by accident. Popups keep working: `Cross-Origin-Opener-Policy` stays off `/oauth/authorize` and `/oauth/logout`.
+- **CORS per app** on `/oauth/token`, `/oauth/userinfo` and `/oauth/revoke`. Another site's page is refused **before** a code or refresh token is used up: a plain form can be sent without permission, so hiding the answer would have been too late.
+- **`POST /oauth/authorize`**, which the standard requires, becomes the `GET`, so there is one set of checks.
+- **Two gaps closed.** An app on `127.0.0.1` or a private scheme gets the consent screen every time, because another program on the device could pose as it. And `prompt=none` with an `id_token_hint` never answers for a different person.
+- **Found by the review:** browser apps share their visitor's IP address, so any page could have used up the limits on failed `/oauth/token` calls (50 junk forms) or on `/oauth/authorize` (100 hidden images) and locked the visitor out of every app for 15 minutes. Such requests are now counted apart.
+- **Checks:** a single-page app built on `openid-client` signs in, reads the profile, refreshes and revokes in four browser setups. The whole browser suite also ran once through the real Caddy files. 41 deliberate breaks of the code were each caught by a test.
+
 ---
 
 ## Lessons

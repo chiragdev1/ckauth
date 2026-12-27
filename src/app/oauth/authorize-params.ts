@@ -34,7 +34,7 @@ const maxAgeValue = /^(0|[1-9][0-9]{0,8})$/
 
 // every parameter /authorize reads (oidc core 3.1.2.1), the only names an error description may mention
 const knownParams = ['client_id', 'redirect_uri', 'response_type', 'response_mode', 'scope', 'state', 'nonce',
-  'code_challenge', 'code_challenge_method', 'prompt', 'max_age', 'request', 'request_uri', 'registration'] as const
+  'code_challenge', 'code_challenge_method', 'prompt', 'max_age', 'id_token_hint', 'request', 'request_uri', 'registration'] as const
 
 // express's query parser gives a string, or an array for a repeated parameter. undefined for absent or repeated
 export function singleParam(query: Request['query'], name: string): string | undefined {

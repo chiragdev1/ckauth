@@ -255,7 +255,7 @@ Two consequences:
 
 The one list of known gaps; other docs link here. These are planned but not done yet. The ones a test can describe (the JSON errors) are also a `test.todo` in `test/known-gaps.test.ts`, so every test run names them.
 
-- **No CORS configuration.** CORS (cross-origin resource sharing) is what lets a page on another site call an API. The bundled frontend doesn't need it, since it's served from the same origin. A frontend on another origin would need CORS added first.
+- **CORS only for Sign in with CKAuth.** CORS (cross-origin resource sharing) is what lets a page on another site call an API. `/oauth/token`, `/oauth/userinfo` and `/oauth/revoke` allow the origins an app registered ([API.md](docs/API.md#calling-from-a-browser-cors)); the account API (`/auth`, `/admin`) has none, so a frontend for it must be served from the same origin, as the bundled one is.
 - **Malformed or oversized (over 50 KB) JSON bodies return `500`** instead of `400`/`413`, because the error handler only recognises `ApiError` (the JSON parser's own errors carry `status` 400/413).
 - **Rate limits fail open.** If Redis is unreachable, requests pass (`passOnStoreError`) and the error is logged; `disableOfflineQueue` makes that immediate (without it, every limited request waited about 5 s). See `test/redis-down.test.ts`.
 - **A new browser can be mistaken for a known one.** The "New sign-in" email is skipped when the account already has a live session with the same user agent, and two people's browsers can send identical ones. So a sign-in from someone else's matching Chrome may send no email. It still appears in the device list and the activity log.

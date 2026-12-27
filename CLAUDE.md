@@ -8,7 +8,7 @@ Authentication REST API: Express 5 + TypeScript (ESM, `nodenext`), PostgreSQL 17
 
 The product is **CKAuth**, at `https://ckauth.chiragdev.com`. `frontend/` holds its React + Vite + Tailwind app, a separate pnpm package with its own lockfile. Production runs on a Hostinger KVM 2 VPS that also hosts other sites:
 - A shared **edge Caddy** (`/opt/edge`, from `deploy/edge/`) owns ports 80/443 for every site and imports one `sites/<project>.caddy` per project.
-- CKAuth's site file (`deploy/ckauth.caddy`) proxies `/api/*` (with `/api` stripped) to `ckauth-api` and everything else to `ckauth-web`. That makes it one origin, so no CORS.
+- CKAuth's site file (`deploy/ckauth.caddy`) proxies `/api/*` (with `/api` stripped) and Sign in with CKAuth's seven public addresses (`@oidc`, exact paths, nothing stripped) to `ckauth-api`, and everything else to `ckauth-web`. That makes it one origin, so CKAuth's own pages need no CORS; other sites' apps get it from `src/app/oauth/cors.ts` on `/oauth/token`, `/userinfo` and `/revoke` only.
 - `api` and `web` deploy **independently**: separate images, the `API_TAG`/`WEB_TAG` tags, and the `api.yml`/`web.yml` workflows chosen by path filters, which share `deploy.yml` → `deploy/deploy.sh`.
 
 - Human docs: `README.md` (setup), `docs/API.md` (endpoint contract), `docs/DEPLOYMENT.md` (production), `docs/VPS-ACCESS.md` (SSH keys, GitHub deploy keys, the deploy user), `docs/SEO-AUDIT.md` (strict SEO/traffic tests, scores and the traffic plan), `docs/GLOSSARY.md` (every term the docs use), `docs/BRAND.md` (name, crest, colours, voice, every brand file and where it's used), `docs/OIDC.md` (Sign in with CKAuth: the OpenID Connect design, the 33 security rules, the consent screen's choices; Beta, being built). Docs are written for beginners but stay professional: keep the technical term and explain it on first use, and add new terms to the glossary
@@ -100,4 +100,4 @@ const {email, password} = await parseOrThrow(somePayloadModel, req.body)
 
 ## Known gaps
 
-The one list is `README.md` → "Known limitations" (CORS, malformed JSON → 500, rate limits failing open, no MFA, e2e coverage, SEO); read it before touching those areas, and remove a gap there (and its `test.todo` in `test/known-gaps.test.ts`, if it has one) once fixed. Two rules to keep while building: no opacity modifiers on text (contrast passes WCAG AA), and the `@app` route list in `frontend/Caddyfile` matches `src/app.tsx` (`check-repo.js` fails otherwise).
+The one list is `README.md` → "Known limitations" (CORS for the account API, malformed JSON → 500, rate limits failing open, no MFA, e2e coverage, SEO); read it before touching those areas, and remove a gap there (and its `test.todo` in `test/known-gaps.test.ts`, if it has one) once fixed. Two rules to keep while building: no opacity modifiers on text (contrast passes WCAG AA), and the `@app` route list in `frontend/Caddyfile` matches `src/app.tsx` (`check-repo.js` fails otherwise).

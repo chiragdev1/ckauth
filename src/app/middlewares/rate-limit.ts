@@ -97,6 +97,21 @@ function clientKey(_req: Request, res: Response) {
   return `client:${(res.locals.oauthClient as {id: string}).id}`
 }
 
+// runs after allowBrowserApps (oauth/cors.ts). a page on any site can post a form to /oauth/token from its visitor's address,
+// so requests from an origin no app registered are counted apart: fifty junk ones would otherwise lock the visitor, and
+// everyone behind the same address, out of every app that runs in the browser
+function ipAndOriginKey(req: Request, res: Response) {
+  return res.locals.unknownOrigin === true ? `${ipKey(req)}:unknown-origin` : ipKey(req)
+}
+
+// the two addresses other sites send a browser to. a real visit is a page of its own (a tab or a popup), and the browser says
+// so. an <img> or a hidden <iframe> asking for one is counted apart: a hundred of them on any page would otherwise stop its
+// visitor, and everyone behind the same address, from signing in for 15 minutes. a client that doesn't say counts as a visit
+function visitKey(req: Request) {
+  const destination = req.get('sec-fetch-dest')
+  return destination === undefined || destination === 'document' ? ipKey(req) : `${ipKey(req)}:embedded`
+}
+
 // one app from one address, for a call a stranger can make succeed with a public app's client_id: they use up only their own
 // allowance, never the app's
 function clientIpKey(req: Request, res: Response) {
@@ -136,18 +151,18 @@ export const rateLimits = {
   metricsVisitPerIp: createRateLimiter({name: 'metrics-visit-ip', windowMs: HOUR, limit: 30}),
   // sign in with ckauth's front door. a person signs in to a few apps an hour; a pending request is saved for 10 minutes
   // on each call, so this caps how many one address can leave waiting
-  oauthAuthorizePerIp: createRateLimiter({name: 'oauth-authorize-ip', windowMs: 15 * MINUTE, limit: 100}),
+  oauthAuthorizePerIp: createRateLimiter({name: 'oauth-authorize-ip', windowMs: 15 * MINUTE, limit: 100, key: visitKey}),
   // the consent screen's three calls (read, continue, answer) per pending request, which /authorize already caps per ip.
   // an answer can write an activity-log row kept for a year, so one session can't flood it either
   oauthConsentPerUser: createRateLimiter({name: 'oauth-consent-user', windowMs: 15 * MINUTE, limit: 60, key: userKey}),
   // signing out at ckauth on an app's request. per ip, since neither needs a session, and counted apart: any site can send
   // browsers to the front door, and must not be able to use up what the page needs. the sign-out itself has no limit, like
   // /auth/logout: being refused there would leave someone signed in on a shared computer
-  oauthLogoutPerIp: createRateLimiter({name: 'oauth-logout-ip', windowMs: 15 * MINUTE, limit: 100}),
+  oauthLogoutPerIp: createRateLimiter({name: 'oauth-logout-ip', windowMs: 15 * MINUTE, limit: 100, key: visitKey}),
   oauthLogoutPagePerIp: createRateLimiter({name: 'oauth-logout-page-ip', windowMs: 15 * MINUTE, limit: 100}),
   // an app's server exchanges every user's codes from one address, so successes from an ip are never capped; only failures
   // (wrong secrets, dead codes), which also caps how often one address can write a token_reuse_detected event
-  oauthTokenPerIp: createRateLimiter({name: 'oauth-token-ip', windowMs: 15 * MINUTE, limit: 50, failuresOnly: true}),
+  oauthTokenPerIp: createRateLimiter({name: 'oauth-token-ip', windowMs: 15 * MINUTE, limit: 50, key: ipAndOriginKey, failuresOnly: true}),
   // tokens issued to one app: a backstop for a runaway refresh loop or a stolen app secret. successes only, because a public
   // app's client_id is public, and a stranger's failed calls mustn't use up its allowance
   oauthTokenPerClient: createRateLimiter({name: 'oauth-token-client', windowMs: 15 * MINUTE, limit: 600, key: clientKey, successesOnly: true}),
