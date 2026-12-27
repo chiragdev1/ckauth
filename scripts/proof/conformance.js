@@ -136,7 +136,7 @@ async function visit(page, { url, method }, person) {
     }
     if(page.url().includes('/authorize/error')) {
       await page.getByRole('heading', { level: 1 }).waitFor()
-      pictures.push(await page.screenshot({ type: 'jpeg', quality: 60 }))
+      pictures.push(await page.screenshot({ type: 'jpeg', quality: 60, animations: 'disabled' }))
       break
     }
     if(await allow.isVisible()) {
@@ -144,7 +144,7 @@ async function visit(page, { url, method }, person) {
       await allow.waitFor({ state: 'hidden' })
       continue
     }
-    pictures.push(await page.screenshot({ type: 'jpeg', quality: 60 }))
+    pictures.push(await page.screenshot({ type: 'jpeg', quality: 60, animations: 'disabled' }))
     await page.getByLabel('Email').fill(person)
     await page.getByLabel('Password', { exact: true }).fill(password)
     await signIn.click()
@@ -158,7 +158,7 @@ async function runModule(plan, { testModule, variant }) {
   if(variant) query.set('variant', JSON.stringify(variant))
   const { id } = await suite('POST', `runner?${query}`)
   const person = await newPerson()
-  const context = await browser.newContext({ ignoreHTTPSErrors: true })
+  const context = await browser.newContext({ ignoreHTTPSErrors: true, reducedMotion: 'reduce' })
   const page = await context.newPage()
   page.setDefaultTimeout(20_000)
   let started = false

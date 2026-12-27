@@ -13,6 +13,7 @@ const explained = [
   ['js/missing-token-validation', 'src/app/index.ts', 'refuseCrossSite is the csrf guard: the cookies are SameSite=Lax, and a post from any other origin is refused (test/cross-site.test.ts)'],
   ['js/insufficient-password-hash', 'src/app/auth/utils/tokens.ts', 'hashes 32 random bytes, never a password. passwords use bcrypt'],
   ['js/insufficient-password-hash', 'test/helpers.ts', 'the same hash, in the tests'],
+  ['js/disabling-certificate-validation', 'scripts/proof/conformance.js', 'talks only to the conformance suite in the same runner, whose certificate is its own'],
   ['js/incomplete-multi-character-sanitization', 'scripts/docs-artifact/build.js', 'makes search text from this repo\'s own docs; it guards nothing'],
   ['js/xss-through-dom', 'scripts/docs-artifact/template.html', 'the links are from this repo\'s own docs, and the address always starts with the repo\'s'],
 ]

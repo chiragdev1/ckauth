@@ -18,8 +18,11 @@ const pages = [
   '/oauth/authorize?client_id=nobody',
 ]
 
-// by zap's rule number, with why it's not a problem here
-const explained = new Map([])
+// by zap's rule number: the only pages it may be on, and why it's not a problem there
+const explained = new Map([
+  ['10055', { on: /./, why: 'inline styles are allowed, for the home page\'s own css and the avatar cropper (docs/SEO-AUDIT.md, B04). scripts are not, and a style runs no code' }],
+  ['10098', { on: /^\/\.well-known\//, why: 'both documents are public and the same for everyone, so any site may read them (docs/specs/02-public-routes.md)' }],
+])
 
 const found = new Map()
 for(const page of pages) {
@@ -35,19 +38,20 @@ for(const page of pages) {
   const alerts = report.site.filter(site => site['@name'] === SITE).flatMap(site => site.alerts)
   console.log(`scanned ${page.split('?')[0]}: ${alerts.length} kinds of finding`)
   for(const { pluginid, alert, riskcode } of alerts) {
-    const known = found.get(pluginid) ?? { alert, risk: Number(riskcode), times: 0 }
-    known.times++
+    const known = found.get(pluginid) ?? { alert, risk: Number(riskcode), pages: new Set() }
+    known.pages.add(page)
     found.set(pluginid, known)
   }
 }
 
 const RISK = ['info', 'low', 'medium', 'high']
 let failed = 0
-for(const [id, { alert, risk, times }] of [...found].sort(([, a], [, b]) => b.risk - a.risk)) {
-  const reason = explained.get(id)
+for(const [id, { alert, risk, pages: on }] of [...found].sort(([, a], [, b]) => b.risk - a.risk)) {
+  const known = explained.get(id)
+  const reason = known && [...on].every(page => known.on.test(page)) ? known.why : undefined
   const bad = risk === 3 || risk === 2 && !reason
   if(bad) failed++
-  console.log(`${bad ? 'FAIL' : 'ok  '}  ${RISK[risk]}: ${alert} (${id}), on ${times} of ${pages.length} pages${reason ? `: ${reason}` : ''}`)
+  console.log(`${bad ? 'FAIL' : 'ok  '}  ${RISK[risk]}: ${alert} (${id}), on ${on.size} of ${pages.length} pages${reason ? `: ${reason}` : ''}`)
 }
 console.log(`${failed} findings to fix`)
 process.exitCode = failed ? 1 : 0
