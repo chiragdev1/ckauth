@@ -7,6 +7,7 @@ import path from 'node:path'
 import { checkBetaBadge } from './checks/beta-badge.js'
 import { findOidcFlags, scopeOf } from './checks/oidc-flags.js'
 import { checkOidcRoutes } from './checks/oidc-routes.js'
+import { checkSpecs } from './checks/specs.js'
 
 const failures = []
 const warnings = []
@@ -104,7 +105,7 @@ for(const match of readFileSync('scripts/docs-artifact/build.js', 'utf8').matchA
 // failures-only counting. the code side is rebuilt from rate-limit.ts and every routes.ts, mounted as src/app/index.ts says
 const limiterSource = readFileSync('src/app/middlewares/rate-limit.ts', 'utf8')
 const windows = { 'MINUTE': 'minute', '15 * MINUTE': '15 min', 'HOUR': 'hour' }
-const keyKinds = { ipKey: 'ip', ipAndOriginKey: 'ip', visitKey: 'ip', emailKey: 'email', userKey: 'user', clientKey: 'client', clientIpKey: 'client and ip' }
+const keyKinds = { ipKey: 'ip', ipAndOriginKey: 'ip', visitKey: 'ip', emailKey: 'email', userKey: 'user', clientOrPersonKey: 'client, public by ip', clientIpKey: 'client and ip' }
 const limiters = new Map([...limiterSource.matchAll(/^\s+(\w+): createRateLimiter\(\{([^}]*)\}\)/gm)].map(([, name, options]) => [name, {
   window: windows[options.match(/windowMs: ([^,]+)/)?.[1].trim()] ?? `unknown window in ${name}`,
   limit: Number(options.match(/limit: (\d+)/)?.[1]),
@@ -132,7 +133,7 @@ const apiDoc = readFileSync('docs/API.md', 'utf8')
 const docLimits = new Set()
 for(const [, endpoints, limitText, perText] of apiDoc.slice(apiDoc.indexOf('### Rate limits'), apiDoc.indexOf('\n---', apiDoc.indexOf('### Rate limits'))).matchAll(/^\| ((?:`[A-Z]+ \/[^`]+`(?: and )?)+) \| ([^|]+) \| ([^|]+) \|$/gm)) {
   const window = limitText.match(/per (15 min|hour|minute)/)?.[1] ?? `unparsed "${limitText.trim()}"`
-  const key = /^IP/.test(perText) ? 'ip' : /^Email/.test(perText) ? 'email' : /^Signed-in/.test(perText) ? 'user' : /^App and IP/.test(perText) ? 'client and ip' : /^App/.test(perText) ? 'client' : `unparsed "${perText.trim()}"`
+  const key = /^IP/.test(perText) ? 'ip' : /^Email/.test(perText) ? 'email' : /^Signed-in/.test(perText) ? 'user' : /^App and IP/.test(perText) ? 'client and ip' : /^App; a public app/.test(perText) ? 'client, public by ip' : `unparsed "${perText.trim()}"`
   const limit = { window, limit: Number(limitText.match(/^(\d+)/)?.[1]), key, failuresOnly: /failed|wrong password/.test(limitText), successesOnly: /successful/.test(limitText) }
   for(const [, endpoint] of endpoints.matchAll(/`([A-Z]+ \/[^`]+)`/g)) docLimits.add(`${endpoint} ${describeLimit(limit)}`)
 }
@@ -183,6 +184,9 @@ failures.push(...checkOidcRoutes({
   apiApp: readFileSync('src/app/index.ts', 'utf8'),
   sources: new Map(apiSources.map(file => [file, readFileSync(file, 'utf8')])),
 }))
+
+// each spec hands on what building it taught (docs/specs/README.md)
+failures.push(...checkSpecs(new Map(committable.filter(file => /^docs\/specs\/\d\d-[\w-]+\.md$/.test(file) && existsSync(file)).map(file => [file, readFileSync(file, 'utf8')]))))
 
 // cross-origin isolation in deploy/ckauth.caddy (docs/OIDC.md, rule 9): COOP on every page except the sign-in chain,
 // which popup sign-in needs. every oidc page in app.tsx (/authorize/…) and both sign-in pages must stay outside COOP,

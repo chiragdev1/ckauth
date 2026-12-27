@@ -42,7 +42,7 @@ browser ──/api/*──▶ edge Caddy (deploy/ckauth.caddy: strips /api, CSP 
              /oauth/revoke                the same chain as /token with oauthRevokePerClientIp → OauthRevokeController
              /oauth/logout (get+post)     get: oauthLogoutPerIp → OauthLogoutController → handleAuthorizeFailure; post: formToGet('invalid_logout') (form-post.ts, text) → 303 to the get. changes nothing
              /oauth/logout/request, /confirm  requireSameOrigin (a read, refused to other sites before its limit counts) / refuseCrossSite, no authenticateToken (works after the access token expired); request: oauthLogoutPagePerIp, confirm: no limit
-             /oauth/userinfo (get+post)   allowBrowserApps → authenticateAccessToken → hideFromOtherOrigins (leaves the header out, refuses nothing) → oauthUserinfoPerClient → OauthUserinfoController → handleBearerFailure (rfc 6750 json + WWW-Authenticate)
+             /oauth/userinfo (get+post)   allowBrowserApps → authenticateAccessToken → hideFromOtherOrigins (leaves the header out, refuses nothing) → oauthUserinfoPerClientIp → OauthUserinfoController → handleBearerFailure (rfc 6750 json + WWW-Authenticate)
     /dev     src/app/dev/routes.ts       only when NODE_ENV !== 'production'
     errorHandler (src/app/middlewares/error-handler.ts) last
 handler: parseOrThrow(model, req.body) → db query → check → db.transaction(tx → write + recordEvent(tx)) → send*Mail().catch → ApiResponse.ok
@@ -92,12 +92,12 @@ Controller line = where `handleX` starts. "Audit" is the `auditActions` key writ
 | GET /oauth/requests/:id | handleShow (requests-controller 101) | oauthConsentPerUser (+ refuseCrossSite, authenticateToken) | none (id + binding cookie) | none | none | pages/oauth-consent.tsx | oauth-consent | yes |
 | POST /oauth/requests/:id/continue | handleContinue (110) | oauthConsentPerUser | none | none | none | pages/sign-in.tsx (continue mode) | oauth-consent | yes |
 | POST /oauth/requests/:id/consent | handleConsent (130) | oauthConsentPerUser | `consentPayloadModel` (oauth/models.ts, strict) | CONSENT_GRANTED tx `{clientId, scopes}` (only when the consent widened) | none | pages/oauth-consent.tsx | oauth-consent | yes |
-| POST /oauth/token | handleToken (token-controller 91) | oauthTokenPerIp (failures only), oauthTokenPerClient (successes only, after `authenticateClient`) | none (form body: `formParam`, `requestedScopes`; client auth in `client-auth.ts`) | TOKEN_REUSE_DETECTED tx `{clientId, grant, revoked}` (reused code/refresh token, or another app's refresh token) | none | none (apps' servers call it) | oauth-token | 843 |
+| POST /oauth/token | handleToken (token-controller 91) | oauthTokenPerIp (failures only), oauthTokenPerClient (successes only, after `authenticateClient`; a public app per ip) | none (form body: `formParam`, `requestedScopes`; client auth in `client-auth.ts`) | TOKEN_REUSE_DETECTED tx `{clientId, grant, revoked}` (reused code/refresh token, or another app's refresh token) | none | none (apps' servers call it) | oauth-token | 843 |
 | POST /oauth/revoke | handleRevoke (revoke-controller) | oauthTokenPerIp (failures, shared with /token), oauthRevokePerClientIp | none (form body: `formParam`) | TOKEN_REUSE_DETECTED tx (another app's refresh token) | none | none (apps call it: servers, and pages through cors.ts) | oauth-revoke, oauth-browser-apps | yes |
 | GET+POST /oauth/logout | handleLogout (logout-controller), `formToGet` (form-post.ts) | oauthLogoutPerIp (GET; the POST only redirects to it) | none (query; the hint in `id-token-hint.ts`) | none | none | none (apps send browsers here) | oauth-logout, e2e oauth-logout | yes |
 | GET /oauth/logout/request | handleShow (logout-controller) | oauthLogoutPagePerIp (+ requireSameOrigin) | none | none | none | pages/oauth-logout.tsx | oauth-logout | yes |
 | POST /oauth/logout/confirm | handleConfirm (logout-controller) | none on purpose, like /auth/logout (+ refuseCrossSite) | `logoutConfirmPayloadModel` (strict) | none | none | pages/oauth-logout.tsx | oauth-logout | yes |
-| GET+POST /oauth/userinfo | handleUserinfo (userinfo-controller) | oauthUserinfoPerClient (after `authenticateAccessToken`, so only tokens ckauth signed count) | none (bearer header only, `bearer.ts`; `?access_token` refused) | none (read-only) | none | none (apps call it: servers, and pages through cors.ts) | oauth-userinfo, oauth-browser-apps | yes |
+| GET+POST /oauth/userinfo | handleUserinfo (userinfo-controller) | oauthUserinfoPerClientIp (after `authenticateAccessToken`, so only tokens ckauth signed count) | none (bearer header only, `bearer.ts`; `?access_token` refused) | none (read-only) | none | none (apps call it: servers, and pages through cors.ts) | oauth-userinfo, oauth-browser-apps | yes |
 | GET /dev/emails, /dev/emails/:id, /dev/outbox | inline in dev/routes.ts | none | inline zod | none | none | pages/dev-emails.tsx, e2e/fixtures.ts | emails | n/a |
 
 `ROLE_CHANGED` and a CLI `USER_DELETED` are written only by `src/scripts/manage-users.ts` (lines 31, 53, `source: 'cli'`).
@@ -397,6 +397,7 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
   `schema.ts`, `drizzle/*.sql`, `OIDC_*` env keys); elsewhere only consent/pkce/pairwise and auto-approve. Its own tests:
   `scripts/checks/oidc-flags.test.js` (`node --test 'scripts/checks/*.test.js'`, a `check:pr` step before check-repo).
 - Public addresses and CORS (spec 02, R1, R2, R9): `scripts/checks/oidc-routes.js`, called from `check-repo.js`; `oidc-routes.test.js`
+- What each spec hands to the next: `scripts/checks/specs.js` (a built spec needs "What building it taught", an unbuilt one "Carried forward"), called from `check-repo.js`; `specs.test.js`
   breaks the real files. `caddy.test.js` runs both real caddy files in front of a stand-in api, only when `caddy` is on the PATH or
   in `CADDY_BIN` (skipped otherwise); `live-headers.test.js` breaks a stand-in site for `check-live-headers.js`.
 - Backups: `deploy/backup.sh` (dump → restic upload → cleanup by date → check → heartbeat); tests with stand-in commands in

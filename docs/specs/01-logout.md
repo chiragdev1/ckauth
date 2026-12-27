@@ -76,3 +76,9 @@ Tests 1–9 and 11–13 go in `test/oauth-logout.test.ts`, tests 10 and 14–17 
 
 **Known limit:** the app can't tell which button was pressed. The docs say so.
 **Undo:** turn `OIDC_ENABLED` off, or redeploy the previous image. No data changes.
+
+## What building it taught
+
+- **A review after the merge found the worst bug:** two tabs could sign each other out without a click. Review before merging, and by someone who didn't write it (Q1, Q2, Q3).
+- **"No limit on the sign-out" wasn't enough:** the page before it had one that other sites could use up, and then no button (Q4, Q5).
+- **Rows 15 to 17** were missing from "Pass or fail". "What if two tabs…" and "what if the check fails…" belong in the first draft.

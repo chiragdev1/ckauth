@@ -53,3 +53,14 @@ People see which apps they allowed and can cut one off as easily as they let it 
 | **No switch per scope** | Apps ask for what they need, and a half-allowed app would simply ask again. To share less, disconnect and allow a smaller request | Editing a consent |
 
 **Undo:** redeploy the previous image. Withdrawn consents stay withdrawn.
+
+## Carried forward
+
+| From | So here |
+|---|---|
+| Q1 | The delete is shared with password change, reset and token theft. If it changes for this page, check those three again |
+| Q2, Q8 | Disconnect while the same app's consent screen is open in another tab: that screen still asks, and only pressing "Allow" connects the app again |
+| Q4 | Another site's request is refused before the 30 an hour are counted, so nobody can use up someone's way to cut an app off |
+| Q5 | If the list can't be loaded, or the limit is reached, the page says what still works: changing the password disconnects every app |
+| Q9 | For row 1, the refused token is valid in every way except that its app was disconnected |
+| 02, R12 | Apps on `127.0.0.1` or a private scheme are asked every time. The page and the consent screen must not promise them a quick return |

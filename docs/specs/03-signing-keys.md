@@ -59,3 +59,9 @@ The waits are generous: the key list is cached for 5 minutes and tokens live 10,
 | **ES256 stays the only algorithm** | Every client library supports it. This spec already lets several keys live side by side, which is the hard half of adding another algorithm later | See decision G2 in the [index](README.md#the-four-big-decisions) |
 
 **Undo:** put the previous two settings back.
+
+## What building it taught
+
+- **A key can break while people are half-way through.** The check also had to sit where codes are made, not only at the front door (Q8).
+- **Errors about secrets are fixed text** (Q7). Two private keys pasted together looked fine, because the first one was used silently.
+- **Three of 31 deliberate breaks survived at first**, because the tests were wrong in more than one way (Q9).

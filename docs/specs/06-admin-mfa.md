@@ -47,6 +47,8 @@ A stolen admin password must not be enough to register an app that collects peop
 | 11 | An admin changes their password: `/admin` still works on that device and nowhere else | locked out, or open elsewhere |
 | 12 | Five correct sign-ins in 15 minutes all succeed | the limiter counts them as failures |
 | 13 | 200 different codes sent at once: at most 5 are checked | a sixth is |
+| 14 | The API starts, and ordinary people sign in, with `TOTP_ENCRYPTION_KEY` missing, too short or not a key. One log line names the setting and never its value | the API stops, or the value is in a log |
+| 15 | "Sign in" pressed twice quickly with a right code: signed in, and no wrong try is counted | an error page, or a try used up |
 
 ## Touches
 
@@ -63,3 +65,17 @@ A stolen admin password must not be enough to register an app that collects peop
 **Order on the day:** add the encryption key, deploy, run the command, sign in again. Between the deploy and the command, `/admin` is closed; the rest works.
 **Known limits:** a fake sign-in page can still pass a code on within its 30 seconds. Someone who has the password can keep the code entry locked until the password is changed. Entering sudo mode right after signing in means waiting for the next code.
 **Undo:** the previous image ignores the new table and column.
+
+## Carried forward
+
+| From | So here |
+|---|---|
+| Q1 | Read every caller of `startSession()` and decide for each whether the mark (M7) is carried, set or left empty. Renewing a session keeps its row, so it keeps the mark |
+| Q2 | The page sends a code once per press (row 15). M5 refuses a second use, and that answer says the code is wrong **or already used**, so wait for the next one |
+| Q3 | `MFA_REQUIRED`, `MFA_ENROLL_REQUIRED`, "confirm your email" and "confirm your password" are all `403`. The page tells them apart by code, never by text |
+| Q4 | The 5 tries are per account, and only someone who already has the password can use them up. Nobody else may |
+| Q5 | A locked admin is told how long to wait, and that M1 on the server is the other way out |
+| Q7 | Row 14. The same shape as a broken signing key: this feature stops, nothing else |
+| Q8 | M10 ends sessions with other tabs open: each says "you've been signed out" and none calls sign-out itself |
+| Q9 | A wrong-code test uses the right password, a real secret and a live session: only the code is wrong |
+| Q11 | **The deploy can close `/admin`, so the order is the first line of the approval note:** key into `api.env`, deploy, run the command, sign in again |

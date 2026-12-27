@@ -28,7 +28,7 @@ All under `/admin`, so signed-in admins only. Every write also needs sudo mode, 
 | A2 | Accept an address only if it is already in its **canonical form** (parsing and printing it gives the same text), uses only characters RFC 3986 allows, is at most 512 characters, and has no fragment, user name or password. The error shows the canonical form to copy |
 | A3 | For `https`: a public host name with at least two labels. No IP addresses, ports, reserved names (`.localhost`, `.test`, `.invalid`, `.local`, `.internal`), and not CKAuth's own host |
 | A4 | For local development and desktop apps: `http://127.0.0.1` with an optional port. For mobile apps: a reverse-domain scheme, public apps only |
-| A5 | Refuse `code`, `state`, `iss`, `error`, `error_description` and `error_uri` in an address's query. They would arrive twice |
+| A5 | In redirect **and** post-logout addresses, refuse `code`, `state`, `iss`, `error`, `error_description` and `error_uri` in an address's query. They would arrive twice |
 | A6 | Not mix kinds: either every address is `https` on **one host**, or every address is local or private-scheme (those two may mix). Post-logout addresses follow the same host or scheme |
 | A7 | Refuse a name that is blank, over 80 characters, or has invisible or direction-changing characters (the database already does) |
 
@@ -56,7 +56,7 @@ All under `/admin`, so signed-in admins only. Every write also needs sudo mode, 
 |---|---|
 | A16 | **Removing a scope:** remove it from every person's consent, give those consents a new grant ID, and delete their codes and refresh tokens. If it is added back, everyone is asked again (rule 29) |
 | A17 | **Removing a redirect address:** delete pending requests and unused codes that name it. Tokens already issued stay. If the address was hostile, disable and enable the app too, which ends them all |
-| A18 | **Disabling:** give every consent a new grant ID and delete the app's pending requests, codes and refresh tokens. People stay "allowed", so after enabling they sign in without the consent screen, but nothing issued before works again |
+| A18 | **Disabling:** give every consent a new grant ID and delete the app's pending requests, codes and refresh tokens. People stay "allowed", so after enabling they sign in to an `https` app without the consent screen (local and private-scheme apps ask every time: spec 02, R12), but nothing issued before works again |
 | A19 | **Every path that makes a code** first locks the app's row (`FOR SHARE`) and checks again that it is active, allows these scopes and has this address. That includes the direct path in `/oauth/authorize`, which runs outside a transaction today. The lock comes after the session's and before the pending request's. Admin changes lock it `FOR NO KEY UPDATE`. So a change and an "Allow" can't cross, and a refresh in progress can't deadlock with the change: its new row takes a key-share lock on the app, which `NO KEY UPDATE` permits and `UPDATE` would block |
 | A20 | Refuse a `PATCH` based on an old copy (`409`), so two admins don't undo each other |
 
@@ -89,6 +89,8 @@ All under `/admin`, so signed-in admins only. Every write also needs sudo mode, 
 | 8 | Every change has exactly one event in its transaction; force the event to fail and the change is undone | a change without its event |
 | 9 | Two admins edit the same copy: the second gets `409` | a silent overwrite |
 | 10 | In a browser: register, copy the secret, use it in a real client library, disable, sign-in stops | any step needs SQL |
+| 11 | Changing a browser app's addresses changes who may call `/oauth/token` from a page at once, and disabling it stops them all | an old origin still allowed |
+| 12 | "Register" pressed twice quickly: one app | two apps, or a secret nobody saw |
 
 ## Touches
 
@@ -105,3 +107,17 @@ All under `/admin`, so signed-in admins only. Every write also needs sudo mode, 
 
 **Known limit:** a company's website and its mobile app see different `sub` values unless the mobile app uses `https` links on the same host (universal links or app links). The docs recommend those. A local or mobile app registered a second time also gets new `sub` values.
 **Undo:** redeploy the previous image. Registered apps stay and keep working.
+
+## Carried forward
+
+| From | So here |
+|---|---|
+| Q1 | Codes are made in one place, `issueCode`, with three callers: `/oauth/authorize`, "continue" and "Allow". A19's lock covers all three |
+| Q2 | Row 12, and A20 for two tabs editing the same app |
+| Q3 | "Someone else changed this", "confirm your password" and "type your code" each have their own code, and the form keeps what was typed |
+| Q4 | A public app is counted per app and IP address on `/oauth/token`, an app with a secret as one. The type chosen at registration decides that, so the page explains the choice |
+| Q5 | If the answer holding a new secret is lost, the page says what to do: renew it. Nothing has to be registered again |
+| Q6 | Every address is checked before anything is written or any secret is made |
+| Q8 | A16 to A19: consent screens already open, codes not redeemed yet, refreshes in progress |
+| Q9 | Each bad address in row 1 breaks one rule only |
+| 02 | A10 feeds `allowed_origins`, which decides who may call from a page (row 11). A local app's origin needs its port |
