@@ -32,6 +32,8 @@
   "packageManager": "pnpm@10.33.0",
   "devDependencies": {
     "@playwright/test": "1.65.0",
+    "@stryker-mutator/core": "^10.2.0",
+    "@stryker-mutator/tap-runner": "^10.2.0",
     "@types/bcrypt": "^6.0.0",
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^5.0.6",
@@ -66,5 +68,12 @@
     "redis": "^6.3.0",
     "resend": "^6.31.0",
     "zod": "^4.6.7"
+  },
+  "pnpm": {
+    "overrides": {
+      "typed-rest-client>qs": "^6.16.1",
+      "@stryker-mutator/core>minimatch": "^11.0.8",
+      "@stryker-mutator/tap-runner>glob": "^14.0.6"
+    }
   }
 }

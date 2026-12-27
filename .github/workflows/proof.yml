@@ -130,3 +130,161 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: node scripts/proof/log-search.js
+
+  # the code changed in thousands of small ways, one at a time: a change no test notices is a rule nobody checks (P9)
+  mutate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: token, files: token-controller }
+          - { name: requests, files: "requests-controller,grant" }
+          - { name: authorize, files: "controller,form-post,redirect-uri,subjects" }
+          - { name: params, files: "authorize-params,models,routes" }
+          - { name: clients, files: "client-auth,app-addresses" }
+          - { name: tokens, files: "issue-tokens,token-errors,prune,id-token-hint" }
+          - { name: bearer, files: "bearer,userinfo-controller,cors" }
+          - { name: revoke, files: "revoke,revoke-controller,app-changes" }
+          - { name: browser, files: "browser,logout-controller" }
+          - { name: oidc, files: oidc }
+    services: *postgres
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # makes the test databases, which every test process then claims one of
+      - run: pnpm test:only oidc
+      - name: Change the code and see which tests notice
+        env:
+          FILES: ${{ matrix.part.files }}
+          NODE_TEST_CONTEXT: stryker
+        run: |
+          if [ "$FILES" = oidc ]; then
+            export MUTATE='src/app/oidc/*.ts'
+          else
+            export MUTATE="src/app/oauth/${FILES//,/.ts,src/app/oauth/}.ts"
+          fi
+          pnpm exec stryker run scripts/proof/stryker.config.js | tail -40
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mutation-${{ matrix.part.name }}
+          path: reports/mutation.json
+
+  mutation-score:
+    needs: mutate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          path: mutation
+          pattern: mutation-*
+      - run: node scripts/proof/mutation-score.js mutation
+
+  # github's own reader of the code (P10). what it finds is only in the repo's private Security tab
+  codeql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          queries: security-extended
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: proof
+      - name: No open finding of high or critical severity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.ref }}
+        run: |
+          sleep 20
+          open=$(gh api --paginate "repos/$GITHUB_REPOSITORY/code-scanning/alerts?state=open&ref=$REF&per_page=100" --jq '.[] | .rule.security_severity_level // .rule.severity')
+          echo "open findings: $(printf '%s' "$open" | grep -c .) in all, $(printf '%s\n' "$open" | grep -cE '^(high|critical)$') high or critical (Security tab, Code scanning)"
+          ! printf '%s\n' "$open" | grep -qE '^(high|critical)$'
+
+  # secrets ever committed, and known vulnerabilities in what we install (P10)
+  secrets-and-packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Search the whole history for secrets
+        run: |
+          mkdir -p "$RUNNER_TEMP/gitleaks" && chmod 777 "$RUNNER_TEMP/gitleaks"
+          # it must find one that's planted, made here so that this file holds none
+          mkdir "$RUNNER_TEMP/planted" && printf 'token = "ghp_%s"\n' "$(openssl rand -hex 18)" > "$RUNNER_TEMP/planted/file.txt"
+          ! docker run --rm -v "$RUNNER_TEMP/planted:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /repo --redact --no-banner > /dev/null 2>&1
+          code=0
+          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/gitleaks:/out" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner --report-format json --report-path /out/found.json > "$RUNNER_TEMP/gitleaks/log.txt" 2>&1 || code=$?
+          echo "commits searched: $(git rev-list --count HEAD), possible secrets: $(jq length "$RUNNER_TEMP/gitleaks/found.json")"
+          exit "$code"
+      - name: Known vulnerabilities in the packages
+        run: |
+          failed=0
+          for folder in . frontend; do
+            pnpm --dir "$folder" audit --json > "$RUNNER_TEMP/audit.json" || true
+            jq -r --arg folder "$folder" '"\($folder): \(.metadata.vulnerabilities)"' "$RUNNER_TEMP/audit.json"
+            jq -e '.metadata.vulnerabilities | .high + .critical == 0' "$RUNNER_TEMP/audit.json" > /dev/null || failed=1
+          done
+          exit "$failed"
+
+  # a scanner that visits the running site, headers and all (P10): the built app behind the real caddy files, in this runner
+  zap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services: *postgres
+    env:
+      CADDY_BIN: /tmp/caddy
+      E2E_DATABASE_URL: postgres://postgres:postgres@localhost:5432/ckauth_e2e
+      SITE_DIR: /tmp/site
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm --dir frontend build
+      - name: Take caddy out of its image
+        run: |
+          id=$(docker create caddy:2-alpine)
+          docker cp "$id:/usr/bin/caddy" "$CADDY_BIN"
+          docker rm "$id"
+      - name: Start the site and scan it
+        run: |
+          node scripts/proof/site.js > /tmp/site.log 2> /tmp/site.err &
+          for i in $(seq 90); do grep -q ready /tmp/site.log && break; sleep 1; done
+          grep -q ready /tmp/site.log || { tail -5 /tmp/site.err; exit 1; }
+          node scripts/proof/zap.js

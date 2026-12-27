@@ -167,3 +167,7 @@ blob-report/
 perf-data/
 
 TASKS.md
+
+# mutation testing (scripts/proof/stryker.config.js)
+.stryker-tmp/
+reports/
