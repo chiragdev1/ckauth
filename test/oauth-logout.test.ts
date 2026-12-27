@@ -96,7 +96,8 @@ describe('/oauth/logout: what the front door does', () => {
   test('row 11: a body that is too long, not a form, or too long as an address ends on the error page', async () => {
     const errorPage = `${ISSUER}/authorize/error?error=invalid_logout`
     // the last is under 8 kb as a body, but every character becomes three in an address
-    for(const [body, type] of [[`state=${'x'.repeat(9000)}`, 'application/x-www-form-urlencoded'], ['{"state":"s"}', 'application/json'], [`state=${'"'.repeat(5000)}`, 'application/x-www-form-urlencoded']] as const) {
+    for(const [body, type] of [[`state=${'x'.repeat(9000)}`, 'application/x-www-form-urlencoded'], ['{"state":"s"}', 'application/json'],
+      ['{"state":', 'application/json'], [JSON.stringify({state: 'x'.repeat(60_000)}), 'application/json'], [`state=${'"'.repeat(5000)}`, 'application/x-www-form-urlencoded']] as const) {
       const response = await postForm(null, body, type)
       assert.equal(response.status, 302, type)
       assert.equal(response.headers.get('location'), errorPage)
@@ -145,6 +146,19 @@ describe('/oauth/logout: what a renewal or a stranger must not break', () => {
     assert.equal((await browser.get(requestPath())).status, 200)
     assert.equal((await browser.post('/oauth/logout/confirm', {signOut: true})).status, 200)
     assert.equal(await stillSignedIn(browser), false)
+  })
+
+  test('another site can neither read the page\'s call nor use up its limit', async () => {
+    const browser = await signIn(baseUrl, await createUser())
+    for(const site of ['cross-site', 'same-site', 'none']) {
+      browser.browserHeaders = {'sec-fetch-site': site}
+      assert.equal((await browser.get(requestPath())).status, 403, site)
+    }
+    for(let call = 0; call < 101; call++) {
+      await browser.get(requestPath())
+    }
+    browser.browserHeaders = {'sec-fetch-site': 'same-origin'}
+    assert.equal((await browser.get(requestPath())).status, 200)
   })
 
   test('the page\'s own limit never blocks the sign-out either', async () => {

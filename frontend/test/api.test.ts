@@ -74,18 +74,44 @@ describe('api()', () => {
   test('a failed refresh gives back the original 401, with no loop', async () => {
     const calls = fakeFetch(() => unauthorized)
     await assert.rejects(api('/auth/me', { authed: true }), (error: unknown) => error instanceof ApiRequestError && error.status === 401)
-    // one try, one refresh, and the logout that clears the dead cookie; never a second refresh
-    assert.deepEqual(calls.map(call => call.url), ['/api/auth/me', '/api/auth/refresh', '/api/auth/logout'])
+    // one try and one refresh; never a second, and never a logout, which nobody asked for (the api clears the dead cookies)
+    assert.deepEqual(calls.map(call => call.url), ['/api/auth/me', '/api/auth/refresh'])
   })
 
-  test('a session that stopped working is reported once, and its cookie cleared', async () => {
+  test('a session that stopped working is reported once, and never signs anyone out by itself', async () => {
     const calls = fakeFetch(url => url.endsWith('/auth/refresh') ? { status: 401, body: { success: false, message: 'Invalid or expired refresh token' } } : unauthorized)
     let reported = 0
     const stop = onSessionEnded(() => { reported += 1 })
     await Promise.allSettled([api('/auth/me', { authed: true }), api('/auth/sessions', { authed: true })])
     stop()
     assert.equal(reported, 1)
-    assert.equal(calls.filter(call => call.url === '/api/auth/logout').length, 1)
+    assert.ok(!calls.some(call => call.url === '/api/auth/logout'))
+  })
+
+  const renewed: Reply = { status: 401, body: { success: false, message: 'This session was just renewed, please try again', code: 'SESSION_RENEWED' } }
+
+  test('a session another tab just renewed: asks again until its new cookies are here, and nothing is reported', async () => {
+    let refreshes = 0
+    const calls = fakeFetch(url => {
+      if(url === '/api/auth/refresh') return ++refreshes < 3 ? renewed : ok()
+      return refreshes >= 3 ? ok({ id: 'u1' }) : unauthorized
+    })
+    let reported = 0
+    const stop = onSessionEnded(() => { reported += 1 })
+    assert.equal((await api<{ id: string }>('/auth/me', { authed: true })).data.id, 'u1')
+    stop()
+    assert.equal(reported, 0)
+    assert.deepEqual(calls.map(call => call.url), ['/api/auth/me', ...Array(3).fill('/api/auth/refresh'), '/api/auth/me'])
+  })
+
+  test('new cookies that never arrive: gives up after three tries, says the session ended, and leaves it alone', async () => {
+    const calls = fakeFetch(url => url === '/api/auth/refresh' ? renewed : unauthorized)
+    let reported = 0
+    const stop = onSessionEnded(() => { reported += 1 })
+    await assert.rejects(api('/auth/me', { authed: true }), (error: unknown) => error instanceof ApiRequestError && error.status === 401)
+    stop()
+    assert.equal(reported, 1)
+    assert.deepEqual(calls.map(call => call.url), ['/api/auth/me', ...Array(3).fill('/api/auth/refresh')])
   })
 
   test('a visitor who was never signed in is not told they were signed out', async () => {

@@ -31,7 +31,7 @@ const formParser = express.urlencoded({extended: false, limit: '8kb', parameterL
 
 function requireForm(req: Request, res: Response, next: NextFunction) {
   noStore(res)
-  // a json body has already been parsed by the app's own parser, so the content type is what tells them apart
+  // any other content type leaves the body unparsed (src/app/index.ts skips json here)
   if(!req.is('application/x-www-form-urlencoded')) {
     throw new TokenError('invalid_request', 'Send the parameters as an application/x-www-form-urlencoded body')
   }

@@ -41,6 +41,9 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **A sign-out that matched nothing said it worked.** Logout deleted the session by the refresh token's hash. Another tab renewing the session had just replaced that hash, so nothing was deleted, the answer was "logged out", and the session stayed alive.
   → The refresh token carries the session ID, and signing out matches the hash or that signed ID.
   **Rule:** when a value can be replaced at any moment, don't use it alone to find what must be deleted. A security action that changed nothing must not look like success.
+- **The page signed people out by itself.** After a failed renewal, the web app called `/auth/logout` to clear the dead cookie. With two tabs open after 15 minutes, both renewed with the same token, one lost, and its clean-up ended the session the other had just renewed. Making sign-out match the session ID (the lesson above) made this more likely, and no test had two tabs.
+  → `/auth/refresh` tells a renewed session (`SESSION_RENEWED`: wait and ask again) from an ended one, whose cookies it clears itself. The page never signs anyone out without a click.
+  **Rule:** clean-up code must not call an action that destroys something still in use. When you make an action stronger, look at every caller, not only the one you had in mind.
 
 ## Account enumeration (revealing who has an account)
 

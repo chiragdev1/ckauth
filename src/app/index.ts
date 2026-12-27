@@ -15,6 +15,9 @@ import { requestLogger } from './middlewares/request-logger.js';
 import { refuseCrossSite } from './middlewares/refuse-cross-site.js';
 import { getFrontendUrl } from './auth/utils/constants.js';
 
+// matched the way express matches a route: any case, with or without a trailing slash
+const formRoutes = /^\/oauth\/(token|revoke|logout)\/?$/i
+
 export function createExpressApplication(): Express {
   // email links, the cross-site check and the oidc issuer are all built from it. a value without http(s)://
   // (`ckauth.chiragdev.com`) would otherwise be a 500 on every write and on discovery, so refuse to start instead
@@ -32,8 +35,10 @@ export function createExpressApplication(): Express {
   // first, so every request gets an id and a log line, including ones a later middleware rejects
   app.use(requestLogger)
   // json only: no endpoint takes a form body, and a form is the one body another site can post without a cors preflight.
-  // /oauth/token needs form bodies (rfc 6749) and will parse them on its own router
-  app.use(express.json({limit: '50kb'}))
+  // /oauth/token, /revoke and /logout take forms, parsed on their own router. json is skipped there, so a broken json body
+  // gets those routes' own refusal instead of this parser's error
+  const parseJson = express.json({limit: '50kb'})
+  app.use((req, res, next) => formRoutes.test(req.path) ? next() : parseJson(req, res, next))
   app.use(cookieParser())
 
   // the cookie-authenticated areas take writes from the web app's own origin only (see refuse-cross-site.ts)

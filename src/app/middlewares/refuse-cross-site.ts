@@ -11,9 +11,12 @@ import { getFrontendUrl } from '../auth/utils/constants.js'
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 export function refuseCrossSite(req: Request, res: Response, next: NextFunction) {
-  if(SAFE_METHODS.has(req.method)) {
-    return next()
-  }
+  return SAFE_METHODS.has(req.method) ? next() : requireSameOrigin(req, res, next)
+}
+
+// the same check for reads too. for a GET only ckauth's own page calls, whose rate limit another site could otherwise use
+// up with a hundred <img> tags. a browser without sec-fetch-site sends no origin on those either, so there it passes
+export function requireSameOrigin(req: Request, _res: Response, next: NextFunction) {
   const fetchSite = req.get('sec-fetch-site')
   const origin = req.get('origin')
   // 'same-site' is exactly the sibling-subdomain case, and 'none' (typed or bookmarked) can't send a post

@@ -354,7 +354,7 @@ export class AuthController {
       throw new ApiError(401, "Refresh token not provided", 'NO_SESSION')
     }
 
-    const {userId} = verifyRefreshToken(refreshToken)
+    const {userId, sid} = this.readRefreshToken(refreshToken, res)
 
     const hashedRefreshToken = hashToken(refreshToken)
 
@@ -366,7 +366,7 @@ export class AuthController {
 
     // the token's user must also be the session's, so a valid token can't be paired with another user's session row
     if(!found || found.session.userId !== userId || found.session.expiresAt < new Date()) {
-      throw ApiError.unauthorized("Invalid or expired refresh token")
+      throw await this.refreshRefusal(res, userId, sid)
     }
 
     // sessions from before sign in required a verified email can't be renewed
@@ -389,12 +389,39 @@ export class AuthController {
     .returning({id: sessionsTable.id})
 
     if(!result) {
-      throw ApiError.unauthorized("Invalid or expired refresh token")
+      throw await this.refreshRefusal(res, userId, sid)
     }
 
     setSessionCookies(res, {accessToken: newAccessToken, refreshToken: newRefreshToken})
 
     return ApiResponse.ok(res, 'Refresh token validated successfully', {id: userId})
+  }
+
+  // a token that can't be read will never work again, so its cookies go
+  private readRefreshToken(refreshToken: string, res: Response) {
+    try {
+      return verifyRefreshToken(refreshToken)
+    } catch (error) {
+      if(error instanceof ApiError) {
+        clearSessionCookies(res)
+      }
+      throw error
+    }
+  }
+
+  // two tabs waking up together send the same token, and only one can win. the other must not be told the session ended:
+  // it lives, and the winner's cookies are on their way to this browser. a session that is really gone takes its dead
+  // cookies with it here, so the page never has to call logout, which could end a session another tab just started
+  private async refreshRefusal(res: Response, userId: string, sid: unknown) {
+    if(typeof sid === 'string') {
+      const [live] = await db.select({id: sessionsTable.id}).from(sessionsTable)
+        .where(and(eq(sessionsTable.id, sid), eq(sessionsTable.userId, userId), gt(sessionsTable.expiresAt, new Date())))
+      if(live) {
+        return new ApiError(401, 'This session was just renewed, please try again', 'SESSION_RENEWED')
+      }
+    }
+    clearSessionCookies(res)
+    return ApiError.unauthorized('Invalid or expired refresh token')
   }
 
   public async handleForgotPassword(req: Request, res: Response) {

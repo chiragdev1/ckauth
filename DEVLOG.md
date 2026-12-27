@@ -648,6 +648,15 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Faster tests:** `pnpm test`, `test:only`, the coverage run and CI now work on four files at once. Each file claims one of four databases with a Postgres advisory lock, so files can't empty each other's tables, and a second run waits for a free one. Same 524 results.
 - **Checks:** 22 new API tests and 11 browser tests in four browser setups; eight deliberate breaks of the code were each caught by a test.
 
+## 27 Dec 2026 · Sign-out, reviewed again
+**In short:** two open tabs could sign each other out without a click. Fixed, with four smaller sign-out problems.
+
+- **Two tabs, one renewal.** Opened together after 15 minutes, both tabs sent the same refresh token. The one that lost called `/auth/logout` to clear its cookie, and ended the session the other had just renewed. `POST /auth/refresh` now answers `SESSION_RENEWED` when the session is alive, and the page waits and asks again. For a session that is over, the API clears the cookies itself, so the page never signs anyone out on its own.
+- **A way out when the check fails.** `/authorize/logout` offered only "Try again" when it couldn't ask who was signed in, and another site could cause that by using up the visitor's rate limit. The page now always offers "Sign out", and `GET /oauth/logout/request` refuses other sites before counting.
+- **An app the page didn't name** can no longer be where it sends the person: a crafted address with `client_id` twice used to do that.
+- **A broken or huge JSON body** at `/oauth/logout`, `/oauth/token` and `/oauth/revoke` gets those endpoints' own refusal instead of a `500`.
+- **Tests:** preparing the test databases takes a lock, so two runs started together can't trip over each other.
+
 ---
 
 ## Lessons
