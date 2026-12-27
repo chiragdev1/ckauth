@@ -76,6 +76,32 @@ test('a first visit: sign in, allow, and back to the app with a code', async ({p
   expect(arrived[0]!.searchParams.get('iss')).toBe('http://localhost:4180')
 })
 
+// the same trick on a screen that has only just appeared. clicked from inside the page, 100 ms after the button first
+// exists: from outside, a slow machine could be too late for the half second and prove nothing
+test('a click in the first half second of the screen is not a yes', async ({page, verifiedUser}) => {
+  const clientId = await registerApp()
+  await watchCallback(page)
+  const answers: string[] = []
+  page.on('request', (request) => { if(request.url().endsWith('/consent') && request.method() === 'POST') answers.push(request.url()) })
+  await page.addInitScript(() => {
+    const scope = globalThis as any
+    const observer = new scope.MutationObserver(() => {
+      const allow = [...scope.document.querySelectorAll('button')].find((button: any) => button.textContent === 'Allow')
+      if(!allow) return
+      observer.disconnect()
+      // only a button still on the page counts as clicked
+      setTimeout(() => { scope.clickedEarly = allow.isConnected; allow.click() }, 100)
+    })
+    observer.observe(scope.document, {subtree: true, childList: true})
+  })
+  await page.goto(authorizePath(clientId, 'too-soon'))
+  await signIn(page, verifiedUser)
+
+  await page.waitForFunction(() => (globalThis as any).clickedEarly)
+  await expect(page.getByRole('button', {name: 'Allow'})).toBeEnabled()
+  expect(answers).toEqual([])
+})
+
 // a hostile page can put a window of its own on top, ask for a double click and close it on the first one
 test('a click the moment the screen appears or comes back to the front is not a yes', async ({page, verifiedUser}) => {
   const clientId = await registerApp()
@@ -87,13 +113,17 @@ test('a click the moment the screen appears or comes back to the front is not a 
   const allow = page.getByRole('button', {name: 'Allow'})
   await expect(allow).toBeEnabled()
 
-  await allow.evaluate(async (button: any) => {
-    (globalThis as any).dispatchEvent(new Event('focus'))
-    await new Promise((resolve) => { setTimeout(resolve, 100) })
-    button.click()
-  })
-  await expect(allow).toBeEnabled()
-  expect(answers).toEqual([])
+  // the window coming to the front, and its tab being switched to, which some browsers report only as the second
+  for(const type of ['focus', 'visibilitychange']) {
+    await allow.evaluate(async (button: any, type) => {
+      const target = type === 'focus' ? globalThis as any : (globalThis as any).document
+      target.dispatchEvent(new Event(type))
+      await new Promise((resolve) => { setTimeout(resolve, 100) })
+      button.click()
+    }, type)
+    await expect(allow).toBeEnabled()
+    expect(answers).toEqual([])
+  }
 
   await allow.click()
   await expect(page.getByRole('heading', {name: 'Shop callback'})).toBeVisible()

@@ -58,8 +58,8 @@ export function ConsentScreen({ app, scopes, user, ...rest }: ConsentProps) {
   )
 }
 
-// half a second after the screen appears, or its window comes to the front, before allow counts. a hostile page can put a
-// window of its own on top, ask for a double click and close it on the first one: the second would land on allow
+// half a second after the screen appears, or its window or tab comes to the front, before allow counts. a hostile page can
+// put a window of its own on top, ask for a double click and close it on the first one: the second would land on allow
 function useSettled() {
   const [settled, setSettled] = useState(false)
   useEffect(() => {
@@ -69,11 +69,15 @@ function useSettled() {
       clearTimeout(timer)
       timer = window.setTimeout(() => setSettled(true), 500)
     }
+    // some browsers fire no window focus on a switch of tabs, only this
+    const waitIfShown = () => { if(document.visibilityState === 'visible') wait() }
     wait()
     window.addEventListener('focus', wait)
+    document.addEventListener('visibilitychange', waitIfShown)
     return () => {
       clearTimeout(timer)
       window.removeEventListener('focus', wait)
+      document.removeEventListener('visibilitychange', waitIfShown)
     }
   }, [])
   return settled
