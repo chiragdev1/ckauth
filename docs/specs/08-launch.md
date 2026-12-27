@@ -10,11 +10,11 @@ Turn `OIDC_ENABLED` on in production, safely and reversibly, with words that mat
 
 | # | Must be true |
 |---|---|
-| B1 | Every blocker in [spec 07](07-proof.md) is green on the exact commit being deployed |
+| B1 | Every blocker in [spec 07](07-proof.md) is green on the exact commit being deployed. On 27 Dec 2026 three weren't: P5 (no RS256: the owner decides), P6 (ordinary sign-in against ASVS chapters 6 and 7) and P12 (the drills). A green `proof.yml` isn't enough: it doesn't know about those |
 | B2 | The owner's accounts have a strong second factor: inbox, registrar, GitHub, hosting panel, mail, backups. Branch protection is on |
 | B3 | The signing key and the encryption key are in an offline copy, and neither matches staging's |
 | B4 | **Privacy Policy and Terms** say what each scope shares, name every registered app, how to disconnect, that apps keep what they received, and how long things are kept. Their date is new |
-| B5 | **Developer docs:** a quickstart for a server app, a browser app and a mobile app; every error; what to check in an ID token; refresh one at a time per session; that a person can disconnect the app at any moment (`invalid_grant` or a `401`), and what to do then: end the session, ask them to sign in again, and delete their data if they ask; that apps on `127.0.0.1` or a private scheme ask for consent every time; the limits, and what a `429` means; compare `sub`; treat the access token as opaque; the Beta note |
+| B5 | **Developer docs:** a quickstart for a server app, a browser app and a mobile app; every error; what to check in an ID token; refresh one at a time per session; that a person can disconnect the app at any moment (`invalid_grant` or a `401`), and what to do then: end the session, ask them to sign in again, and delete their data if they ask; that apps on `127.0.0.1` or a private scheme ask for consent every time; the limits, and what a `429` means; compare `sub`; **ID tokens are signed with ES256 only**, so a library that accepts only RS256 won't work; treat the access token as opaque; the Beta note |
 | B6 | `SECURITY.md` with private reporting on, and `/.well-known/security.txt` (RFC 9116) with a contact and an expiry under a year away |
 | B7 | **Alerts** that were each seen to fire: reused tokens, a spike of `invalid_client` or `5xx` on `/oauth/*`, the key list unreachable from outside, the admin code lockout (the log line `mfa locked`) |
 | B8 | **Runbooks**, each practised once: switch off, disable one app, leaked client secret, leaked signing key, and the legal clocks for a breach (CERT-In 6 hours, Data Protection Board 72 hours) |
@@ -63,4 +63,6 @@ When every exit criterion in decision G4 of the [index](README.md#the-four-big-d
 | Q7 | B3 and step 2: a key with a mistake turns the feature off with one log line, so look for that line |
 | Q11 | On 27 Dec 2026 two merges close together cancelled a waiting deploy, and re-running the older one put the API back a version. B11 and step 1 come from that |
 | 02 | `check-live-headers.js` runs after each deploy and says whether Sign in with CKAuth is on, off or half on. Read that line in step 2 |
+| 07 | The checklist items marked "for the app" in [OIDC-PROOF.md](../OIDC-PROOF.md#checklists) are what B5's docs must cover. The words of B4 and the announcement can't claim conformance with OpenID Connect while P5 fails |
+| Q15 | Each alert in B7 is seen to fire, and each runbook in B8 to work, before it counts |
 | 05 | Step 1: with the switch off, a dashboard without apps shows no "Connected apps" card. In step 2 it appears, empty |

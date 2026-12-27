@@ -2,6 +2,8 @@
 
 **Milestone:** M7 · **Needs first:** specs 01–06 · **Migration:** none · **Rules:** 26 and all the others
 
+**Built:** 27 Dec 2026. The results are in [OIDC-PROOF.md](../OIDC-PROOF.md): P1 to P4, P7 to P11 and P14 pass; **P5 and P6 fail; P12 and P13 aren't done** (they need staging). So the launch isn't cleared
+
 ## Goal
 
 Evidence, not opinion, that the 33 rules hold and that ordinary client software works. The result is one table in [OIDC.md](../OIDC.md): rule → code → test → result.
@@ -41,14 +43,26 @@ P1, P7, P8 and P14 grow with each spec rather than at the end. Then P3 and P4, P
 
 any blocker is red, any blocker was skipped, or a result can't be reproduced from a written command.
 
-## Carried forward
+## What building it taught
 
-| From | So here |
+- **Two tabs, again (Q2).** The consent screen in one tab went on showing the first person after a second one signed in, and Allow shared the second one's details. No spec had asked what the screen promises. An answer to a question now names what the person was shown.
+- **A check of the checks.** The independent review found four proofs that could pass without checking anything: a planted secret whose absence changed nothing, a mutation part that could crash unnoticed, a scan of a page that never answered, and results still to be filled in. Every proof now fails when it has seen nothing (Q10).
+- **An exception for a whole file hides the next fault in it.** Scanner findings are explained by exact number, a known conformance failure by the one condition that fails, and every route without a rate limit is listed by name.
+- **Read the plan before promising to pass it.** G1 allowed two causes for a failed conformance test. There is a third: OpenID Connect asks every provider for RS256. Only running the suite showed it.
+- **A refused request isn't always the safe answer.** `max_age=` with nothing after it was refused as malformed; the standard says it means "not sent", and some libraries send it.
+- **A check has other doors.** The list of routes without a rate limit could be passed by a `use()`, a router from another file, a limiter in a comment or after the handler, or a second router borrowing an excuse. Each now has a test.
+- **A pull request is judged on its own lines.** On one, CodeQL looks only at what changed unless told otherwise, so exact counts of the whole code could never match there.
+- **A test nothing runs goes stale.** The browser tests ran only on the author's machine. `proof.yml` now runs them.
+- **"Undefined" is a word.** Most harmless mutants were a pattern reading `undefined` as nine letters. Where the pattern would have let them through, that was a real gap.
+
+## Where the questions led
+
+| From | Here |
 |---|---|
-| 01 | Its independent review found a serious bug that the author's checks had missed. The review rounds of 02 and 03 were done by the sessions that wrote them, so P11 now asks for one independent review of everything |
+| 01 | The independent review was done by an agent that wrote none of the code. It found ten things the author's rounds had missed |
 | Q2 | Two tabs, in P4 and P7 |
-| Q4 | For every limit: who shares its key, and a test that a stranger can't use it up |
-| Q9 | P9 (mutation testing) finds the tests that are wrong in two ways. Expect some: 3 of 31 breaks survived at first in spec 03 |
-| Q10 | `scripts/checks/caddy.test.js` is skipped where Caddy isn't installed, CI included. Run it here with `CADDY_BIN` set, or install Caddy in CI. List every skipped test in the result |
-| Q7 | P14 also starts the API with each secret setting broken, and searches those logs |
-| Q12 | P7 includes pairs that delete the same rows, and pairs where one only inserts (redeeming a code against deleting the account deadlocked until spec 04). Force the bad order with a held lock, as `test/connected-apps.test.ts` does: luck rarely finds a deadlock |
+| Q4 | Every limit and its key is in [API.md](../API.md). One case is an accepted risk in P2: a window sent to CKAuth's pages again and again |
+| Q7 | P14 starts the API with each secret setting broken. A mistyped `REDIS_URL` printed the password written in it (production's has none) |
+| Q9 | Mutation testing found 37 changes in the strict files that a new test now notices; 22 more are harmless, each with its reason |
+| Q10 | The Caddy tests run in the proof workflow, with production's own Caddy |
+| Q12 | Pairs that delete or insert the same rows are forced with a held lock, in `test/oidc-races.test.ts` |

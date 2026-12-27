@@ -182,6 +182,9 @@ describe('only an access token ckauth signed for itself passes (rule 14)', () =>
       {client_id: 'not-a-uuid'},
       {client_id: grant.clientId.toUpperCase()},
       {client_id: 42},
+      // a list holding the right value reads like it once it's made text
+      {client_id: [grant.clientId]},
+      {gid: [grant.grantId]},
       {gid: 'not-a-uuid'},
       {gid: grant.grantId.toUpperCase()},
       {gid: 42},

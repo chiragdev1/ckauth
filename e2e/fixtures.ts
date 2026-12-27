@@ -11,6 +11,8 @@ type Fixtures = {
   // a signed-up and verified account, made through the API (no clicking) for tests whose journey starts after sign-up.
   // the browser isn't signed in: the API calls use their own cookie jar
   verifiedUser: User
+  // the same, as often as a test needs, for one with two people
+  newUser: (firstName: string) => Promise<User>
   inbox: {
     // the newest mail to an address, waiting briefly for it to arrive
     latest: (to: string) => Promise<Mail>
@@ -46,14 +48,22 @@ export const test = base.extend<Fixtures>({
     })
   },
 
+  newUser: async ({request, inbox}, use) => {
+    await use(firstName => createVerifiedUser(request, inbox, `e2e-${randomUUID()}@example.test`, firstName))
+  },
+
   verifiedUser: async ({request, email, inbox}, use) => {
-    const user = {email, password: 'Correct-horse-battery-9', firstName: 'Grace'}
-    expect((await request.post('/api/auth/sign-up', {data: {...user, lastName: null}})).ok()).toBe(true)
-    const token = new URL(inbox.linkIn(await inbox.latest(email))).searchParams.get('token')
-    expect((await request.post(`/api/auth/verify-email/${token}`, {data: {password: user.password}})).ok()).toBe(true)
-    await use(user)
+    await use(await createVerifiedUser(request, inbox, email, 'Grace'))
   },
 })
+
+async function createVerifiedUser(request: APIRequestContext, inbox: Fixtures['inbox'], email: string, firstName: string) {
+  const user = {email, password: 'Correct-horse-battery-9', firstName}
+  expect((await request.post('/api/auth/sign-up', {data: {...user, lastName: null}})).ok()).toBe(true)
+  const token = new URL(inbox.linkIn(await inbox.latest(email))).searchParams.get('token')
+  expect((await request.post(`/api/auth/verify-email/${token}`, {data: {password: user.password}})).ok()).toBe(true)
+  return user
+}
 
 async function latestMail(request: APIRequestContext, to: string) {
   let mail: Mail | undefined

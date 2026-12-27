@@ -13,7 +13,7 @@ import { publicJwkOf, resetSigningKeyForTests } from '../src/app/oidc/keys.js'
 import { db } from '../src/db/index.js'
 import { oauthClientsTable, oauthCodesTable, oauthConsentsTable, oauthRequestsTable } from '../src/db/schema.js'
 import { logger } from '../src/utils/logger.js'
-import { captureLogs, Client, createUser, resetDatabase, sha256, signIn, startApp } from './helpers.js'
+import { allowRequest, captureLogs, Client, createUser, resetDatabase, sha256, signIn, startApp } from './helpers.js'
 
 // changing the key that signs tokens (docs/specs/03-signing-keys.md), and what happens when the settings are wrong
 const baseUrl = await startApp()
@@ -227,6 +227,9 @@ describe('OIDC_EXTRA_PUBLIC_KEYS', () => {
     const parsed = dotenv.parse(file)
     restartWith(parsed.OIDC_SIGNING_KEY, parsed.OIDC_EXTRA_PUBLIC_KEYS)
     assert.deepEqual((await getJwks()).body.keys, [signing.jwk, extra.jwk])
+    // a line break left in front or behind is no mistake
+    restartWith(`\n ${signing.pem} \n`)
+    assert.deepEqual((await getJwks()).body.keys, [signing.jwk])
   })
 
   // each: the setting, and what the log must say about it
@@ -376,7 +379,7 @@ describe('a server whose keys are unusable', () => {
     const id = await pending()
 
     restartWith('garbage')
-    const refused = await browser.post(`/oauth/requests/${id}/consent`, {allow: true})
+    const refused = await allowRequest(browser, id)
     assert.equal(refused.status, 503)
     assert.equal(refused.body.message, UNAVAILABLE)
     assert.equal((await db.select().from(oauthConsentsTable)).length, 0, 'the consent was saved')

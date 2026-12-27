@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { Check } from 'lucide-react'
 import type { User } from '@/lib/api.ts'
 import type { AppPlace } from '@/lib/oauth.ts'
@@ -57,16 +58,43 @@ export function ConsentScreen({ app, scopes, user, ...rest }: ConsentProps) {
   )
 }
 
+// half a second after the screen appears, or its window or tab comes to the front, before allow counts. a hostile page can
+// put a window of its own on top, ask for a double click and close it on the first one: the second would land on allow
+function useSettled() {
+  const [settled, setSettled] = useState(false)
+  useEffect(() => {
+    let timer = 0
+    const wait = () => {
+      setSettled(false)
+      clearTimeout(timer)
+      timer = window.setTimeout(() => setSettled(true), 500)
+    }
+    // some browsers fire no window focus on a switch of tabs, only this
+    const waitIfShown = () => { if(document.visibilityState === 'visible') wait() }
+    wait()
+    window.addEventListener('focus', wait)
+    document.addEventListener('visibilitychange', waitIfShown)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('focus', wait)
+      document.removeEventListener('visibilitychange', waitIfShown)
+    }
+  }, [])
+  return settled
+}
+
 // a decision, not a form, so the dialog convention (and google's and github's consent screens): cancel left, allow right,
 // as in the avatar cropper. both the same size, so refusing is as easy as agreeing. "cancel" rather than "deny", which
 // reads as hostile; the app gets error=access_denied either way. never autofocused: one stray enter would grant consent.
 // dom order is the visual order, so tab order matches what people see (wcag 2.4.3)
 function Decision({ user, pending, onAllow, onDeny, onSwitchAccount }: Omit<ConsentProps, 'app' | 'scopes'>) {
+  const settled = useSettled()
   return (
     <>
       <div className="mt-7 grid grid-cols-2 gap-3">
         <Button variant="outline" onClick={onDeny} disabled={pending}>Cancel</Button>
-        <Button onClick={onAllow} disabled={pending}>Allow</Button>
+        {/* aria-disabled, not disabled: that would take the keyboard's place on the page away each time the window comes back */}
+        <Button onClick={() => { if(settled) onAllow() }} aria-disabled={!settled} disabled={pending}>Allow</Button>
       </div>
       <p className="mt-5 text-sm text-muted-foreground">
         Signed in as <span className="font-medium break-all text-foreground">{user.email}</span>.{' '}

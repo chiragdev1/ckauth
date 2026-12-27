@@ -1,0 +1,6 @@
+# added to the conformance suite's own docker-compose-prebuilt.yml by the conformance job of .github/workflows/proof.yml:
+# the suite's server reaches ckauth, which runs on the runner itself, by this name
+services:
+  server:
+    extra_hosts:
+      - "ckauth.test:host-gateway"

@@ -173,6 +173,12 @@ describe('the lists together (A6, A9)', () => {
     }
   })
 
+  test('a scheme that spells a site\'s name is still not that site', () => {
+    const site = 'https://com.example.app/cb'
+    assert.match(issues([site, mobile]).join(), /^redirectUris\.1: Every address must be on/)
+    assert.deepEqual(issues([site], [mobile]), ['postLogoutRedirectUris.0: Use the same host or scheme as the redirect addresses'])
+  })
+
   test('twice in one list is once too many; the same one in both lists is fine', () => {
     assert.deepEqual(issues([web, web]), ['redirectUris.1: This address is already in the list'])
     assert.deepEqual(issues([web], [web, web]), ['postLogoutRedirectUris.1: This address is already in the list'])

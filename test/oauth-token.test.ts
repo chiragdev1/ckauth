@@ -9,7 +9,8 @@ import { auditEventsTable, oauthClientsTable, oauthCodesTable, oauthConsentsTabl
 import { resetSigningKeyForTests } from '../src/app/oidc/keys.js'
 import { pruneExpiredOauthGrants } from '../src/app/oauth/prune.js'
 import { handleTokenFailure } from '../src/app/oauth/token-errors.js'
-import { createUser, resetDatabase, sha256, signIn, startApp } from './helpers.js'
+import { requestLogger } from '../src/app/middlewares/request-logger.js'
+import { captureLogs, createUser, resetDatabase, sha256, signIn, startApp } from './helpers.js'
 
 // POST /oauth/token (docs/OIDC.md, steps 6 and 8; rules 2, 3, 6, 8, 14, 16, 17, 20, 21, 23, 24). negative cases first, and
 // each refusal also checks what it left behind: a code still usable or spent, a family alive or revoked, an event or none
@@ -107,6 +108,11 @@ async function codeRow(code: string) {
   return row
 }
 
+function reuseWarnings(log: ReturnType<typeof captureLogs>) {
+  return log.entries().filter(({msg}) => msg === 'oauth token reuse detected')
+    .map(({level, userId, clientId, grant, revoked}) => ({level, userId, clientId, grant, revoked}))
+}
+
 async function reuseEvents() {
   return db.select().from(auditEventsTable).where(eq(auditEventsTable.action, 'token_reuse_detected'))
 }
@@ -171,6 +177,9 @@ describe('the client proves who it is first (rule 8)', () => {
     const other = await registerApp({redirectUris: ['https://other.example/cb'], sector: 'other.example'})
     const mismatch = await exchange(got, {client_id: other})
     assertTokenError(mismatch, 400, 'invalid_request')
+    // with nothing before the colon the ids differ too, and without a colon there are no credentials to compare
+    assertTokenError(await exchange(got, {client_id: got.clientId}, {authorization: `Basic ${Buffer.from(`:${SECRET}`).toString('base64')}`}), 400, 'invalid_request')
+    assertTokenError(await exchange(got, {client_id: got.clientId}, {authorization: `Basic ${Buffer.from(SECRET).toString('base64')}`}), 401, 'invalid_client')
     assert.equal(mismatch.body.error_description, 'The client_id in the body differs from the Authorization header')
     assert.equal((await exchange(got, {client_id: got.clientId})).status, 200)
   })
@@ -180,6 +189,8 @@ describe('the client proves who it is first (rule 8)', () => {
     const got = await codeFor({clientId})
     assertTokenError(await exchange(got, {}, {authorization: basic(clientId, '')}), 401, 'invalid_client')
     assertTokenError(await exchange(got, {}, {authorization: basic(clientId, SECRET)}), 401, 'invalid_client')
+    // a secret that can't be read is still a secret, never the same as none
+    assertTokenError(await exchange(got, {}, {authorization: `Basic ${Buffer.from(`${clientId}:%E0%A4%A`).toString('base64')}`}), 401, 'invalid_client')
     assert.equal((await exchange(got, {client_id: clientId}, {authorization: null})).status, 200)
   })
 
@@ -329,7 +340,10 @@ describe('the code exchange (docs/OIDC.md, step 6)', () => {
     const got = await codeFor()
     const first = await exchange(got)
     assert.equal(first.status, 200)
+    const log = captureLogs(requestLogger.logger)
     assertTokenError(await exchange(got), 400, 'invalid_grant')
+    log.restore()
+    assert.deepEqual(reuseWarnings(log), [{level: 'warn', userId: got.user.id, clientId: got.clientId, grant: 'authorization_code', revoked: 1}])
     assert.equal((await db.select().from(oauthRefreshTokensTable)).length, 0, 'the family survived')
     assertTokenError(await refresh(got.clientId, first.body.refresh_token), 400, 'invalid_grant')
 
@@ -519,7 +533,11 @@ describe('refresh tokens rotate, and a reused one revokes its family (rule 17)',
     const got = await refreshable()
     const next = await refresh(got.clientId, got.refreshToken)
     assert.equal(next.status, 200)
+    // and a warning, for whoever watches the log
+    const log = captureLogs(requestLogger.logger)
     assertTokenError(await refresh(got.clientId, got.refreshToken), 400, 'invalid_grant')
+    log.restore()
+    assert.deepEqual(reuseWarnings(log), [{level: 'warn', userId: got.user.id, clientId: got.clientId, grant: 'refresh_token', revoked: 2}])
     assertTokenError(await refresh(got.clientId, next.body.refresh_token), 400, 'invalid_grant')
     assert.equal((await db.select().from(oauthRefreshTokensTable)).length, 0)
     const events = await reuseEvents()

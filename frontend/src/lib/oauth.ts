@@ -22,8 +22,9 @@ export async function continuePendingRequest(id: string) {
   return (await api<Redirect>(`/oauth/requests/${id}/continue`, { method: 'POST', authed: true })).data.redirectTo
 }
 
-export async function answerPendingRequest(id: string, allow: boolean) {
-  return (await api<Redirect>(`/oauth/requests/${id}/consent`, { method: 'POST', body: { allow }, authed: true })).data.redirectTo
+// account is the person the screen showed: signed in as someone else since (another tab), the api shows the screen again
+export async function answerPendingRequest(id: string, allow: boolean, account: string) {
+  return (await api<Redirect>(`/oauth/requests/${id}/consent`, { method: 'POST', body: { allow, account }, authed: true })).data.redirectTo
 }
 
 // the codes /authorize/error explains; anything else in its url gets the generic text, never shown as it came

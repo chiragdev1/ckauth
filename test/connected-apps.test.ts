@@ -5,7 +5,7 @@ import { and, eq, sql } from 'drizzle-orm'
 
 import { db } from '../src/db/index.js'
 import { auditEventsTable, oauthClientsTable, oauthCodesTable, oauthConsentsTable, oauthRefreshTokensTable, oauthSubjectsTable, sessionsTable, usersTable } from '../src/db/schema.js'
-import { Client, createUser, resetDatabase, sha256, signIn, startApp } from './helpers.js'
+import { allowRequest, Client, createUser, resetDatabase, sha256, signIn, startApp } from './helpers.js'
 
 // GET /auth/apps and DELETE /auth/apps/:clientId (docs/specs/05-connected-apps.md; docs/OIDC.md, rules 18, 19, 24, 30).
 // "row n" is the spec's pass-or-fail table. the forced races hold a row lock of their own and wait until postgres says the
@@ -59,7 +59,7 @@ async function authorize(browser: Client, app: App, scopes: readonly string[] = 
   return {location, request: location.searchParams.get('request'), code: location.searchParams.get('code'), redeem}
 }
 
-const allow = (browser: Client, request: string) => browser.post(`/oauth/requests/${request}/consent`, {allow: true})
+const allow = (browser: Client, request: string) => allowRequest(browser, request)
 
 // the whole first visit, through the consent screen, ending in tokens
 async function connect(browser: Client, app: App) {
@@ -361,7 +361,7 @@ describe('DELETE /auth/apps/:clientId', () => {
 })
 
 describe('disconnecting races', () => {
-  test('row 3: 50 refreshes running while the app is disconnected leave no working token', async () => {
+  test('row 3: refreshes running while the app is disconnected, 50 rounds, leave no working token', async () => {
     const app = await registerApp()
     for(let round = 0; round < 50; round++) {
       const {user, browser} = await person()

@@ -47,7 +47,9 @@ devRouter.get('/emails', (req: Request, res: Response) => {
 })
 
 devRouter.get('/emails/:id', (req: Request, res: Response) => {
-  const sample = samples[String(req.params.id)]
+  const id = String(req.params.id)
+  // own names only: "constructor" is on every object
+  const sample = Object.hasOwn(samples, id) ? samples[id] : undefined
   const query = previewQueryModel.safeParse(req.query)
   if(!sample || !query.success) {
     throw ApiError.notFound('No such email or theme')

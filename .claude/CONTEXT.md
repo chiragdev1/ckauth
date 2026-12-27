@@ -419,6 +419,11 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
 - What each spec hands to the next: `scripts/checks/specs.js` (a built spec needs "What building it taught", an unbuilt one "Carried forward"), called from `check-repo.js`; `specs.test.js`
   breaks the real files. `caddy.test.js` runs both real caddy files in front of a stand-in api, only when `caddy` is on the PATH or
   in `CADDY_BIN` (skipped otherwise); `live-headers.test.js` breaks a stand-in site for `check-live-headers.js`.
+- Proof (spec 07): `scripts/checks/oidc-proof.js` (every rule in OIDC.md's "Proof of the rules" and every spec row in OIDC-PROOF.md
+  names a test that exists and runs; renaming a test means renaming it there), `unlimited-routes.js` (every route without a limiter before its
+  handler, listed by router, method and path with its reason; no `.use()` on a router but admin's guard; `src/app/index.ts` mounts only
+  its `MOUNTS`, each router from a `routes.ts` that was read, so a new mount is added there;
+  a router is made as `export const xRouter: Router = express.Router()` and never handed to a function or used in another file), both called from `check-repo.js`; `proof-answers.js` (reads CodeQL's SARIF; what counts as an explained finding or a known conformance failure).
 - Backups: `deploy/backup.sh` (dump → restic upload → cleanup by date → check → heartbeat); tests with stand-in commands in
   `scripts/checks/backup.test.js`.
   A false positive: fix the detector and add the name to the test's "left alone" list; never add an exemption.
@@ -427,7 +432,13 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
   (`budgets` near line 18: initialJs 127 KiB, homeHtml 19.25 KiB), critical-CSS coverage, no dev pages shipped.
 
 **CI** `.github/workflows/`: `api.yml` / `web.yml` (path filters at line 5) → reusable `deploy.yml` →
-`deploy/deploy.sh` on the VPS. `perf.yml` weekly → `scripts/perf/`.
+`deploy/deploy.sh` on the VPS. `proof.yml` (pull requests touching the code, Wednesdays, by hand; no secrets, no deploy) →
+`scripts/proof/`: `breaks.js` + `break-list.js` (each rule taken out: its test must fail; the `find` texts must match the code),
+`log-search.js`, `stryker.config.js` + `mutation-score.js` + `survivors.js` (a surviving change is killed or explained; `STRICT` files),
+`codeql.js` (counts the SARIF files the analyze step writes, not GitHub's alert list; the job turns diff-informed analysis
+off, or a pull request is judged on its changed lines only), `zap.js`, `site.js` (the built app behind the real Caddy files), `conformance.js`. Big counts by env: `RACE_ROUNDS`, `FUZZ_CASES`,
+`TEST_LOG_LEVEL`. Its `e2e` jobs are the only CI run of the browser suite, one per Playwright project (text report only on
+failure, never traces). `perf.yml` weekly → `scripts/perf/`.
 
 ## 8. Docs map
 

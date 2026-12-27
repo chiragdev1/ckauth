@@ -56,8 +56,11 @@ describe('GET /.well-known/openid-configuration', () => {
     assert.deepEqual(body.code_challenge_methods_supported, ['S256'])
     assert.deepEqual(body.subject_types_supported, ['pairwise'])
     assert.deepEqual(body.id_token_signing_alg_values_supported, ['ES256'])
-    assert.ok(!body.grant_types_supported.includes('implicit') && !body.grant_types_supported.includes('password'))
-    assert.ok(!body.token_endpoint_auth_methods_supported.includes('client_secret_post'))
+    // exactly these: no implicit, no password, no client_secret_post
+    assert.deepEqual(body.grant_types_supported, ['authorization_code', 'refresh_token'])
+    assert.deepEqual(body.token_endpoint_auth_methods_supported, ['client_secret_basic', 'none'])
+    assert.deepEqual(body.revocation_endpoint_auth_methods_supported, ['client_secret_basic', 'none'])
+    assert.deepEqual(body.claims_supported, ['iss', 'sub', 'aud', 'exp', 'iat', 'auth_time', 'nonce', 'email', 'email_verified', 'name'])
     assert.equal(body.authorization_response_iss_parameter_supported, true)
     // defaults to true in the spec when left out
     assert.equal(body.request_uri_parameter_supported, false)
