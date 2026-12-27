@@ -1,6 +1,6 @@
 # Sign in with CKAuth: the developer guide (Beta)
 
-> **Not open to apps yet.** Sign in with CKAuth is switched off on `ckauth.chiragdev.com`: every address in this guide answers `404`. There is no way to register an app yourself, and nobody outside can ask for one yet. This guide is written ahead of the launch, so it can be followed and tested before anyone depends on it.
+> **Not open to apps yet.** Sign in with CKAuth is switched off on `ckauth.chiragdev.com`: every address in this guide answers `404`. There is no way to register an app yourself, and nobody outside can ask for one yet. This guide is written ahead of the launch, so it can be followed and tested before anyone depends on it. The state of the launch: [OIDC-LAUNCH.md](OIDC-LAUNCH.md).
 
 This guide is for a developer adding a "Sign in with CKAuth" button to their own app. CKAuth does the sign-in, asks the person what they agree to share, and tells your app who they are.
 
