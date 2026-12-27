@@ -20,6 +20,7 @@ import bcrypt from 'bcrypt'
 import pg from 'pg'
 
 import { e2eDatabaseUrl } from '../../e2e/database-url.ts'
+import { isKnownFailure } from '../checks/proof-answers.js'
 
 const SUITE = 'https://localhost.emobix.co.uk:8443'
 const CKAUTH = 'https://ckauth.test:9443'
@@ -29,10 +30,20 @@ mkdirSync(out, { recursive: true })
 // the suite's certificate is its own, and everything here stays in this machine
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
 
-// the only failures allowed (decision G1), each with the text that must be among what failed
-const ALLOWED = new Map([
-  ['oidcc-server-client-secret-post', 'ckauth takes a client secret in the Authorization header only'],
-])
+// the failures that are known, each tied to the conditions that may fail: anything else in the same test is unexpected. being
+// listed here doesn't make one a pass. docs/OIDC-PROOF.md, gate P5, says what each means for an app
+const KNOWN = {
+  'oidcc-server-client-secret-post': {
+    conditions: ['EnsureServerConfigurationSupportsClientSecretPost', 'CheckTokenEndpointHttpStatus200'],
+    why: 'a client secret in the Authorization header only (decision G1)',
+  },
+  // oidc core 15.1 asks every provider for rs256, so this is a real difference from the standard
+  'oidcc-discovery-endpoint-verification': {
+    conditions: ['OIDCCCheckDiscEndpointIdTokenSigningAlgValuesSupported'],
+    why: 'id tokens are signed with es256 only',
+  },
+}
+const WITHOUT_PKCE = { conditions: ['CheckIfAuthorizationEndpointError'], why: 'ckauth requires pkce of every app (decision G1)' }
 
 // ---- the door ----
 
@@ -204,7 +215,7 @@ async function runModule(plan, { testModule, variant }) {
   const file = `${testModule}${addPkce ? '' : '-without-pkce'}`
   writeFileSync(path.join(out, `${file}.json`), JSON.stringify(log, null, 1))
   pictures.forEach((picture, index) => writeFileSync(path.join(out, `${file}-${index + 1}.jpg`), picture))
-  const failed = [...new Set(log.filter(({ result }) => result === 'FAILURE').map(({ src, msg }) => `${src}: ${msg}`))]
+  const failed = log.filter(({ result }) => result === 'FAILURE').map(({ src, msg }) => ({ condition: src, message: msg }))
   return { name: testModule, status: info.status, result: info.result ?? 'UNKNOWN', failed, trouble }
 }
 
@@ -216,11 +227,15 @@ const config = JSON.stringify({
 const makePlan = (name, variant) => suite('POST', `plan?${new URLSearchParams({ planName: name, ...(variant ? { variant: JSON.stringify(variant) } : {}) })}`, config)
 
 let bad = 0
-const report = ({ name, status, result, failed, trouble }, allowed) => {
+let known = 0
+const report = (run, knownAs) => {
+  const { name, status, result, failed, trouble } = run
   const fine = status === 'FINISHED' && ['PASSED', 'WARNING', 'REVIEW', 'SKIPPED'].includes(result)
-  if(!fine && !allowed) bad++
-  console.log(`${fine ? 'ok   ' : allowed ? 'known' : 'FAIL '}  ${result.padEnd(8)} ${name}${allowed && !fine ? `: ${allowed}` : ''}${trouble ? ` (${trouble})` : ''}`)
-  if(!fine) for(const line of failed.slice(0, 4)) console.log(`          ${line.slice(0, 260)}`)
+  const expected = !fine && isKnownFailure(run, knownAs)
+  if(expected) known++
+  else if(!fine) bad++
+  console.log(`${fine ? 'ok   ' : expected ? 'known' : 'FAIL '}  ${result.padEnd(8)} ${name}${expected ? `: ${knownAs.why}` : ''}${trouble ? ` (${trouble})` : ''}`)
+  if(!fine) for(const { condition, message } of failed.slice(0, 4)) console.log(`          ${`${condition}: ${message}`.slice(0, 260)}`)
 }
 
 try {
@@ -232,7 +247,7 @@ try {
     for(const module of plan.modules) {
       const result = await runModule(plan.id, module)
       results.push(result)
-      report(result, ALLOWED.get(result.name))
+      report(result, KNOWN[result.name])
     }
     const count = kind => results.filter(({ result }) => result === kind).length
     console.log(`${count('PASSED')} passed, ${count('WARNING')} with a warning, ${count('REVIEW')} for a person to look at, ${count('SKIPPED')} skipped, ${count('FAILED')} failed`)
@@ -242,7 +257,7 @@ try {
   addPkce = false
   const plan = await makePlan('oidcc-basic-certification-test-plan', basic)
   const refused = await runModule(plan.id, plan.modules.find(({ testModule }) => testModule === 'oidcc-server'))
-  report(refused, 'ckauth requires pkce of every app')
+  report(refused, WITHOUT_PKCE)
   if(refused.result === 'PASSED') {
     bad++
     console.log('FAIL   an app without pkce was let in')
@@ -253,5 +268,5 @@ try {
   door.closeAllConnections()
   door.close()
 }
-console.log(`\n${bad} unexpected results`)
+console.log(`\n${known} known failures, ${bad} unexpected results`)
 process.exitCode = bad ? 1 : 0

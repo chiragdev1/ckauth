@@ -9,6 +9,7 @@ import { findOidcFlags, scopeOf } from './checks/oidc-flags.js'
 import { checkOidcProof } from './checks/oidc-proof.js'
 import { checkOidcRoutes } from './checks/oidc-routes.js'
 import { checkSecondFactorEnrolment } from './checks/second-factor.js'
+import { checkUnlimitedRoutes } from './checks/unlimited-routes.js'
 import { checkSpecs } from './checks/specs.js'
 import { breaks } from './proof/break-list.js'
 
@@ -146,6 +147,7 @@ if(limiterUses !== limiterUsesRead) failures.push(`routes.ts files use rateLimit
 // an empty side means a parser stopped matching (a renamed heading, a reformatted call), not that all is well
 if(!codeLimits.size || !docLimits.size) failures.push(`rate-limit check read ${codeLimits.size} limits from the code and ${docLimits.size} from docs/API.md: a parser no longer matches`)
 for(const entry of codeLimits) if(!docLimits.has(entry)) failures.push(`docs/API.md rate-limit table is missing or wrong for: ${entry} (limit/window/key from the code)`)
+failures.push(...checkUnlimitedRoutes(new Map(tracked.filter(name => /^src\/app\/[^/]+\/routes\.ts$/.test(name)).map(file => [file, readFileSync(file, 'utf8')]))))
 for(const entry of docLimits) if(!codeLimits.has(entry)) failures.push(`docs/API.md rate-limit table lists ${entry}, which the code doesn't have`)
 
 // docs/OIDC.md rule 27: no trusted, first-party or skip-consent flag, in the schema or in the code. the detector and

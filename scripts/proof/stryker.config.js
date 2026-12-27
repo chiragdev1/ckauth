@@ -6,7 +6,7 @@ import { readdirSync } from 'node:fs'
 
 // what drives the code of src/app/oauth and src/app/oidc. the quickest and closest first: a mutant dies at its first failure.
 // not the slow proofs, whose job is another one (races, generated input), nor those that count on the whole program's output
-const first = ['oidc-keys', 'oidc', 'app-addresses', 'oauth-token', 'oauth-authorize', 'oauth-consent', 'oauth-userinfo', 'oauth-revoke', 'oauth-logout', 'oauth-browser-apps', 'oauth-app-locks', 'admin-apps', 'connected-apps', 'oauth-schema']
+const first = ['oauth-edges', 'oidc-keys', 'oidc', 'app-addresses', 'oauth-token', 'oauth-authorize', 'oauth-consent', 'oauth-userinfo', 'oauth-revoke', 'oauth-logout', 'oauth-browser-apps', 'oauth-app-locks', 'admin-apps', 'connected-apps', 'oauth-schema']
 const files = first.map(name => `test/${name}.test.ts`)
 const present = new Set(readdirSync(new URL('../../test/', import.meta.url)))
 for(const name of first) if(!present.has(`${name}.test.ts`)) throw new Error(`stryker.config: no test/${name}.test.ts`)
