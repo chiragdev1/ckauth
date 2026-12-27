@@ -15,7 +15,8 @@ KEEP_MINUTES=$((KEEP_DAYS * 1440 - 720))
 APP_DIR=${APP_DIR:-/opt/ckauth}
 BACKUP_DIR="$APP_DIR/backups"
 OFFSITE_ENV="$APP_DIR/backup.env"
-FILE="$BACKUP_DIR/ckauth-$(date +%F-%H%M).sql.gz"
+# utc, like the database's times: restoring compares the two (docs/DEPLOYMENT.md, "Restoring a backup")
+FILE="$BACKUP_DIR/ckauth-$(date -u +%F-%H%M).sql.gz"
 
 LOCAL_ONLY=
 case "${1:-}" in

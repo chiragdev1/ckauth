@@ -12,6 +12,9 @@ begin;
 
 create temporary table repair (step int, what text, n bigint) on commit drop;
 
+-- how each app stood in the backup, before this file switches them off
+create temporary table apps_before on commit drop as select id, status from oauth_clients;
+
 with gone as (delete from oauth_requests returning 1)
   insert into repair select 1, 'waiting sign-ins deleted', count(*) from gone;
 with gone as (delete from oauth_codes returning 1)
@@ -25,5 +28,10 @@ with off as (update oauth_clients set status = 'disabled', updated_at = now() wh
 
 select what, n from repair order by step;
 
--- check each of these on /admin/apps before switching it on. apps registered after the backup aren't here at all
-select name as app, id as client_id, status from oauth_clients order by name;
+-- check each of these on /admin/apps before switching it on. apps registered after the backup aren't here at all.
+-- a secret replaced after the backup works again, a leaked one included, and nothing here can tell which: give every
+-- app that has one a new secret. 'was' is how it stood in the backup: leave a disabled one off
+select c.name as app, c.id as client_id, b.status::text as was, c.status::text as now,
+  case when c.type = 'confidential' then 'renew the secret with "Not at all" first' else 'it has no secret' end as before_switching_on
+from oauth_clients c join apps_before b on b.id = c.id
+order by c.name;

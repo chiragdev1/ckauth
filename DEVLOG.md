@@ -740,6 +740,7 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Reporting security problems:** [SECURITY.md](SECURITY.md) and `/.well-known/security.txt`, with a repo check that fails when the file's expiry date is near or too far off.
 - **Runbooks** (written steps for a bad moment) in [DEPLOYMENT.md](docs/DEPLOYMENT.md), none practised yet.
 - **A restore no longer brings things back:** two SQL files withdraw again the permissions people had withdrawn and switch off apps changed since the backup. They're tested from the files.
+- **Fixed after an independent review of the restore steps:** the repair now shows how each app stood in the backup, so one that was already off stays off, and counts the events it worked from. With the events lost, every app's secret is renewed. Backup files are now named by the time in UTC, which is what the restore steps compare.
 - **The launch page,** [docs/OIDC-LAUNCH.md](docs/OIDC-LAUNCH.md): the checklist, the wording for the Privacy Policy and Terms (not applied: the pages describe only what's live), the alerts and the five steps.
 
 ---

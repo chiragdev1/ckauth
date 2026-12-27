@@ -65,6 +65,9 @@ test('with the events: codes and waiting sign-ins go, withdrawn permissions go a
   const changed = await Promise.all(['Registered', 'Updated', 'Rotated', 'Disabled', 'Enabled'].map((name) => insertApp(name)))
   const rotated = await connected('Renewed')
   const untouched = await connected('Untouched')
+  // switched off before the backup: one is only edited afterwards, the other is switched on again
+  const offBefore = await insertApp('Off', {status: 'disabled'})
+  const onAgain = await insertApp('Again', {status: 'disabled'})
   // another person allows the same app as the one who disconnected it: theirs stays
   const other = await person()
   const otherTokens = await connect(other.browser, withdrawn.app)
@@ -82,6 +85,8 @@ test('with the events: codes and waiting sign-ins go, withdrawn permissions go a
   await event('app_secret_rotated', AFTER, {clientId: rotated.app.id, name: 'Renewed', overlapHours: 0})
   const lost = '0b7e3a52-55a3-4a53-9a43-6d9f0f6f6f6f'
   await event('app_registered', AFTER, {clientId: lost, name: 'Made after the backup'})
+  await event('app_updated', AFTER, {clientId: offBefore.id, name: 'Off', previousName: 'Older'})
+  await event('app_enabled', AFTER, {clientId: onAgain.id, name: 'Again'})
 
   const before = {
     events: await events(),
@@ -94,6 +99,9 @@ test('with the events: codes and waiting sign-ins go, withdrawn permissions go a
   const {counts, lists} = await runRepair('after-restore-oidc.sql', BACKUP)
 
   assert.deepEqual(counts, {
+    // eleven app events, one revocation and one consent_granted at or after the backup's time, and what the app's own
+    // sign-ins above recorded
+    'events found since the backup': before.events.filter((row) => row.createdAt >= new Date(`${BACKUP}Z`)).length,
     'waiting sign-ins deleted': 3, 'sign-in codes deleted': 7, 'refresh tokens deleted': 4,
     'permissions withdrawn again': 1, 'permissions kept, under a new ID': 3, 'apps switched off': 6,
   })
@@ -134,26 +142,37 @@ test('with the events: codes and waiting sign-ins go, withdrawn permissions go a
   assert.ok((await authorize(withdrawn.browser, withdrawn.app)).request)
 
   // the list to check by hand: every app with an event, the one the backup doesn't know included
-  assert.deepEqual([...new Set(lists.map((row) => row.client_id))].sort(), [...changed.map((app) => app.id), rotated.app.id, lost].sort())
+  assert.deepEqual([...new Set(lists.map((row) => row.client_id))].sort(), [...changed.map((app) => app.id), rotated.app.id, lost, offBefore.id, onAgain.id].sort())
+  // and how each stood in the backup, which the repair's own switch-off would otherwise hide
+  const was = Object.fromEntries(lists.map((row) => [row.client_id, row.was]))
+  assert.deepEqual([was[rotated.app.id], was[offBefore.id], was[onAgain.id], was[lost]], ['active', 'disabled', 'disabled', null])
+  assert.equal(await statusOf(offBefore), 'disabled')
+  assert.equal(await statusOf(onAgain), 'disabled')
   assert.equal(lists.find((row) => row.client_id === lost)!.now, 'NOT in the backup: register it again')
 })
 
 test('the events are lost: every permission goes and every app is switched off', async () => {
   const shop = await connected('Shop')
   const notes = await connected('Notes')
+  await insertApp('Off', {status: 'disabled'})
+  await insertApp('Phone', {type: 'public'})
   await event('sign_in', AFTER, {})
   const before = {events: await events(), users: await db.select().from(usersTable), subjects: await db.select().from(oauthSubjectsTable)}
 
   const {counts, lists} = await runRepair('after-restore-oidc-no-events.sql')
 
-  assert.deepEqual(counts, {'waiting sign-ins deleted': 2, 'sign-in codes deleted': 4, 'refresh tokens deleted': 2, 'permissions withdrawn': 2, 'apps switched off': 2})
+  assert.deepEqual(counts, {'waiting sign-ins deleted': 2, 'sign-in codes deleted': 4, 'refresh tokens deleted': 2, 'permissions withdrawn': 2, 'apps switched off': 3})
   for(const {app, tokens} of [shop, notes]) {
     assert.deepEqual(await heldBy(app), {requests: [], unusedCodes: [], consents: [], tokens: []})
     assert.equal(await statusOf(app), 'disabled')
     assert.equal(await userinfo(tokens.accessToken), 401)
     assert.equal((await refresh(app, tokens.refreshToken)).body.error, 'invalid_client')
   }
-  assert.deepEqual(lists.map((row) => row.app), ['Notes', 'Shop'])
+  // a secret replaced after the backup is back, and nobody can tell which: every app with a secret gets a new one
+  const renew = 'renew the secret with "Not at all" first'
+  assert.deepEqual(lists.map((row) => [row.app, row.was, row.before_switching_on]), [
+    ['Notes', 'active', renew], ['Off', 'disabled', renew], ['Phone', 'active', 'it has no secret'], ['Shop', 'active', renew],
+  ])
   assert.deepEqual(await db.select().from(usersTable), before.users)
   assert.deepEqual(await db.select().from(oauthSubjectsTable), before.subjects)
   assert.deepEqual(await events(), before.events)
@@ -167,6 +186,16 @@ test('without the backup\'s time, the file stops and changes nothing', async () 
 
   assert.deepEqual(await heldBy(shop.app), before)
   assert.equal(await userinfo(shop.tokens.accessToken), 200)
+})
+
+test('a wrong date finds no events, and the count says so', async () => {
+  const shop = await connected('Shop')
+  await event('consent_revoked', AFTER, {clientId: shop.app.id, reason: 'user'}, shop.user.id)
+
+  const {counts} = await runRepair('after-restore-oidc.sql', '2099-01-01 00:00')
+
+  assert.equal(counts['events found since the backup'], 0)
+  assert.equal(counts['permissions withdrawn again'], 0)
 })
 
 test('neither file commits: the person reads the counts first', () => {

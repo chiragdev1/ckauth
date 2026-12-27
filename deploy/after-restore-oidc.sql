@@ -9,6 +9,8 @@
 --   set ckauth.restored_to = '2026-12-14 02:30';
 --   \i /tmp/after-restore-oidc.sql
 -- it opens one transaction and doesn't close it. read the counts, then type commit; (or rollback;)
+-- 'events found since the backup' at 0 isn't normal: roll back, and check the events were put back and the date is right.
+-- once committed, don't run it again: 'was' would show this file's own switch-off instead of the backup's
 --
 -- it only reads audit_events
 
@@ -21,6 +23,11 @@ create temporary table repair (step int, what text, n bigint) on commit drop;
 create temporary table since_backup on commit drop as
   select action, target_id, details, created_at from audit_events
   where created_at >= current_setting('ckauth.restored_to')::timestamp;
+
+insert into repair select 0, 'events found since the backup', count(*) from since_backup;
+
+-- how each app stood in the backup, before this file switches any off
+create temporary table apps_before on commit drop as select id, status from oauth_clients;
 
 -- sign-ins that were half way through: none of them can be trusted, and each would have run out long ago anyway
 with gone as (delete from oauth_requests returning 1)
@@ -54,11 +61,14 @@ with off as (
 
 select what, n from repair order by step;
 
--- check each of these apps on /admin/apps before switching it on, and make the changes listed here again
+-- check each of these apps on /admin/apps before switching it on, and make the changes listed here again. 'was' is how
+-- it stood in the backup: one that was disabled then stays off, unless a later app_enabled is listed
 select coalesce(c.name, e.details->>'name') as app, e.details->>'clientId' as client_id,
+  b.status::text as was,
   case when c.id is null then 'NOT in the backup: register it again' else c.status::text end as now,
   e.created_at, e.action, e.details - 'clientId' - 'name' as changes
 from since_backup e
 left join oauth_clients c on c.id = (e.details->>'clientId')::uuid
+left join apps_before b on b.id = c.id
 where e.action in ('app_registered', 'app_updated', 'app_secret_rotated', 'app_disabled', 'app_enabled')
 order by app, client_id, e.created_at;

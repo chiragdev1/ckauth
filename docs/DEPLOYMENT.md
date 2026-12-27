@@ -898,11 +898,13 @@ docker compose stop api                               #    nobody writes from he
 
 `--local-only` matters: without it, a damaged or empty database would become the newest off-site copy.
 
-**3. Save what happened since that backup,** from the activity log. Use the date and time in the file's name (UTC):
+**3. Save what happened since that backup,** from the activity log. Use the date and time in the file's name, which `backup.sh` writes in UTC (the time zone the database keeps):
 
 ```bash
 docker compose exec -T db psql -U ckauth -c "copy (select * from audit_events where created_at >= '2026-12-14 02:30') to stdout" > ~/events-since.tsv
 ```
+
+> **Older files.** A backup made before `backup.sh` began naming files in UTC (the change of 27 Dec 2026) is named in the server's own time zone. `date -u -r backups/<file> '+%F %H:%M'` prints when the file was written, in UTC: use a time one minute earlier.
 
 If the database is already lost, skip steps 3 and 6, but after step 5 still sign everyone out: `docker compose exec -T db psql -U ckauth -c 'truncate sessions, oauth_refresh_tokens'`. Deletions since the last backup are then unknown, so check your inbox for people who asked.
 
@@ -935,7 +937,7 @@ SQL
 
 The last query lists changes to redo by hand: roles and second factors with `manage-users` ([Admins](#admins)), and people whose email address went back to the old one. Accounts created since the backup are gone; those people sign up again.
 
-**6b. Repair Sign in with CKAuth.** Do this every time, even while it's switched off: a backup also brings back permissions people withdrew, apps you switched off, addresses you removed and old client secrets. With no apps registered, every count is 0.
+**6b. Repair Sign in with CKAuth.** Do this every time, even while it's switched off: a backup also brings back permissions people withdrew, apps you switched off, addresses you removed and old client secrets. With no apps registered, every count but the first is 0.
 
 The file does this in one transaction:
 
@@ -958,9 +960,13 @@ set ckauth.restored_to = '2026-12-14 02:30';
 \i /tmp/after-restore-oidc.sql
 ```
 
-It prints how many rows each part changed, and the list of apps to check, and then **waits**: nothing is saved yet. Read the counts, copy the list somewhere, and type `commit;` to keep the changes, or `rollback;` to undo them. Then `\q`.
+It prints how many rows each part changed, and the list of apps to check, and then **waits**: nothing is saved yet.
 
-**If the events are lost** (you skipped step 3), nobody can tell which permissions were withdrawn. Copy and run `after-restore-oidc-no-events.sql` instead, without the `set` line. It withdraws **every** permission and switches **every** app off: people are asked once more, which is better than sharing against their wishes.
+The first count, **events found since the backup**, is how much of the activity log it had to work from. **0 isn't a normal result:** type `rollback;`, then check that step 3's file isn't empty (`wc -l ~/events-since.tsv`), that step 6 ran without an error, and that the date is right.
+
+Otherwise read the counts, copy the list somewhere, and type `commit;` to keep the changes, or `rollback;` to undo them. Then `\q`. Once committed, don't run the file again: the list's `was` column would show the file's own switch-off instead of how each app stood.
+
+**If the events are lost** (you skipped step 3), nobody can tell which permissions were withdrawn. Copy and run `after-restore-oidc-no-events.sql` instead, without the `set` line. It withdraws **every** permission and switches **every** app off: people are asked once more, which is better than sharing against their wishes. A secret replaced after the backup is back too, so **every app that has a secret needs a new one** before it's switched on (step 8).
 
 **7. Back online:**
 
@@ -973,11 +979,22 @@ rm ~/events-since.tsv                                 # it holds personal data
 
 1. Compare the app with the changes in the list, and make them again: a removed address, a removed permission type (a **scope**), an old name. Removing a scope also takes it out of what everyone allowed. If a scope was removed and later added back, remove it, save, then add it again.
 2. **Give it a new secret** with **Not at all** if the app has one and the list shows `app_secret_rotated`: the restored secret is the old one, and the one its owner holds no longer works.
-3. Switch it on, unless its latest entry is `app_disabled`.
+3. Decide whether it goes on. The list's `was` column is how the app stood in the backup:
+
+   | The latest `app_disabled` or `app_enabled` listed | `was` | Then |
+   |---|---|---|
+   | `app_disabled` | either | Leave it off |
+   | `app_enabled` | either | Switch it on |
+   | neither | `active` | Switch it on |
+   | neither | `disabled` | **Leave it off:** it was switched off before the backup |
 
 An app marked **NOT in the backup** has to be registered again. It gets a new client ID, so its owner changes their settings. People keep the same ID (`sub`) at a website on the same host, if they had signed in to it before the backup. Anyone who first signed in after the backup, and everyone using an app installed on a device, gets a new `sub`: to the app they look like new users.
 
-After the lost-events file, check every app this way before switching it on, using the app owner's own record of its settings.
+**After the lost-events file** there's no list of changes, so for every app:
+
+1. **Renew its secret with Not at all before switching it on,** if it has one, whether or not anyone remembers renewing it: a secret replaced after the backup works again, a leaked one included.
+2. Check its addresses and scopes against its owner's own record.
+3. Leave it off if `was` is `disabled`, or if you remember switching it off since the backup.
 
 **To restore from the off-site copy** (the server was lost, or its dumps are damaged), fetch a copy first, then follow the steps above. On a new server, first do step 10's item 2 with the **saved** password, and never run `restic init` again:
 
@@ -988,7 +1005,17 @@ install -d -m 700 ~/ckauth-restore
 mv ~/ckauth-restore/opt/ckauth/backups/*.sql.gz /opt/ckauth/backups/
 ```
 
-Choose by date, from **before** the problem: `latest` may be a copy of the damage. The copy also holds that night's `.env` and `api.env`, in `~/ckauth-restore/opt/ckauth/`; on a new server, move them to `/opt/ckauth/`. Before starting the API, check the Sign in with CKAuth lines in `api.env`: if the signing key was changed since that night, put today's key from your password manager in `OIDC_SIGNING_KEY` (an old key may be the leaked one), and check `OIDC_ENABLED` is what you want. Then delete `~/ckauth-restore`: it holds secrets.
+Choose by date, from **before** the problem: `latest` may be a copy of the damage. The copy also holds that night's `.env` and `api.env`, in `~/ckauth-restore/opt/ckauth/`; on a new server, move them to `/opt/ckauth/`. Then delete `~/ckauth-restore`: it holds secrets.
+
+**Before starting the API with those files, check what an old copy brings back.** Anything changed since that night, above all because it leaked, must be today's value again:
+
+| Setting | What an old value does |
+|---|---|
+| `OIDC_SIGNING_KEY` | Signs with a key you've replaced, perhaps the leaked one. Put today's key from your password manager |
+| `OIDC_EXTRA_PUBLIC_KEYS` | Publishes and accepts a retired or leaked key again. Set what belongs there today, usually nothing |
+| `ACCESS_TOKEN_SECRET_KEY`, `REFRESH_TOKEN_SECRET_KEY`, `TOTP_ENCRYPTION_KEY`, `RESEND_API_KEY`, `IMAGEKIT_PRIVATE_KEY` (in `api.env`), `POSTGRES_PASSWORD`, `API_DB_PASSWORD` (in `.env`) | Brings a replaced secret back. If it was replaced because it leaked, replace it again ([Rotating secrets](#rotating-secrets)) |
+| `OIDC_ENABLED` | Sign in with CKAuth may come back on, or off |
+| `API_TAG`, `WEB_TAG` (in `.env`) | The API and web app of that night, not today's |
 
 **Every quarter, prove a restore works.** Fetch an off-site copy as above, load it into a throwaway database, and count the users. Production isn't touched:
 
