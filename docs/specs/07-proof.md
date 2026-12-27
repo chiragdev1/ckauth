@@ -50,6 +50,9 @@ any blocker is red, any blocker was skipped, or a result can't be reproduced fro
 - **An exception for a whole file hides the next fault in it.** Scanner findings are explained by exact number, a known conformance failure by the one condition that fails, and every route without a rate limit is listed by name.
 - **Read the plan before promising to pass it.** G1 allowed two causes for a failed conformance test. There is a third: OpenID Connect asks every provider for RS256. Only running the suite showed it.
 - **A refused request isn't always the safe answer.** `max_age=` with nothing after it was refused as malformed; the standard says it means "not sent", and some libraries send it.
+- **A check has other doors.** The list of routes without a rate limit could be passed by a `use()`, a router from another file, a limiter in a comment or after the handler, or a second router borrowing an excuse. Each now has a test.
+- **A pull request is judged on its own lines.** On one, CodeQL looks only at what changed unless told otherwise, so exact counts of the whole code could never match there.
+- **A test nothing runs goes stale.** The browser tests ran only on the author's machine. `proof.yml` now runs them.
 - **"Undefined" is a word.** Most harmless mutants were a pattern reading `undefined` as nine letters. Where the pattern would have let them through, that was a real gap.
 
 ## Where the questions led

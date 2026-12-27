@@ -436,7 +436,8 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
 `log-search.js`, `stryker.config.js` + `mutation-score.js` + `survivors.js` (a surviving change is killed or explained; `STRICT` files),
 `codeql.js` (counts the SARIF files the analyze step writes, not GitHub's alert list; the job turns diff-informed analysis
 off, or a pull request is judged on its changed lines only), `zap.js`, `site.js` (the built app behind the real Caddy files), `conformance.js`. Big counts by env: `RACE_ROUNDS`, `FUZZ_CASES`,
-`TEST_LOG_LEVEL`. `perf.yml` weekly → `scripts/perf/`.
+`TEST_LOG_LEVEL`. Its `e2e` jobs are the only CI run of the browser suite, one per Playwright project (text report only on
+failure, never traces). `perf.yml` weekly → `scripts/perf/`.
 
 ## 8. Docs map
 

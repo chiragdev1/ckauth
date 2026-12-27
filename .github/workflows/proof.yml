@@ -10,6 +10,7 @@ on:
       - frontend/**
       - test/**
       - e2e/**
+      - playwright.config.ts
       - drizzle/**
       - scripts/**
       - tsconfig.json
@@ -341,4 +342,46 @@ jobs:
         with:
           name: conformance-results
           path: conformance-results
+          if-no-files-found: ignore
+
+  # the whole browser suite, one browser setup to a job, as no other workflow runs it (P4). every setting and secret it uses
+  # is a throwaway one, set by e2e/start-api.ts
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { project: chromium, browser: chromium }
+          - { project: firefox, browser: firefox }
+          - { project: webkit, browser: webkit }
+          - { project: phone, browser: chromium }
+    services: *postgres
+    env:
+      E2E_DATABASE_URL: postgres://postgres:postgres@localhost:5432/ckauth_e2e
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
+      # the list reporter only: the html one would carry the traces, which can hold tokens
+      - name: Run the browser tests
+        run: |
+          set -o pipefail
+          pnpm e2e --project=${{ matrix.project }} --reporter=list 2>&1 | tee e2e-report.txt
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-report-${{ matrix.project }}
+          path: e2e-report.txt
           if-no-files-found: ignore
