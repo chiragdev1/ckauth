@@ -36,7 +36,7 @@ env:
 jobs:
   # each security rule taken out of the code, one at a time: the test named for it must fail
   rules:
-    if: ${{ !contains(github.event.head_commit.message, 'Proof-jobs: scans') }}
+    if: ${{ !contains(github.event.head_commit.message, 'Proof-jobs=scans') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -79,7 +79,7 @@ jobs:
 
   # every pair of actions that fight over the same rows, 100 rounds each, and in the worst order (P7)
   races:
-    if: ${{ !contains(github.event.head_commit.message, 'Proof-jobs: scans') }}
+    if: ${{ !contains(github.event.head_commit.message, 'Proof-jobs=scans') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     services: *postgres
@@ -99,7 +99,7 @@ jobs:
 
   # 10,000 generated cases for each property (P8)
   generated:
-    if: ${{ !contains(github.event.head_commit.message, 'Proof-jobs: scans') }}
+    if: ${{ !contains(github.event.head_commit.message, 'Proof-jobs=scans') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services: *postgres
@@ -119,7 +119,7 @@ jobs:
 
   # every line the whole test run logs, searched for secrets and emails (P14)
   logs:
-    if: ${{ !contains(github.event.head_commit.message, 'Proof-jobs: scans') }}
+    if: ${{ !contains(github.event.head_commit.message, 'Proof-jobs=scans') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services: *postgres
@@ -137,7 +137,7 @@ jobs:
 
   # the code changed in thousands of small ways, one at a time: a change no test notices is a rule nobody checks (P9)
   mutate:
-    if: ${{ !contains(github.event.head_commit.message, 'Proof-jobs: scans') }}
+    if: ${{ !contains(github.event.head_commit.message, 'Proof-jobs=scans') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
