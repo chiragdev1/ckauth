@@ -41,7 +41,11 @@ for(const { file, start, from, replacement, mutatorName, strict } of unexplained
 }
 const stale = explained.filter((_, index) => !used.has(index))
 for(const { file, line } of stale) console.log(`FAIL  survivors.js explains one that no longer survives: ${file}: ${line}`)
-const absent = STRICT.filter(file => !seen.has(file))
+// every file must have been changed somewhere: a part that crashed leaves none of its own
+const all = ['src/app/oauth', 'src/app/oidc'].flatMap(dir => readdirSync(dir).filter(name => name.endsWith('.ts')).map(name => `${dir}/${name}`))
+  // a list in "as const", which stryker leaves alone
+  .filter(file => file !== 'src/app/oidc/constants.ts')
+const absent = [...all, ...STRICT.filter(file => !all.includes(file))].filter(file => !seen.has(file))
 for(const file of absent) console.log(`FAIL  ${file} was not mutated`)
 const failed = unexplained.filter(({ strict }) => strict).length + stale.length + absent.length
 console.log(`${counts.caught} of ${total} changes caught (${score.toFixed(1)}%), ${counts.survived} survived: ${counts.survived - unexplained.length} explained, ${unexplained.length} not, ${unexplained.filter(({ strict }) => strict).length} of those in a file where each must be`)

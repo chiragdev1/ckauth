@@ -143,7 +143,7 @@ export class OauthRequestsController {
 
     // another account signed in, in another tab, since the screen was shown: this yes was to sharing someone else's name and
     // email. show the screen again, with the person who is here now
-    if(allow && account !== undefined && account !== session.userId) {
+    if(allow && account !== session.userId) {
       return ApiResponse.ok(res, 'Consent needed', {redirectTo: consentUrl(key.id)})
     }
 

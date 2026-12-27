@@ -5,7 +5,7 @@ import { and, eq, sql } from 'drizzle-orm'
 
 import { db } from '../src/db/index.js'
 import { auditEventsTable, oauthClientsTable, oauthCodesTable, oauthConsentsTable, oauthRefreshTokensTable, oauthRequestsTable } from '../src/db/schema.js'
-import { Client, createUser, lastMailTo, resetDatabase, sha256, signIn, startApp, tokenFrom } from './helpers.js'
+import { allowRequest, Client, createUser, lastMailTo, resetDatabase, sha256, signIn, startApp, tokenFrom } from './helpers.js'
 
 // POST /oauth/revoke (rfc 7009; docs/OIDC.md, step 9; rules 8, 16, 23, 24), and the apps a password change or reset cuts
 // off (rule 18). negative cases first, each checking what was left behind. the races hold a row lock of their own and
@@ -322,7 +322,7 @@ describe('a password change or reset cuts off every app (rule 18)', () => {
     await db.transaction(async (tx) => {
       // Allow has checked its session, and waits here for its pending request
       await tx.select().from(oauthRequestsTable).where(eq(oauthRequestsTable.id, screen.id)).for('update')
-      allowing = screen.browser.post(`/oauth/requests/${screen.id}/consent`, {allow: true})
+      allowing = allowRequest(screen.browser, screen.id)
       await untilBlocked(1)
       changing = owner.post('/auth/change-password', {currentPassword: screen.user.password, newPassword: NEW_PASSWORD})
       // either it finishes, or it waits for the Allow
@@ -345,7 +345,7 @@ describe('a password change or reset cuts off every app (rule 18)', () => {
       await tx.select().from(oauthConsentsTable).where(and(eq(oauthConsentsTable.userId, screen.user.id), eq(oauthConsentsTable.clientId, other))).for('update')
       changing = owner.post('/auth/change-password', {currentPassword: screen.user.password, newPassword: NEW_PASSWORD})
       await untilBlocked(1)
-      allowing = screen.browser.post(`/oauth/requests/${screen.id}/consent`, {allow: true})
+      allowing = allowRequest(screen.browser, screen.id)
       await Promise.race([allowing, untilBlocked(2)])
     })
     assert.equal((await changing!).status, 200)

@@ -8,7 +8,7 @@ import { db } from '../src/db/index.js'
 import { auditEventsTable, oauthClientsTable, oauthCodesTable, oauthConsentsTable, oauthRequestsTable, sessionsTable } from '../src/db/schema.js'
 import { sessionOf } from '../src/app/oauth/browser.js'
 import { holdApp, issueCode } from '../src/app/oauth/grant.js'
-import { Client, createUser, resetDatabase, sha256, signIn, startApp } from './helpers.js'
+import { allowRequest, Client, createUser, resetDatabase, sha256, signIn, startApp } from './helpers.js'
 
 // the pending /authorize request after sign-in: GET /oauth/requests/:id, POST …/continue and POST …/consent
 // (docs/OIDC.md, steps 3–5, rules 10, 11, 20–22, 24, 29). the negative cases come first, and each checks what was left
@@ -90,13 +90,13 @@ describe('the pending request belongs to this browser, this session and this mom
     const stranger = new Client(baseUrl)
     await assertRefused(await stranger.get(`/oauth/requests/${id}`), 401)
     await assertRefused(await stranger.post(`/oauth/requests/${id}/continue`), 401)
-    await assertRefused(await stranger.post(`/oauth/requests/${id}/consent`, {allow: true}), 401)
+    await assertRefused(await allowRequest(stranger, id), 401)
   })
 
   test('a malformed, unknown or empty id is a 404 with the same message', async () => {
     const {browser} = await consentStart()
     for(const id of ['not-a-uuid', crypto.randomUUID(), 'ABCDEF00-0000-4000-8000-000000000000', `${crypto.randomUUID()}x`]) {
-      for(const result of [await browser.get(`/oauth/requests/${id}`), await browser.post(`/oauth/requests/${id}/consent`, {allow: true}), await browser.post(`/oauth/requests/${id}/continue`)]) {
+      for(const result of [await browser.get(`/oauth/requests/${id}`), await allowRequest(browser, id), await browser.post(`/oauth/requests/${id}/continue`)]) {
         assert.equal(result.body?.message, NOT_FOUND, id)
         await assertRefused(result, 404)
       }
@@ -111,7 +111,7 @@ describe('the pending request belongs to this browser, this session and this mom
     await otherDevice.navigate(authorizePath(clientId))
     assert.ok(otherDevice.cookie('oauth_binding'))
     await assertRefused(await otherDevice.get(`/oauth/requests/${id}`), 404, 2)
-    await assertRefused(await otherDevice.post(`/oauth/requests/${id}/consent`, {allow: true}), 404, 2)
+    await assertRefused(await allowRequest(otherDevice, id), 404, 2)
     await assertRefused(await otherDevice.post(`/oauth/requests/${id}/continue`), 404, 2)
   })
 
@@ -123,13 +123,13 @@ describe('the pending request belongs to this browser, this session and this mom
     const victim = await signIn(baseUrl, await createUser())
     await victim.navigate(authorizePath(clientId, {state: 'victim'}))
     assert.notEqual(victim.cookie('oauth_binding'), attacker.cookie('oauth_binding'))
-    await assertRefused(await victim.post(`/oauth/requests/${id}/consent`, {allow: true}), 404, 2)
+    await assertRefused(await allowRequest(victim, id), 404, 2)
   })
 
   test('a forged or missing binding cookie is a 404', async () => {
     const {browser, id} = await consentStart()
     browser.setCookie('oauth_binding', 'f'.repeat(64))
-    await assertRefused(await browser.post(`/oauth/requests/${id}/consent`, {allow: true}), 404)
+    await assertRefused(await allowRequest(browser, id), 404)
     browser.setCookie('oauth_binding', 'not hex')
     await assertRefused(await browser.get(`/oauth/requests/${id}`), 404)
   })
@@ -138,7 +138,7 @@ describe('the pending request belongs to this browser, this session and this mom
     const {browser, id} = await consentStart()
     await db.update(oauthRequestsTable).set({createdAt: sql`now() - interval '10 minutes'`, expiresAt: sql`now() - interval '1 second'`})
     await assertRefused(await browser.get(`/oauth/requests/${id}`), 404)
-    await assertRefused(await browser.post(`/oauth/requests/${id}/consent`, {allow: true}), 404)
+    await assertRefused(await allowRequest(browser, id), 404)
     await assertRefused(await browser.post(`/oauth/requests/${id}/continue`), 404)
   })
 
@@ -146,7 +146,7 @@ describe('the pending request belongs to this browser, this session and this mom
     const {browser, id, clientId} = await consentStart()
     await db.update(oauthClientsTable).set({status: 'disabled'}).where(eq(oauthClientsTable.id, clientId))
     await assertRefused(await browser.get(`/oauth/requests/${id}`), 404)
-    await assertRefused(await browser.post(`/oauth/requests/${id}/consent`, {allow: true}), 404)
+    await assertRefused(await allowRequest(browser, id), 404)
     await assertRefused(await browser.post(`/oauth/requests/${id}/continue`), 404)
   })
 
@@ -163,7 +163,7 @@ describe('the pending request belongs to this browser, this session and this mom
   test('a device signed out since it loaded the screen is refused', async () => {
     const {browser, id, user} = await consentStart()
     await db.delete(sessionsTable).where(eq(sessionsTable.userId, user.id))
-    await assertRefused(await browser.post(`/oauth/requests/${id}/consent`, {allow: true}), 401)
+    await assertRefused(await allowRequest(browser, id), 401)
   })
 })
 
@@ -172,11 +172,11 @@ describe('allow is a same-origin json post (rule 11)', () => {
     const {browser, id} = await consentStart()
     for(const headers of [{'sec-fetch-site': 'same-site'}, {'sec-fetch-site': 'cross-site'}, {origin: 'https://evil.chiragdev.com'}]) {
       browser.browserHeaders = headers
-      await assertRefused(await browser.post(`/oauth/requests/${id}/consent`, {allow: true}), 403)
+      await assertRefused(await allowRequest(browser, id), 403)
       await assertRefused(await browser.post(`/oauth/requests/${id}/continue`), 403)
     }
     browser.browserHeaders = {'sec-fetch-site': 'same-origin'}
-    assert.equal((await browser.post(`/oauth/requests/${id}/consent`, {allow: true})).status, 200)
+    assert.equal((await allowRequest(browser, id)).status, 200)
   })
 
   test('a form body is not parsed, so an html form on another site can\'t answer', async () => {
@@ -189,9 +189,9 @@ describe('allow is a same-origin json post (rule 11)', () => {
   })
 
   test('the answer is allow and the account shown: nothing else can ride along', async () => {
-    const {browser, id} = await consentStart()
-    for(const body of [undefined, {}, {allow: 'true'}, {allow: 1}, {allow: null}, {allow: true, scopes: ['openid', 'profile']},
-      {allow: true, redirectUri: 'https://evil.test/cb'}, {allow: true, userId: crypto.randomUUID()}, [true]]) {
+    const {browser, id, user} = await consentStart()
+    for(const body of [undefined, {}, {allow: 'true'}, {allow: 1}, {allow: null}, {allow: true}, {allow: true, account: user.id, scopes: ['openid', 'profile']},
+      {allow: true, account: user.id, redirectUri: 'https://evil.test/cb'}, {allow: true, account: user.id, userId: user.id}, [true]]) {
       await assertRefused(await browser.post(`/oauth/requests/${id}/consent`, body), 400)
     }
   })
@@ -236,7 +236,7 @@ describe('GET /oauth/requests/:id: what the consent screen shows', () => {
 describe('POST /oauth/requests/:id/consent', () => {
   test('allow: one code for the request as /authorize stored it, the consent saved, an event, and the request used up', async () => {
     const {browser, id, user, clientId} = await consentStart({scope: 'openid email profile'})
-    const result = await browser.post(`/oauth/requests/${id}/consent`, {allow: true})
+    const result = await allowRequest(browser, id)
     assert.equal(result.status, 200)
     assert.equal(result.headers.get('cache-control'), 'no-store')
 
@@ -270,10 +270,10 @@ describe('POST /oauth/requests/:id/consent', () => {
   })
 
   test('works once: a second answer, either way, finds nothing', async () => {
-    const {browser, id} = await consentStart()
-    assert.equal((await browser.post(`/oauth/requests/${id}/consent`, {allow: true})).status, 200)
+    const {browser, id, user} = await consentStart()
+    assert.equal((await allowRequest(browser, id)).status, 200)
     for(const allow of [true, false]) {
-      const again = await browser.post(`/oauth/requests/${id}/consent`, {allow})
+      const again = await browser.post(`/oauth/requests/${id}/consent`, {allow, account: user.id})
       assert.equal(again.status, 404)
     }
     assert.equal((await rows()).codes.length, 1)
@@ -281,7 +281,7 @@ describe('POST /oauth/requests/:id/consent', () => {
 
   test('two answers racing for the same request: exactly one wins', async () => {
     const {browser, id} = await consentStart()
-    const results = await Promise.all(Array.from({length: 8}, () => browser.clone().post(`/oauth/requests/${id}/consent`, {allow: true})))
+    const results = await Promise.all(Array.from({length: 8}, () => allowRequest(browser.clone(), id)))
     assert.deepEqual(results.map((result) => result.status).sort(), [200, 404, 404, 404, 404, 404, 404, 404])
     const {codes, consents, events} = await rows()
     assert.equal(codes.length, 1)
@@ -308,7 +308,7 @@ describe('POST /oauth/requests/:id/consent', () => {
     const clientId = await registerApp()
     const browser = await signIn(baseUrl, await createUser())
     const id = (await browser.navigate(authorizePath(clientId).replace('&nonce=n-0S6_WzA2Mj', ''))).location!.searchParams.get('request')!
-    await browser.post(`/oauth/requests/${id}/consent`, {allow: true})
+    await allowRequest(browser, id)
     assert.equal((await rows()).codes[0]?.nonce, null)
   })
 
@@ -317,7 +317,7 @@ describe('POST /oauth/requests/:id/consent', () => {
     const browser = await signIn(baseUrl, await createUser())
     const path = authorizePath(clientId).replace('&state=af0ifjsldkj', '')
     const id = (await browser.navigate(path)).location!.searchParams.get('request')!
-    const to = redirectOf(await browser.post(`/oauth/requests/${id}/consent`, {allow: true}))
+    const to = redirectOf(await allowRequest(browser, id))
     assert.deepEqual([...to.searchParams.keys()], ['code', 'iss'])
   })
 
@@ -334,7 +334,7 @@ describe('POST /oauth/requests/:id/consent', () => {
     const clientId = await registerApp()
     const {browser, id, user} = await consentStart({scope: 'openid email'}, clientId)
     const [stored] = await db.insert(oauthConsentsTable).values({userId: user.id, clientId, scopes: ['openid', 'profile']}).returning()
-    await browser.post(`/oauth/requests/${id}/consent`, {allow: true})
+    await allowRequest(browser, id)
     const {consents, events} = await rows()
     assert.deepEqual(consents[0]?.scopes, ['openid', 'profile', 'email'])
     assert.ok(consents[0]?.updatedAt)
@@ -349,7 +349,7 @@ describe('POST /oauth/requests/:id/consent', () => {
     const [stored] = await db.insert(oauthConsentsTable).values({userId: user.id, clientId, scopes: ['openid', 'profile', 'email']}).returning()
     const browser = await signIn(baseUrl, user)
     const id = (await browser.navigate(authorizePath(clientId, {prompt: 'consent'}))).location!.searchParams.get('request')!
-    const result = await browser.post(`/oauth/requests/${id}/consent`, {allow: true})
+    const result = await allowRequest(browser, id)
     assert.ok(redirectOf(result).searchParams.get('code'))
     const {consents, events} = await rows()
     assert.deepEqual(consents[0]?.scopes, ['openid', 'profile', 'email'])
@@ -363,7 +363,7 @@ describe('POST /oauth/requests/:id/consent', () => {
     // the sign-in that made the session happened before the request, and is now older than max_age
     await db.update(sessionsTable).set({createdAt: sql`now() - interval '2 hours'`})
     await db.update(oauthRequestsTable).set({createdAt: sql`now() - interval '1 minute'`, expiresAt: sql`now() + interval '5 minutes'`})
-    const allow = await browser.post(`/oauth/requests/${id}/consent`, {allow: true})
+    const allow = await allowRequest(browser, id)
     assert.equal(allow.status, 200)
     assert.equal(allow.body.data.redirectTo, `${ISSUER}/sign-in?continue=${id}`)
     const {requests, codes, consents} = await rows()
@@ -383,7 +383,7 @@ describe('allow while something else locks the person first', () => {
     try {
       await other.query('begin')
       await other.query('select 1 from users where id = $1 for update', [user.id])
-      const allowing = browser.post(`/oauth/requests/${id}/consent`, {allow: true})
+      const allowing = allowRequest(browser, id)
       await new Promise((resolve) => setTimeout(resolve, 300))
       await other.query('delete from sessions where user_id = $1', [user.id])
       await other.query('commit')
@@ -462,7 +462,7 @@ describe('POST /oauth/requests/:id/continue: the server decides what follows sig
     const other = await createUser()
     await browser.post('/auth/sign-in', {email: other.email, password: other.password})
     assert.equal(redirectOf(await browser.post(`/oauth/requests/${id}/continue`)).pathname, '/authorize/consent')
-    await browser.post(`/oauth/requests/${id}/consent`, {allow: true})
+    await allowRequest(browser, id)
     const {consents, codes} = await rows()
     assert.deepEqual(consents.map((consent) => [consent.userId, consent.clientId]), [[other.id, clientId]])
     assert.equal(codes[0]?.userId, other.id)
@@ -476,7 +476,7 @@ describe('rate limit', () => {
       const result = await browser.get(`/oauth/requests/${id}`)
       assert.equal(result.status, 200, `call ${attempt + 1} was refused`)
     }
-    const over = await browser.post(`/oauth/requests/${id}/consent`, {allow: true})
+    const over = await allowRequest(browser, id)
     assert.equal(over.status, 429)
     assert.ok(over.headers.get('ratelimit-policy'))
     assert.equal((await rows()).codes.length, 0)

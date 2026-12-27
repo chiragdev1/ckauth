@@ -10,11 +10,13 @@ on:
   pull_request:
     paths: &proof-paths
       - src/**
+      - frontend/**
       - test/**
+      - e2e/**
       - drizzle/**
       - scripts/proof/**
       - scripts/checks/**
-      - deploy/ckauth.caddy
+      - deploy/**
       - package.json
       - pnpm-lock.yaml
       - .github/workflows/proof.yml
@@ -177,11 +179,13 @@ jobs:
           else
             export MUTATE="src/app/oauth/${FILES//,/.ts,src/app/oauth/}.ts"
           fi
+          set -o pipefail
           pnpm exec stryker run scripts/proof/stryker.config.js | tail -40
       - uses: actions/upload-artifact@v7
         with:
           name: mutation-${{ matrix.part.name }}
           path: reports/mutation.json
+          if-no-files-found: error
 
   mutation-score:
     needs: mutate
@@ -241,7 +245,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gitleaks" && chmod 777 "$RUNNER_TEMP/gitleaks"
           # it must find one that's planted, made here so that this file holds none
           mkdir "$RUNNER_TEMP/planted" && printf 'token = "ghp_%s"\n' "$(openssl rand -hex 18)" > "$RUNNER_TEMP/planted/file.txt"
-          ! docker run --rm -v "$RUNNER_TEMP/planted:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /repo --redact --no-banner > /dev/null 2>&1
+          # 77 can only mean "found": any other failure has a code of its own
+          code=0
+          docker run --rm -v "$RUNNER_TEMP/planted:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /repo --redact --no-banner --exit-code 77 > /dev/null 2>&1 || code=$?
+          [ "$code" = 77 ] || { echo "the scanner missed the planted secret (exit code $code)"; exit 1; }
           code=0
           docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/gitleaks:/out" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner --report-format json --report-path /out/found.json > "$RUNNER_TEMP/gitleaks/log.txt" 2>&1 || code=$?
           echo "commits searched: $(git rev-list --count HEAD), possible secrets: $(jq length "$RUNNER_TEMP/gitleaks/found.json")"

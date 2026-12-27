@@ -112,8 +112,8 @@ test('a loopback address inside another address gets no freedom of port', () => 
   }
 })
 
-test('response_mode=query is the default said out loud, and is accepted; an empty one is not', () => {
+test('response_mode=query is the default said out loud, and is accepted', () => {
   const query = {response_type: 'code', scope: 'openid', code_challenge: 'a'.repeat(43), code_challenge_method: 'S256'}
   assert.equal(parseAuthorizeParams({...query, response_mode: 'query'}, ['openid']).ok, true)
-  assert.equal(parseAuthorizeParams({...query, response_mode: ''}, ['openid']).ok, false)
+  assert.equal(parseAuthorizeParams({...query, response_mode: 'fragment'}, ['openid']).ok, false)
 })

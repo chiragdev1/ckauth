@@ -35,7 +35,10 @@ for(const page of pages) {
   } catch {
     throw new Error(`zap wrote no report for ${page.split('?')[0]}`)
   }
-  const alerts = report.site.filter(site => site['@name'] === SITE).flatMap(site => site.alerts)
+  // a site that didn't answer has no findings either
+  const visited = (report.site ?? []).filter(site => site['@name'] === SITE)
+  if(!visited.length) throw new Error(`zap never reached ${page.split('?')[0]}`)
+  const alerts = visited.flatMap(site => site.alerts)
   console.log(`scanned ${page.split('?')[0]}: ${alerts.length} kinds of finding`)
   for(const { pluginid, alert, riskcode } of alerts) {
     const known = found.get(pluginid) ?? { alert, risk: Number(riskcode), pages: new Set() }

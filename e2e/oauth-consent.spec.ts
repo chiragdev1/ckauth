@@ -76,6 +76,30 @@ test('a first visit: sign in, allow, and back to the app with a code', async ({p
   expect(arrived[0]!.searchParams.get('iss')).toBe('http://localhost:4180')
 })
 
+// a hostile page can put a window of its own on top, ask for a double click and close it on the first one
+test('a click the moment the screen appears or comes back to the front is not a yes', async ({page, verifiedUser}) => {
+  const clientId = await registerApp()
+  const arrived = await watchCallback(page)
+  const answers: string[] = []
+  page.on('request', (request) => { if(request.url().endsWith('/consent') && request.method() === 'POST') answers.push(request.url()) })
+  await page.goto(authorizePath(clientId, 'steered'))
+  await signIn(page, verifiedUser)
+  const allow = page.getByRole('button', {name: 'Allow'})
+  await expect(allow).toBeEnabled()
+
+  await allow.evaluate(async (button: any) => {
+    (globalThis as any).dispatchEvent(new Event('focus'))
+    await new Promise((resolve) => { setTimeout(resolve, 100) })
+    button.click()
+  })
+  await expect(allow).toBeEnabled()
+  expect(answers).toEqual([])
+
+  await allow.click()
+  await expect(page.getByRole('heading', {name: 'Shop callback'})).toBeVisible()
+  expect(arrived[0]!.searchParams.get('code')).toBeTruthy()
+})
+
 test('cancel sends access_denied, and nothing is remembered', async ({page, verifiedUser}) => {
   const clientId = await registerApp()
   const arrived = await watchCallback(page)

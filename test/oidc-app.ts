@@ -4,7 +4,7 @@ import { and, eq, sql } from 'drizzle-orm'
 
 import { db } from '../src/db/index.js'
 import { oauthClientsTable, oauthCodesTable, oauthConsentsTable, oauthRefreshTokensTable, oauthRequestsTable } from '../src/db/schema.js'
-import { Client, createUser, sha256, signIn } from './helpers.js'
+import { allowRequest, Client, createUser, sha256, signIn } from './helpers.js'
 
 // an app that signs people in through ckauth, as its server and its visitors' browsers would, for the tests about changing
 // apps. secret null is a public app
@@ -57,7 +57,7 @@ export function oidcApp(baseUrl: string) {
     return {location, request: location.searchParams.get('request'), code: location.searchParams.get('code'), error: location.searchParams.get('error'), redeem}
   }
 
-  const allow = (browser: Client, request: string) => browser.post(`/oauth/requests/${request}/consent`, {allow: true})
+  const allow = (browser: Client, request: string) => allowRequest(browser, request)
 
   // the whole first visit, through the consent screen, ending in tokens
   async function connect(browser: Client, app: App, extra: Record<string, string> = {}) {

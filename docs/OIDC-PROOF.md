@@ -1,10 +1,70 @@
 # Proof that Sign in with CKAuth is safe
 
-{{INTRO}}
+The evidence behind [Sign in with CKAuth](OIDC.md): 14 **gates** (checks with a pass mark, set before the work began in [spec 07](specs/07-proof.md)), what each one found, and a table for every rule, threat and public checklist. It names what fails and what hasn't been done as plainly as what passes.
+
+> **The launch is not cleared.** 13 of the 14 gates are blockers. Two of those fail today (P5 and P6) and one hasn't been done (P12), because it needs a **staging** server: a copy of production to practise on. `OIDC_ENABLED` stays off in production until they pass, or until the owner changes a gate in writing.
+
+Results are from 27 Dec 2026. The heavy checks run on GitHub (`.github/workflows/proof.yml`): on every pull request that changes the code they cover, every Wednesday, and by hand. The logs are public, so a scanner there says how many problems it has, never which.
 
 ## The gates
 
-{{GATES}}
+| # | Gate | Result | How to run it again |
+|---|---|---|---|
+| P1 | One test per rule and per row of the specs | **Passed.** 31 rules have a test, and 51 deliberate breaks of the code were each caught by the test named for them. Rules 26 and 33 are about process. One row (03-6) needs staging | `node scripts/check-repo.js`, `node scripts/proof/breaks.js` |
+| P2 | Threat model | **Passed.** Every threat [below](#threat-model) has a control and a test, or is an accepted risk with a reason | `node scripts/check-repo.js` checks that the tests exist |
+| P3 | An independent client library | **Passed**, with `openid-client`, as an app with a server and as an app in the browser | `pnpm e2e oauth-server-app oauth-browser-app` |
+| P4 | Browser tests, with two tabs | **Passed** in Chromium, Firefox, WebKit and a phone size. It found a [real fault](#what-the-proof-found) | `pnpm e2e` |
+| P5 | The OpenID Foundation's conformance suite | **Failed.** See [below](#p5-conformance) | The `conformance` job |
+| P6 | Public checklists | **Failed.** RFC 9700 and RFC 10017 are answered in full. ASVS 10.4.2 is only partly met, and chapters 6 and 7, about ordinary sign-in, aren't met yet: [the lists](#checklists) | Read them again when the code or the standards change |
+| P7 | Races, 100 rounds each | **Passed:** no survivor and no deadlock, also with the bad order forced. It found one fault | `RACE_ROUNDS=100 pnpm test:only oidc-races oauth-app-locks connected-apps` |
+| P8 | Generated input, 10,000 cases each | **Passed:** no crash, no `500`, nothing wrongly accepted | `FUZZ_CASES=10000 pnpm test:only oidc-generated oauth-authorize-fuzz` |
+| P9 | Mutation testing | {{P9}} | The `mutate` and `mutation-score` jobs |
+| P10 | Scans | **Passed:** nothing high or critical left open. CodeQL's 26 were each read and explained, by exact number (`scripts/proof/codeql.js`); ZAP's two of medium risk too (`scripts/proof/zap.js`). No secret in the whole history, no known vulnerability in the packages | The `codeql`, `secrets-and-packages` and `zap` jobs |
+| P11 | Reviews | **Passed:** {{P11}} | |
+| P12 | Key change and restore drills | **Not done:** needs staging | [Steps](#p12-the-drills) |
+| P13 | Load (not a blocker) | **Not done:** needs staging | [Steps](#p13-load) |
+| P14 | Nothing leaks into the logs | **Passed:** over 16,000 lines from the whole test run, at the most detailed level, without a secret or an email; a planted secret is found first. It found one fault | `node scripts/proof/log-search.js` |
+
+### What the proof found
+
+Each was fixed with a test that failed first. The feature is off in production, so nobody was affected.
+
+- **Someone else's details could be shared** (P4). Two tabs: another account signs in in one, and Allow in the other, still showing the first person, shared the second person's name and email. Allow now names the account on the screen, and the screen is shown again if it changed.
+- **A mistyped `REDIS_URL` printed its password** in the log at start (P14). The message is now fixed text.
+- **Changing the password while the account was being deleted answered `500`** (P7). It's now the usual `401`.
+- **From the independent review** (P11): a double click could be steered onto Allow by a hostile app's window, so Allow ignores the first half second. Allow without an account skipped the check above, so it's now refused. Parameters sent without a value were refused, though the standard says to read them as left out. And four of the proof's own checks could have passed without checking anything.
+
+### P5: conformance
+
+The suite runs against CKAuth inside a GitHub runner. CKAuth refuses any app without PKCE, and most of the suite's apps send none, so a small program between the two (`scripts/proof/conformance.js`) adds it, as an app's library would.
+
+| Plan | Result |
+|---|---|
+| **Config OP** (the settings document) | **Failed**, one check |
+| **Basic OP** (the whole sign-in), 35 tests | 19 passed, 7 with a warning, 4 judged by looking at the page (each was right), 4 skipped as not offered, 1 failed |
+| Basic OP's first test, without PKCE added | Refused, as rule 3 intends |
+
+**The failures:**
+
+- **No RS256** (Config OP). [OpenID Connect Core, section 15.1](https://openid.net/specs/openid-connect-core-1_0.html#ServerMTI) asks every provider to be able to sign ID tokens with **RS256**, an older signature. CKAuth signs with **ES256** only ([decision G2](specs/README.md#the-four-big-decisions)). This is a real difference from the standard, not a mistake in the test. While it stays, CKAuth can't be certified and can't claim full conformance, and **an app whose library accepts only RS256 can't use it**.
+- **A client secret in the body** (`client_secret_post`): refused on purpose ([decision G1](specs/README.md#the-four-big-decisions)).
+- **An app without PKCE:** refused on purpose (G1).
+
+G1 allows the last two only, so the gate fails until the owner either accepts the first as a third exception or has RS256 added. The job is green while exactly these fail, each tied to the check that fails, so that anything new turns it red. **A green job isn't a passed gate.**
+
+**The warnings:** the email is in the ID token as well as at `/oauth/userinfo` (two tests); the `claims` parameter is ignored, so a `name` asked for only there isn't given; a profile holds nothing but the name; no `acr` (how strong the sign-in was); a token sent in the body isn't read at `/oauth/userinfo`; and the access token of a code used twice works for the rest of its 10 minutes ([G3](specs/README.md#the-four-big-decisions)).
+
+### P12: the drills
+
+For the owner, once staging exists, with nothing but the runbooks open:
+
+1. **Key change:** follow "Changing the OIDC signing key" in [DEPLOYMENT.md](DEPLOYMENT.md) while the demo app is signed in. Passes when no sign-in fails and the old key is gone at the end. Then once more as if the key had leaked: the old tokens must stop working.
+2. **Restore:** take a backup, then disconnect an app, disable another, renew a secret and delete an account. Restore the backup and follow the runbook ([spec 08](specs/08-launch.md), B9, extends it first). Passes when none of the four has come back.
+3. Write the date, how long each took and what the runbook got wrong here.
+
+### P13: load
+
+For the owner, on staging and never on production: 20 refreshes a second at `/oauth/token` for 5 minutes, from enough registered apps and addresses to stay under the rate limits. Passes with no errors, 95% under 300 ms, and ordinary sign-in at most 20% slower than without the load.
 
 ## Every row of the specs
 
@@ -101,6 +161,8 @@ A **threat model** lists what an attacker could try before asking whether the co
 | I | A hidden page learns whether someone has an account or uses an app | `prompt=none` gives the same answer for "signed out" and "someone else" | `oauth-authorize: someone else's hint: login_required, the same answer as signed out` |
 | D | A flood fills the table of waiting requests | 100 per 15 minutes per address, 10 minutes of life, an hourly cleanup | `oauth-authorize: 100 requests per 15 minutes per IP address`<br>`oauth-authorize: expired pending requests are pruned` |
 | D | A stranger's page uses up its visitors' limit | Requests from images, frames and unknown origins are counted apart | `oauth-browser-apps: images and frames pointed at /authorize`<br>`oauth-browser-apps: junk forms from an origin no app registered` |
+| D | The same, by sending a window it opened to CKAuth 100 times | Nothing: to a server it looks just like an app sending someone to sign in | **Accepted risk:** it takes a click and a visible window, and ends after 15 minutes. CKAuth's own sign-in isn't affected |
+| T | A sign-in older than the app's `max_age` when Allow is pressed | The age is checked when the request arrives; a sign-in made for this request then counts for its 10 minutes | **Accepted risk:** no access is gained, and `auth_time` tells the app. Asking again could go round forever with a small `max_age` |
 | E | An unverified account signs in to apps | No unverified session counts | `oauth-authorize: an unverified user's session never counts` |
 
 ### The consent screen
@@ -110,6 +172,7 @@ A **threat model** lists what an attacker could try before asking whether the co
 | S | An attacker starts a sign-in and gets a victim to approve it | The request belongs to the browser that started it, by a random cookie | `oauth-consent: an attacker's request can't be answered by a victim` |
 | S | A sibling `*.chiragdev.com` page presses Allow for the person | Only CKAuth's own pages may post the answer | `oauth-consent: a cross-site or same-site (sibling subdomain) post is refused` |
 | S | The screen is drawn inside another site's page (clickjacking) | `frame-ancestors 'none'`, and an `X-Frame-Options` of `DENY` | `checks/caddy: COOP is off the sign-in chain only, the other headers stay` |
+| S | A window on top asks for a double click and closes on the first, so the second lands on Allow | Allow does nothing for half a second after the screen appears or comes to the front | `e2e/oauth-consent: a click the moment the screen appears` |
 | T | The page is tricked into approving more than it showed | The answer holds only yes or no; what is granted comes from the saved request | `oauth-consent: the answer is allow and the account shown` |
 | I | Someone signs in as another person in a second tab, and Allow in the first shares the wrong name and email | The answer says whose details were shown; if they changed, the screen is shown again. **Found by gate P4** | `oauth-consent: another account signed in since: the screen again`<br>`e2e/oauth-server-app: two tabs: the account changes in one` |
 | R | "I never allowed that app" | The event is written in the same transaction as the permission | `oauth-consent: allow: one code for the request` |
@@ -177,7 +240,7 @@ A **threat model** lists what an attacker could try before asking whether the co
 
 ## Checklists
 
-Three public lists of what a sign-in provider should do, read from their own sites on 27 Dec 2026: [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html) (current security practice for OAuth 2.0), [RFC 10017](https://www.rfc-editor.org/rfc/rfc10017.html) (OAuth for apps in the browser) and [OWASP ASVS 5.0](https://github.com/OWASP/ASVS/tree/v5.0.0/5.0/en), level 2 (a list for checking web applications). Duties of the app rather than of CKAuth are "for the app"; the guide for app developers ([spec 06](specs/README.md)) covers them.
+Three public lists of what a sign-in provider should do, read from their own sites on 27 Dec 2026: [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html) (current security practice for OAuth 2.0), [RFC 10017](https://www.rfc-editor.org/rfc/rfc10017.html) (OAuth for apps in the browser) and [OWASP ASVS 5.0](https://github.com/OWASP/ASVS/tree/v5.0.0/5.0/en), level 2 (a list for checking web applications). Duties of the app rather than of CKAuth are "for the app"; the developer docs that [spec 08](specs/08-launch.md) asks for (B5) will cover them.
 
 ### RFC 9700
 

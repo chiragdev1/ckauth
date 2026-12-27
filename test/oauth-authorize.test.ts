@@ -15,7 +15,7 @@ import { pruneExpiredOauthRequests } from '../src/app/oauth/prune.js'
 import { getPublishedJwks, getSigningKey } from '../src/app/oidc/keys.js'
 import { insertedRow } from '../src/utils/inserted-row.js'
 import { routeOf } from '../src/app/middlewares/request-logger.js'
-import { Client, createUser, resetDatabase, sessionsOf, sha256, signIn, startApp } from './helpers.js'
+import { allowRequest, Client, createUser, resetDatabase, sessionsOf, sha256, signIn, startApp } from './helpers.js'
 
 // GET /oauth/authorize (docs/OIDC.md, steps 2–5 and rules 1–7, 10, 20–22). the negative cases come first: each one
 // checks what comes back *and* that nothing was saved, since a refused request must leave no code and no pending request
@@ -219,7 +219,7 @@ describe('GET /oauth/authorize: every other problem goes back to the app as ?err
 
   test('max_age must be a whole, non-negative number of seconds', async () => {
     const clientId = await registerApp()
-    for(const maxAge of ['-1', '1.5', 'abc', '1e3', '0100', '9999999999', '']) {
+    for(const maxAge of ['-1', '1.5', 'abc', '1e3', '0100', '9999999999', ' ']) {
       await assertClientError(await new Client(baseUrl).navigate(authorizePath(clientId, {max_age: maxAge})), 'invalid_request')
     }
   })
@@ -321,9 +321,9 @@ describe('GET /oauth/authorize: without a usable session, the request waits for 
     assert.equal(browserBindingCookieName(false), 'oauth_binding')
   })
 
-  test('an empty state or nonce counts as none', async () => {
+  test('a parameter without a value counts as left out (rfc 6749 §3.1)', async () => {
     const clientId = await registerApp()
-    await new Client(baseUrl).navigate(authorizePath(clientId, {state: '', nonce: '', prompt: ''}))
+    await new Client(baseUrl).navigate(authorizePath(clientId, {state: '', nonce: '', prompt: '', max_age: '', response_mode: '', request: '', request_uri: '', registration: ''}))
     const [saved] = (await savedRows()).requests
     assert.equal(saved?.state, null)
     assert.equal(saved?.nonce, null)
@@ -459,7 +459,7 @@ describe('GET /oauth/authorize: signed in', () => {
     const {user, browser} = await signedInUser()
     await consent(user.id, clientId, ['openid', 'email'])
     const result = await browser.navigate(authorizePath(clientId, {redirect_uri: 'http://127.0.0.1:51234/callback'}))
-    const allowed = await browser.post(`/oauth/requests/${result.location?.searchParams.get('request')}/consent`, {allow: true})
+    const allowed = await allowRequest(browser, result.location?.searchParams.get('request') ?? '')
     assert.equal(new URL(allowed.body.data.redirectTo).host, '127.0.0.1:51234')
     assert.equal((await savedRows()).codes[0]?.redirectUri, 'http://127.0.0.1:51234/callback')
   })
@@ -469,7 +469,7 @@ describe('GET /oauth/authorize: signed in', () => {
     const {user, browser} = await signedInUser()
     await consent(user.id, clientId, ['openid', 'email'])
     const result = await browser.navigate(authorizePath(clientId, {redirect_uri: 'com.example.app:/callback'}))
-    const allowed = await browser.post(`/oauth/requests/${result.location?.searchParams.get('request')}/consent`, {allow: true})
+    const allowed = await allowRequest(browser, result.location?.searchParams.get('request') ?? '')
     assert.match(allowed.body.data.redirectTo, /^com\.example\.app:\/callback\?code=[0-9a-f]{64}&state=af0ifjsldkj&iss=/)
   })
 

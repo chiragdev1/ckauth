@@ -92,7 +92,7 @@ describe(`parseAuthorizeParams, 20,000 random queries (FUZZ_SEED=${seed})`, () =
         assert.match(params.codeChallenge, /^[A-Za-z0-9_-]{43}$/, context)
         assert.equal(query.code_challenge_method, 'S256', context)
         assert.equal(query.response_type, 'code', context)
-        assert.ok(query.response_mode === undefined || query.response_mode === 'query', context)
+        assert.ok(!query.response_mode || query.response_mode === 'query', context)
         // scopes: openid always, only allowed ones, no repeats, the fixed order
         assert.ok(params.scopes.includes('openid'), context)
         assert.ok(params.scopes.every((scope) => (ALLOWED as readonly string[]).includes(scope)), context)
@@ -103,7 +103,7 @@ describe(`parseAuthorizeParams, 20,000 random queries (FUZZ_SEED=${seed})`, () =
         assert.ok(params.prompt.length === 0 || promptColumn.test(params.prompt.join(' ')), context)
         assert.ok(params.maxAge === undefined || (Number.isInteger(params.maxAge) && params.maxAge >= 0 && params.maxAge <= 999_999_999), context)
         for(const name of ['request', 'request_uri', 'registration']) {
-          assert.equal(query[name], undefined, context)
+          assert.ok(query[name] === undefined || query[name] === '', context)
         }
         assert.ok(Object.values(query).every((value) => typeof value === 'string'), context)
       } else {

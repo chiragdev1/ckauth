@@ -77,6 +77,9 @@ const references = cell => [...cell.matchAll(/`((?:e2e\/|checks\/)?[\w-]+): ([^`
 // workflow: the proof workflow, which runs what is skipped where a tool is missing. breaks: scripts/proof/breaks.js's list
 export function checkOidcProof({ oidc, proof, specs, read, workflow, breaks }) {
   const failures = []
+  for(const [name, text] of [['OIDC.md', oidc], ['OIDC-PROOF.md', proof]]) {
+    if(/\{\{\w+\}\}/.test(text)) failures.push(`docs/${name} still has a {{placeholder}} to fill in`)
+  }
   const cache = new Map()
   const testsOf = file => {
     if(!cache.has(file)) {
@@ -117,7 +120,7 @@ export function checkOidcProof({ oidc, proof, specs, read, workflow, breaks }) {
       if(read(file) === null) failures.push(`rule ${number}: ${file} doesn't exist`)
     }
     if(!/`[\w./-]+\.\w+`/.test(code ?? '')) failures.push(`rule ${number} names no code`)
-    if(!result) failures.push(`rule ${number} has no result`)
+    if(!result || /\{/.test(result)) failures.push(`rule ${number} has no result`)
     if(!WITHOUT_A_TEST.has(`rule ${number}`) && !breaks.some(({ rule }) => rule === Number(number))) failures.push(`rule ${number} has no deliberate break in scripts/proof/breaks.js, so nobody saw its test fail`)
   }
   // an empty list would pass without checking anything: a renamed heading must fail here

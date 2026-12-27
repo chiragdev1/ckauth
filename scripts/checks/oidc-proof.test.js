@@ -37,6 +37,11 @@ test('every rule and row with a test that runs: nothing to report', () => {
 })
 
 describe('caught', () => {
+  test('a result or a page still waiting for its text', () => {
+    assert.equal(check({ oidc: oidcWith().replace('| Passes |', '| {P5} |') }).length, 1)
+    assert.equal(check({ proof: `${proofWith()}\n{{GATES}}\n` }).length, 1)
+  })
+
   const rewrite = source => ({ files: { 'test/shop.test.ts': source } })
   const cases = [
     ['a rule missing from the table', { oidc: oidcWith({ 7: null }) }, /^rule 7 is missing from/],

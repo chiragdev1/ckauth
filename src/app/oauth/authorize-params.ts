@@ -42,10 +42,15 @@ export function singleParam(query: Request['query'], name: string): string | und
   return typeof value === 'string' ? value : undefined
 }
 
+// the same, with an empty value read as absent: rfc 6749 §3.1 says so, and some client libraries send every option they have
+function givenParam(query: Request['query'], name: string): string | undefined {
+  return singleParam(query, name) || undefined
+}
+
 // the request has already passed the two checks that decide whether redirecting is safe (client, then redirect uri), so
 // every problem found here goes back to the app as ?error=. the order is fixed, so one request always gets one answer
 export function parseAuthorizeParams(query: Request['query'], allowedScopes: readonly OidcScope[]): AuthorizeParseResult {
-  const rawState = singleParam(query, 'state')
+  const rawState = givenParam(query, 'state')
   // echoed back only if it's one the app could have sent; an invalid one is left out rather than reflected
   const echoState = rawState !== undefined && printableValue.test(rawState) ? rawState : undefined
   const fail = (error: AuthorizeErrorCode, description: string): AuthorizeParseResult => ({ok: false, error, description, state: echoState})
@@ -59,31 +64,31 @@ export function parseAuthorizeParams(query: Request['query'], allowedScopes: rea
   }
 
   // request objects and dynamic registration aren't supported; discovery says so, and oidc core names the errors
-  if(query.request !== undefined) {
+  if(givenParam(query, 'request') !== undefined) {
     return fail('request_not_supported', 'Request objects are not supported')
   }
-  if(query.request_uri !== undefined) {
+  if(givenParam(query, 'request_uri') !== undefined) {
     return fail('request_uri_not_supported', 'request_uri is not supported')
   }
-  if(query.registration !== undefined) {
+  if(givenParam(query, 'registration') !== undefined) {
     return fail('registration_not_supported', 'The registration parameter is not supported')
   }
 
   // the authorization code flow only (rule 1): no implicit or hybrid response that puts tokens in the url
-  const responseType = singleParam(query, 'response_type')
+  const responseType = givenParam(query, 'response_type')
   if(responseType === undefined) {
     return fail('invalid_request', 'response_type is required')
   }
   if(responseType !== 'code') {
     return fail('unsupported_response_type', 'Only response_type=code is supported')
   }
-  const responseMode = singleParam(query, 'response_mode')
+  const responseMode = givenParam(query, 'response_mode')
   if(responseMode !== undefined && responseMode !== 'query') {
     return fail('invalid_request', 'Only response_mode=query is supported')
   }
 
   // space-separated, exactly one space between values (rfc 6749 §3.3). only scopes the app is registered for (rule 20)
-  const requestedScopes = (singleParam(query, 'scope') ?? '').split(' ')
+  const requestedScopes = (givenParam(query, 'scope') ?? '').split(' ')
   if(!requestedScopes.includes('openid')) {
     return fail('invalid_scope', 'The openid scope is required')
   }
@@ -104,25 +109,24 @@ export function parseAuthorizeParams(query: Request['query'], allowedScopes: rea
     return fail('invalid_request', 'code_challenge must be a base64url S256 challenge')
   }
 
-  // an empty value is treated as absent: a client that sends state= has nothing to compare
-  if(rawState !== undefined && rawState !== '' && echoState === undefined) {
+  if(rawState !== undefined && echoState === undefined) {
     return fail('invalid_request', 'state must be at most 512 printable characters')
   }
-  const nonce = singleParam(query, 'nonce')
-  if(nonce !== undefined && nonce !== '' && !printableValue.test(nonce)) {
+  const nonce = givenParam(query, 'nonce')
+  if(nonce !== undefined && !printableValue.test(nonce)) {
     return fail('invalid_request', 'nonce must be at most 512 printable characters')
   }
 
   // oidc core 3.1.2.1: none can't be combined with anything else, and these four are the only values
-  const rawPrompt = singleParam(query, 'prompt')
-  const prompt = rawPrompt === undefined || rawPrompt === '' ? [] : [...new Set(rawPrompt.split(' '))]
+  const rawPrompt = givenParam(query, 'prompt')
+  const prompt = rawPrompt === undefined ? [] : [...new Set(rawPrompt.split(' '))]
   if(prompt.some((value) => !(promptValues as readonly string[]).includes(value))) {
     return fail('invalid_request', 'Unknown prompt value')
   }
   if(prompt.includes('none') && prompt.length > 1) {
     return fail('invalid_request', 'prompt=none cannot be combined with other values')
   }
-  const rawMaxAge = singleParam(query, 'max_age')
+  const rawMaxAge = givenParam(query, 'max_age')
   if(rawMaxAge !== undefined && !maxAgeValue.test(rawMaxAge)) {
     return fail('invalid_request', 'max_age must be a whole number of seconds')
   }
@@ -130,7 +134,7 @@ export function parseAuthorizeParams(query: Request['query'], allowedScopes: rea
   return {ok: true, params: {
     scopes,
     state: echoState,
-    nonce: nonce || undefined,
+    nonce,
     codeChallenge,
     prompt: prompt as PromptValue[],
     maxAge: rawMaxAge === undefined ? undefined : Number(rawMaxAge),

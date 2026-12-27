@@ -231,6 +231,12 @@ export function mailsTo(email: string) {
   return outbox.filter((sent) => sent.to === email)
 }
 
+// presses Allow on the consent screen, which names the account it showed: whoever this browser is signed in as
+export async function allowRequest(browser: Client, id: string) {
+  const me = await browser.get('/auth/me')
+  return browser.post(`/oauth/requests/${id}/consent`, {allow: true, account: me.body?.data?.id ?? crypto.randomUUID()})
+}
+
 // pino writes every line to its stream, and children share their parent's, so swapping it on one logger catches the
 // lines of that logger and every child made from it
 export function captureLogs(target: Logger) {

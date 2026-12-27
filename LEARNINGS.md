@@ -406,3 +406,12 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **Lessons from new code weren't tried on old code.** Sign in with CKAuth was reviewed against a growing list of questions, while the ordinary sign-in, already live, never was. Asking it the same questions found gaps the same day.
   → The questions are in the [specs index](docs/specs/README.md#what-building-taught-us), and ordinary sign-in is now reviewed against them too.
   **Rule:** when a review teaches a new question, ask it of the code that is already live first.
+- **Checks that could pass without checking.** The proof of Sign in with CKAuth planted a fake secret to show its scanner worked, but the script went on whether or not it was found. A crashed part of the mutation run, and a scan of a page that never answered, would also have looked fine. An independent review found them.
+  → Each now fails when it has seen nothing, and was seen to fail.
+  **Rule:** for every check, take away the thing it looks at. If it stays green, it isn't a check. In a shell script, `! command` never stops the script, and a pipe hides the first command's failure without `pipefail`.
+- **An exception was wider than its reason.** A scanner's false alarm was silenced for a whole file, so a real one in the same file would have been silenced too.
+  → Exceptions now name the exact number, or the exact condition.
+  **Rule:** an exception covers the case that was read, and nothing that comes later.
+- **The screen promised one thing and the server did another.** The consent screen showed one person's name, and "Allow" shared whoever was signed in by then.
+  → The answer says whose details were shown, and the server compares.
+  **Rule:** when someone agrees to something, send back what they saw.

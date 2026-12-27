@@ -2,7 +2,7 @@
 
 One spec per feature, written and reviewed **before** any code. The design and the 33 security rules stay in [OIDC.md](../OIDC.md); a spec says how one piece must behave and how we'll know it does.
 
-**Status (20 Dec 2026):** designed and reviewed twice. Built: 01 to 06 (27 Dec 2026; 03 still has to be practised on staging).
+**Status (20 Dec 2026):** designed and reviewed twice. Built: 01 to 07 (27 Dec 2026). Two of 07's gates fail and two wait for staging, so **the launch isn't cleared**: [the results](../OIDC-PROOF.md).
 
 ## The order
 
@@ -54,6 +54,8 @@ Ask these of every spec, before building and again in review. Each comes from a 
 | Q11 | **Is what is live what was merged?** | A re-run of an older deploy put the API back a version (27 Dec 2026) |
 | Q12 | **What else locks or deletes these rows, and in what order?** Two orders can block each other. Count the cascades, and count inserts: each locks the row it points to | Disconnecting an app while the account was being deleted ended in a deadlock (05), and so did redeeming a code (04) |
 | Q13 | **Does the page stay still, and go where it promised?** Leaving a field, or a redirect guard, can act before the click or the form does | An error pushed a link from under the pointer, and a guard sent people to the wrong page after sign-in (06) |
+| Q14 | **What did the person see when they pressed it?** The answer names it, and the server compares | A second account signed in, in another tab, and Allow shared their details under the first one's name (07) |
+| Q15 | **Can this check pass without checking anything?** Take away what it looks at, and it must fail | Four of the proof's own checks could (07) |
 
 ## The four big decisions
 
@@ -61,7 +63,7 @@ Ask these of every spec, before building and again in review. Each comes from a 
 
 | # | Question | Decision | Change it |
 |---|---|---|---|
-| G1 | Conformance: CKAuth can't pass "Basic OP" while it requires PKCE from everyone and refuses `client_secret_post` | **Keep the rules.** Pass "Config OP" and explain each Basic OP failure. Certification isn't possible this way | before spec 07 |
+| G1 | Conformance: CKAuth can't pass "Basic OP" while it requires PKCE from everyone and refuses `client_secret_post` | **Keep the rules.** Pass "Config OP" and explain each Basic OP failure. Certification isn't possible this way. **Open again (27 Dec 2026):** "Config OP" fails too, because it asks for RS256 (G2). Either accept that as a third exception, or add RS256 for ID tokens: [gate P5](../OIDC-PROOF.md#p5-conformance) | before spec 07 |
 | G2 | Signing against future quantum computers | **Launch with ES256.** Spec 03 makes adding a key easy. What changed: ML-DSA for tokens became a standard in May 2026 ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964)), so "wait for the standard" no longer holds; "wait until client libraries support it" does | before launch |
 | G3 | Access tokens: signed, or random strings looked up in the database | **Keep signed ones** and look again before anyone outside connects; afterwards a change breaks apps | before the first outside app |
 | G4 | When the Beta ends | **The proposed exit criteria:** every rule proved by a test, an outside security test with high findings fixed, 30 days without a severe incident, 99.5% uptime, 3 outside apps with 100 real sign-ins, one integration from the docs alone, the legal texts published, and at least 60 days | before launch |

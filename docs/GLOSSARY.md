@@ -251,6 +251,16 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 
 **OpenID conformance suite.** The OpenID Foundation's free test tool that checks a provider against the standard. Passing it is how providers show they're compliant (and is required for OpenID certification).
 
+**Gate.** A check with a pass mark that is set before the work begins. A gate that is a "blocker" stops the launch until it passes. The 14 for Sign in with CKAuth are in [OIDC-PROOF.md](OIDC-PROOF.md#the-gates).
+
+**Threat model.** A list of what an attacker could try, made before asking whether the code stops it. **STRIDE** is a way to be thorough: six kinds of attack (spoofing, tampering, repudiation, information disclosure, denial of service, elevation of privilege), each asked of every part.
+
+**Mutation testing.** Changing the code in many small ways, one at a time, and running the tests: a change that no test notices is a rule nobody checks. CKAuth uses Stryker for it.
+
+**Generated input (property testing).** A test that makes up thousands of inputs and checks what must hold for all of them, such as "never a crash", instead of a few examples chosen by hand. CKAuth uses `fast-check`.
+
+**CodeQL, ZAP, gitleaks.** Three scanners: CodeQL reads code for risky patterns, OWASP ZAP visits a running site and reads its answers, and gitleaks searches a repository's whole history for secrets.
+
 **PAR, DPoP.** Optional extras for higher security. PAR (Pushed Authorization Requests) sends the sign-in request over the back channel first, so the browser can't tamper with it. DPoP ties a token to a key the app holds, so a stolen token is useless on its own.
 
 ---

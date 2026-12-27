@@ -21,9 +21,9 @@ const oauth = 'src/app/oauth'
 export const survivors = [
   // the same answer either way: a pattern given undefined reads the text "undefined"
   {file: `${oauth}/authorize-params.ts`, line: 'const echoState =', to: 'true', why: 'with no state, both sides give undefined'},
-  {file: `${oauth}/authorize-params.ts`, line: "if(nonce !== undefined && nonce !== ''", to: 'true', why: '"undefined" is printable, so a missing nonce still passes'},
+  {file: `${oauth}/authorize-params.ts`, line: "if(nonce !== undefined && !printableValue", to: 'true', why: '"undefined" is printable, so a missing nonce still passes'},
   {file: `${oauth}/authorize-params.ts`, line: 'if(codeChallenge === undefined ||', to: 'false', why: '"undefined" is not 43 characters, so a missing challenge is still refused'},
-  {file: `${oauth}/authorize-params.ts`, line: "singleParam(query, 'scope') ?? ''", to: '"Stryker was here!"', why: 'neither text names openid, so both are refused the same'},
+  {file: `${oauth}/authorize-params.ts`, line: "givenParam(query, 'scope') ?? ''", to: '"Stryker was here!"', why: 'neither text names openid, so both are refused the same'},
   {file: `${oauth}/token-controller.ts`, line: 'if(verifier === undefined ||', to: 'false', why: '"undefined" is shorter than 43 characters, so a missing verifier is still refused'},
   {file: `${oauth}/grant.ts`, line: 'if(startedAt !== undefined &&', to: 'true', why: 'a date compared with undefined is never larger or equal'},
   {file: `${oauth}/grant.ts`, line: 'return request.maxAge !== undefined &&', to: 'true', why: 'undefined * 1000 is not a number, and nothing is larger or equal to that'},

@@ -814,7 +814,7 @@ The JWKS (JSON Web Key Set, RFC 7517): the public half of every key a valid CKAu
 
 The authorization endpoint (RFC 6749 §4.1, OpenID Connect Core 3.1.2): where an app sends a person's browser to sign in with CKAuth. It's a browser navigation, not an API call, so every answer is a **`302` redirect** with `Cache-Control: no-store`, never JSON. It isn't behind the cross-site guard, because it's meant to be reached from other sites. Limited to 100 per 15 minutes per IP ([Rate limits](#rate-limits)); over the limit, the browser goes to `/authorize/error?error=temporarily_unavailable` rather than getting a `429`.
 
-**Query parameters.** Each may appear once; a repeated one is an error (RFC 6749 §3.1).
+**Query parameters.** Each may appear once; a repeated one is an error, and one sent with an empty value counts as left out (RFC 6749 §3.1).
 
 | Parameter | Required | Rule |
 |---|---|---|
@@ -824,7 +824,7 @@ The authorization endpoint (RFC 6749 §4.1, OpenID Connect Core 3.1.2): where an
 | `scope` | yes | Space-separated. Must include `openid`; every other scope must be one the app is registered for, or the request is refused with `invalid_scope`. |
 | `code_challenge` | yes | PKCE (Proof Key for Code Exchange): the base64url SHA-256 of a secret the app keeps, 43 characters. Required of every app, confidential ones too. |
 | `code_challenge_method` | yes | `S256`. `plain` and an absent method are refused. |
-| `state` | recommended | Up to 512 printable ASCII characters, returned unchanged. An empty value counts as absent. |
+| `state` | recommended | Up to 512 printable ASCII characters, returned unchanged. |
 | `nonce` | no | Up to 512 printable ASCII characters; will be copied into the ID token. |
 | `prompt` | no | Space-separated `login`, `consent`, `select_account` (treated as `login`), or `none` on its own. |
 | `max_age` | no | Seconds since the person last typed their password; older than this means sign in again. `0` always asks. |
@@ -911,14 +911,14 @@ No body. Called right after sign-in; the API decides what comes next:
 { "allow": true, "account": "<the user id the screen showed>" }
 ```
 
-`allow` is a boolean. `account` is optional, and only compared with the person signed in: it never chooses one. Any other field is `400`. Both answers use the request up, so a second one gets `404`, and of two racing, exactly one wins.
+`allow` is a boolean. `account` is required to allow (not to cancel), and only compared with the person signed in: it never chooses one. Any other field is `400`. Both answers use the request up, so a second one gets `404`, and of two racing, exactly one wins.
 
 - **`allow: true`** saves the consent (added to any scopes allowed before, never replacing them), records `consent_granted` when that let the app see more, and answers `redirect_uri?code=…&state=…&iss=…`, all in one transaction. If the app asked for a fresh sign-in and the screen sat open past it, the answer is `/sign-in?continue=<id>` instead and nothing is used up. If `account` is someone else (another account signed in, in another tab, after the screen was shown), the answer is `/authorize/consent?request=<id>`: the screen is shown again for the person signed in now, and nothing is saved, shared or used up.
 - **`allow: false`** (Cancel on the screen) answers `redirect_uri?error=access_denied&error_description=…&state=…&iss=…`. Nothing is stored.
 
 | Status | When |
 |---|---|
-| `400` | The body isn't exactly `{ "allow": <boolean>, "account"?: <uuid> }` |
+| `400` | The body isn't exactly `{ "allow": true, "account": <uuid> }`, or `{ "allow": false }` with or without an account |
 | `401` / `403` | Not signed in, or unverified (as for [`GET /auth/me`](#get-authme)); `403` also for a cross-site write |
 | `404` | See above |
 | `429` | See [Rate limits](#rate-limits) |
