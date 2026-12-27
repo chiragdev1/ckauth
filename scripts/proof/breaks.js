@@ -3,7 +3,7 @@
 //   node scripts/proof/breaks.js            all of them        node scripts/proof/breaks.js 6a 14b    only these
 //   node scripts/proof/breaks.js --shard 2/4                   a part, for running several at once on github
 import { spawnSync } from 'node:child_process'
-import { existsSync, copyFileSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -39,7 +39,8 @@ try {
   // check-repo compares with origin/main, which a clone of a branch may not have
   git('-C', copy, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
   symlinkSync(path.join(root, 'node_modules'), path.join(copy, 'node_modules'))
-  if(existsSync(path.join(root, '.env'))) copyFileSync(path.join(root, '.env'), path.join(copy, '.env'))
+  // linked, never copied: a run that is interrupted leaves the clone behind, and must not leave the secrets in it
+  if(existsSync(path.join(root, '.env'))) symlinkSync(path.join(root, '.env'), path.join(copy, '.env'))
 
   // a file that fails before anything is broken would "catch" everything
   for(const what of new Set(chosen.map(each => each.in))) {
