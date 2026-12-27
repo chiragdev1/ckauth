@@ -41,6 +41,7 @@
     "@types/pg": "^8.23.1",
     "drizzle-kit": "1.0.0-rc.4",
     "knip": "6.42.1",
+    "openid-client": "^6.9.1",
     "pino-pretty": "^13.2.0",
     "tsc-watch": "^7.2.1",
     "tsx": "^4.23.15",

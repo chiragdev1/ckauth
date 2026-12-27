@@ -1,7 +1,7 @@
 import * as jose from 'jose'
 
 import { oidcIssuer } from '../oidc/controller.js'
-import { getSigningKey, OIDC_SIGNING_ALG, ownKeyForKid } from '../oidc/keys.js'
+import { OIDC_SIGNING_ALG, ownKeyForKid } from '../oidc/keys.js'
 import { uuidFormat } from './grant.js'
 
 // the longest name and email still make an id token well under this
@@ -15,7 +15,7 @@ export async function appOfIdTokenHint(hint: string): Promise<string | null> {
     return null
   }
   try {
-    const {payload} = await jose.jwtVerify(hint, await ownKeyForKid(await getSigningKey()), {
+    const {payload} = await jose.jwtVerify(hint, await ownKeyForKid(), {
       algorithms: [OIDC_SIGNING_ALG],
       // an access token (at+jwt) can't stand in for it (rule 14)
       typ: 'JWT',

@@ -648,6 +648,15 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **Faster tests:** `pnpm test`, `test:only`, the coverage run and CI now work on four files at once. Each file claims one of four databases with a Postgres advisory lock, so files can't empty each other's tables, and a second run waits for a free one. Same 524 results.
 - **Checks:** 22 new API tests and 11 browser tests in four browser setups; eight deliberate breaks of the code were each caught by a test.
 
+## 27 Dec 2026 · OIDC M5: the signing key can be changed without breaking a sign-in
+**In short:** CKAuth can now publish several public keys while signing with one, so the key can be replaced once a year in steps, or at once after a leak ([spec 03](docs/specs/03-signing-keys.md)). `OIDC_ENABLED` stays off in production; no migration. One new optional setting, `OIDC_EXTRA_PUBLIC_KEYS`.
+
+- **Public halves only.** The extra keys are published and accepted but can't sign, so a leaked `api.env` gives away one key. A list with any mistake (a private part, another curve, a wrong ID, a repeat, more than 3) is refused whole.
+- **A key mistake turns off Sign in with CKAuth and nothing else.** Keys load at start, one log line says what's wrong, and `/auth/*` carries on. Before, a malformed key was a `500` nobody saw until the first sign-in.
+- **No code that can't be redeemed:** `/oauth/authorize` tells the app `temporarily_unavailable` before anyone signs in, and a consent already on screen gets a `503` without being used up.
+- **A small command,** `oidc-public-key`, reads a private key on standard input and prints only its public half. The runbook is in [DEPLOYMENT.md](docs/DEPLOYMENT.md#changing-the-oidc-signing-key); its commands were run against real server processes on a laptop, not yet on staging.
+- **Checks:** 35 new tests. The planned change and the leak are seen through `openid-client`, a client library that knows nothing about CKAuth (new dev dependency). 31 deliberate breaks of the code were each caught by a test, three of them only after the tests were improved. The home page's test count is 550, from the 27 Dec coverage run.
+
 ## 27 Dec 2026 · Sign-out, reviewed again
 **In short:** two open tabs could sign each other out without a click. Fixed, with four smaller sign-out problems.
 

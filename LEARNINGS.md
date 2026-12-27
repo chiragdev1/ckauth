@@ -219,6 +219,9 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **A worker number that wasn't unique.** To run test files side by side, each took the database matching `NODE_TEST_WORKER_ID`. Node hands those numbers out in turn, not when a worker is free, so a long file and a later one shared a database and emptied each other's tables. A trial with files of equal length looked fine.
   → Each process claims a free database with a Postgres advisory lock and holds it until it exits.
   **Rule:** to share a limited thing, claim it; don't infer who has it from a number. Test parallel code with uneven work, since even work hides the overlap.
+- **A refusal test wrong in two ways at once.** "A token with an unknown key ID is refused" used a token that a stranger's key had also signed, so code that fell back to CKAuth's own key still refused it, for the signature. Breaking the code on purpose showed it: the test stayed green.
+  → The token is signed with the right key, and only its key ID is wrong.
+  **Rule:** a negative test is correct in every way but the one it's about.
 
 ## Performance
 
@@ -270,6 +273,9 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **Alarm timings were misread while testing them.** A heartbeat (dead man's switch) only alarms after its period plus its grace (here 1 + 5 minutes), and a test alert's "resolved" waits for Alertmanager's next `group_interval`; adding the same test alert twice (same labels) extended it instead of making a new one, so its "resolved" came 10 minutes later instead of 5, and a 5 minute 38 second stop looked too short until the emails were checked.
   → The proof waited for both checks to email "down" and "back up", which exposed the gap that an alert-path outage shorter than about 5 to 6 minutes sends no alarm.
   **Rule:** work out each alarm's expected time from its settings before the test, run it longer than period + grace, add a test alert once, and judge by what arrived, not by the clock; an alarm you haven't seen fire is a guess.
+- **A parse error would have logged part of a private key.** `JSON.parse` quotes the start of its input in its message (`"'MIGH…" is not valid JSON`), so logging it, even as a `cause`, writes a piece of whatever was pasted into the setting. Seen while writing the check for `OIDC_EXTRA_PUBLIC_KEYS`, where a private key is the likeliest wrong paste.
+  → Every error about a key setting is fixed text that names the setting and the entry, without the original error.
+  **Rule:** when a setting or input can hold a secret, never pass on a parser's own message; say which field is wrong, not what it held.
 
 ## SEO
 

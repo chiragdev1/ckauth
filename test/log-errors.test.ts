@@ -2,12 +2,11 @@ import assert from 'node:assert/strict'
 import { describe, mock, test } from 'node:test'
 import { DrizzleQueryError } from 'drizzle-orm/errors'
 import { DatabaseError } from 'pg'
-import { pino, type Logger } from 'pino'
 
 import { requestLogger } from '../src/app/middlewares/request-logger.js'
 import { db } from '../src/db/index.js'
 import { logger } from '../src/utils/logger.js'
-import { Client, startApp } from './helpers.js'
+import { captureLogs, Client, startApp } from './helpers.js'
 
 // a logged error carries whatever its library put on it: drizzle writes a failed query's values into its message, and
 // postgres writes the clashing value into detail. the privacy policy says logs hold no emails, so the err serializer is an
@@ -25,26 +24,8 @@ function duplicateEmail() {
   })
 }
 
-// pino writes every line to its stream, and children share their parent's, so swapping it on one logger catches the
-// lines of that logger and every child made from it
-function capture(target: Logger) {
-  const loggerWithStream = target as unknown as Record<symbol, unknown>
-  const previous = {stream: loggerWithStream[pino.symbols.streamSym], level: target.level}
-  const lines: string[] = []
-  loggerWithStream[pino.symbols.streamSym] = {write: (line: string) => { lines.push(line) }}
-  target.level = 'info'
-  return {
-    lines,
-    entries: () => lines.map((line) => JSON.parse(line)),
-    restore() {
-      loggerWithStream[pino.symbols.streamSym] = previous.stream
-      target.level = previous.level
-    },
-  }
-}
-
 function logOne(err: unknown) {
-  const log = capture(logger)
+  const log = captureLogs(logger)
   try {
     logger.error({err}, 'something failed')
   } finally {
@@ -57,7 +38,7 @@ function logOne(err: unknown) {
 describe('the request line of a failed request', () => {
   test('names the failed query and its postgres error, but never the values it was sent', async () => {
     const query = mock.method(db.$client, 'query', async () => { throw duplicateEmail() })
-    const log = capture(requestLogger.logger)
+    const log = captureLogs(requestLogger.logger)
     const result = await new Client(baseUrl).post('/auth/sign-in', {email: EMAIL, password: 'secret123'})
     log.restore()
     query.mock.restore()
