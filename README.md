@@ -261,6 +261,11 @@ The one list of known gaps; other docs link here. These are planned but not done
 - **A new browser can be mistaken for a known one.** The "New sign-in" email is skipped when the account already has a live session with the same user agent, and two people's browsers can send identical ones. So a sign-in from someone else's matching Chrome may send no email. It still appears in the device list and the activity log.
 - **Failed emails aren't retried.** The failure is logged, and a verification or reset link can be requested again, but a security notice such as "New sign-in" is lost.
 - **No MFA** (multi-factor authentication), for admins or anyone. Sudo mode, confirming the password within 15 minutes, is the interim protection for admin actions.
+- **Password rules are older than today's advice.** Six characters are enough (OWASP ASVS asks for eight), and a new password isn't checked against lists of leaked ones.
+- **Only the first 72 bytes of a password count.** That is bcrypt's limit. The check allows 72 *characters*, and a Hindi letter or an emoji takes 3 or 4 bytes, so the end of a long password in those scripts is ignored.
+- **A session in regular use never has to end.** Each renewal extends it, with no longest lifetime after which the password is asked again. The device list and "sign out other devices" are the way to end one.
+- **The API starts with a weak or missing cookie secret.** `ACCESS_TOKEN_SECRET_KEY` and `REFRESH_TOKEN_SECRET_KEY` aren't checked at start, for length or for being different from each other.
+- **The session cookies have no `__Host-` prefix**, which would stop other sites on the same parent domain from setting them. The Sign in with CKAuth cookie already has it.
 - **Browser end-to-end tests cover only sign-up and sign-in so far**, and aren't in CI yet. The rest of the app (dashboard, password reset, admin) is covered by the API tests and by hand.
 - **SEO and traffic:** the full list, with test IDs and the score, is in [docs/SEO-AUDIT.md](docs/SEO-AUDIT.md). The prerendered footer year is the build year until the browser re-renders it.
 
