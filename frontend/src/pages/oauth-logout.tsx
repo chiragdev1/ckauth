@@ -21,6 +21,7 @@ export function OauthLogout() {
   const [request, setRequest] = useState<LogoutRequest | null>(null)
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [signOutFailed, setSignOutFailed] = useState(false)
   useDocumentTitle(request && !request.signedInAs ? 'Signed out' : 'Sign out')
 
   // only once the first /auth/me has settled: it may be renewing the session, which replaces the session cookie. asked in
@@ -40,12 +41,32 @@ export function OauthLogout() {
     return () => window.removeEventListener('pageshow', onPageShow)
   }, [])
 
+  // signing out still works when the check doesn't (it has no rate limit). the page then says so by itself: asking again
+  // could fail again, and would tell someone who just signed out that they may not have
+  const signOutUnchecked = async () => {
+    setPending(true)
+    setSignOutFailed(false)
+    try {
+      await answerLogoutRequest(null, true)
+      setFailed(false)
+      setRequest({ app: null, signedInAs: null })
+      void reloadUser()
+    } catch {
+      setSignOutFailed(true)
+    }
+    setPending(false)
+  }
+
   // never claims a result it doesn't have: the person may be on a shared computer
   if(!request) {
     return failed ? (
-      <Shell title="We couldn't check your sign-in">
-        <p className="text-sm text-muted-foreground">You may still be signed in to CKAuth. Wait a moment, then try again.</p>
-        <Button className="mt-7 w-full" onClick={() => window.location.reload()}>Try again</Button>
+      <Shell title="We couldn't check your sign-in" note="On a shared computer, sign out.">
+        <p className="text-sm text-muted-foreground">You may still be signed in to CKAuth. Sign out now, or wait a moment and try again.</p>
+        <div className="mt-7 grid gap-3 min-[22rem]:grid-cols-2">
+          <Button variant="outline" onClick={() => window.location.reload()} disabled={pending}>Try again</Button>
+          <Button onClick={signOutUnchecked} disabled={pending}>Sign out</Button>
+        </div>
+        {signOutFailed && <p role="alert" className="mt-5 text-sm text-destructive">That didn't work, and you may still be signed in. Please try again.</p>}
       </Shell>
     ) : <Spinner />
   }
@@ -54,7 +75,7 @@ export function OauthLogout() {
     setPending(true)
     setFailed(false)
     try {
-      const redirectTo = await answerLogoutRequest(params, signOut)
+      const redirectTo = await answerLogoutRequest(request.app && params, signOut)
       if(redirectTo) {
         window.location.assign(redirectTo)
         // an address that opens a phone or desktop app leaves this tab as it is, so the page must tell the truth by itself

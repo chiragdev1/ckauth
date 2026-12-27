@@ -45,9 +45,10 @@ export async function getLogoutRequest(params: URLSearchParams) {
   return (await api<LogoutRequest>(`/oauth/logout/request?${params}`)).data
 }
 
-// null when there is no checked address: stay on ckauth
-export async function answerLogoutRequest(params: URLSearchParams, signOut: boolean) {
-  const value = (name: string) => params.get(name) ?? undefined
+// null when there is no checked address: stay on ckauth. params is null when the page named no app: then none is sent, so
+// nobody lands on an app they weren't told about. a value sent twice is left out, as the api does
+export async function answerLogoutRequest(params: URLSearchParams | null, signOut: boolean) {
+  const value = (name: string) => params?.getAll(name).length === 1 ? params.get(name) ?? undefined : undefined
   const body = { clientId: value('client_id'), postLogoutRedirectUri: value('post_logout_redirect_uri'), state: value('state'), signOut }
   return (await api<{ redirectTo: string | null }>('/oauth/logout/confirm', { method: 'POST', body })).data.redirectTo
 }

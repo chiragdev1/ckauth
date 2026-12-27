@@ -26,7 +26,7 @@ An app that signed someone out can send them to CKAuth to sign out there too, th
 
 **The API behind the page** (JSON, called through `lib/api.ts`):
 
-- `GET /oauth/logout/request?client_id&post_logout_redirect_uri` → `{app: {name, host} | null, signedInAs: email | null}`. The app is `null` unless both values are valid, so the endpoint can't be used to look up app names. `no-store`; reads the session like `/oauth/authorize`, so an expired access token doesn't matter.
+- `GET /oauth/logout/request?client_id&post_logout_redirect_uri` → `{app: {name, host} | null, signedInAs: email | null}`. The app is `null` unless both values are valid, so the endpoint can't be used to look up app names. `no-store`; reads the session like `/oauth/authorize`, so an expired access token doesn't matter. Answers only CKAuth's own pages, so another site can't use up its limit.
 - `POST /oauth/logout/confirm` `{clientId?, postLogoutRedirectUri?, state?, signOut: boolean}` → `{redirectTo: string | null}`. Behind `refuseCrossSite`. It **checks L4 and L6 again** from the database: the page's own address is never trusted.
 
 The ID token hint contains a name and email, so it never travels further than the first request: L7's address carries only `client_id`, the return address and `state`.
@@ -56,8 +56,11 @@ The ID token hint contains a name and email, so it never travels further than th
 | 12 | Right after another tab renewed the session, an old cookie still leads to the question, and "Sign out" still ends the session | straight back to the app, or "signed out" with a live session |
 | 13 | With the front door's limit and the page's limit used up, "Sign out" still works | a `429` on the sign-out |
 | 14 | Returning to an app with its own link type: the tab says signed out, and its buttons work | the old email, or dead buttons |
+| 15 | Two tabs open after the access token expired and renew at the same moment: both stay signed in (added by the review, 27 Dec 2026) | either tab signs the browser out by itself |
+| 16 | When `/logout/request` fails, the page still offers "Sign out" | only "Try again" |
+| 17 | A page that names no app never sends the person to one | an address nobody was shown |
 
-Tests 1–9 and 11–13 go in `test/oauth-logout.test.ts`, tests 10 and 14 in Playwright. Each is seen to fail once.
+Tests 1–9 and 11–13 go in `test/oauth-logout.test.ts`, tests 10 and 14–17 in Playwright. Each is seen to fail once.
 
 ## Touches
 

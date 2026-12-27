@@ -88,6 +88,7 @@ test('an address the app never registered: the question still works and the brow
   await page.getByRole('main').getByRole('button', {name: 'Sign out'}).click()
   await expect(page.getByRole('heading', {name: 'You\'re signed out of CKAuth'})).toBeVisible()
   await expect(page).toHaveURL('/authorize/logout')
+  await expect(page.getByRole('link', {name: 'Go to the CKAuth home page'})).toHaveAttribute('href', '/')
   expect(await signedIn(page)).toBe(false)
 })
 
@@ -211,4 +212,63 @@ test('restored from the browser\'s memory after signing out, it asks again inste
 test('a sign-out request that can\'t be read gets its own message', async ({page}) => {
   await page.goto('/authorize/error?error=invalid_logout')
   await expect(page.getByRole('heading', {name: 'This sign-out link doesn\'t work'})).toBeVisible()
+})
+
+test('two tabs opening after the access token expired: nobody clicked, so both stay signed in', async ({page, context, verifiedUser}) => {
+  await signIn(page, verifiedUser)
+  await context.clearCookies({name: 'access_token'})
+  // hold both renewals until each tab has sent one, so they carry the same refresh token, and the winner's answer until the
+  // loser has been refused: the worst order, where the loser still holds the old cookie
+  const signOuts: string[] = []
+  const codes: (string | undefined)[] = []
+  let waiting = 0
+  let bothSent = () => {}
+  const together = new Promise<void>((resolve) => { bothSent = resolve })
+  let loserTold = () => {}
+  const refused = new Promise<void>((resolve) => { loserTold = resolve })
+  await context.route('**/api/auth/refresh', async (route) => {
+    if(waiting >= 2) return route.continue()
+    if(++waiting === 2) bothSent()
+    await together
+    const response = await route.fetch()
+    const {code} = await response.json()
+    codes.push(code)
+    if(response.ok()) await refused
+    await route.fulfill({response})
+    if(!response.ok()) loserTold()
+  })
+  context.on('request', (request) => { if(/logout/.test(new URL(request.url()).pathname)) signOuts.push(request.url()) })
+  const other = await context.newPage()
+  await Promise.all([page.goto('/dashboard'), other.goto('/dashboard')])
+
+  for(const tab of [page, other]) {
+    await expect(tab.getByRole('heading', {name: `Hi, ${verifiedUser.firstName}`})).toBeVisible()
+  }
+  expect(codes.sort()).toEqual(['SESSION_RENEWED', undefined])
+  expect(signOuts).toEqual([])
+  expect(await signedIn(page)).toBe(true)
+})
+
+test('when the check fails, signing out is still offered and says so once done', async ({page, verifiedUser}) => {
+  await signIn(page, verifiedUser)
+  await page.route('**/api/oauth/logout/request**', (route) => route.fulfill({status: 429, json: {success: false, message: 'Too many requests'}}))
+  await page.goto('/authorize/logout')
+  await expect(page.getByRole('heading', {name: 'We couldn\'t check your sign-in'})).toBeVisible()
+  await page.route('**/api/oauth/logout/confirm', (route) => route.abort(), {times: 1})
+  await page.getByRole('main').getByRole('button', {name: 'Sign out'}).click()
+  await expect(page.getByRole('alert')).toContainText('you may still be signed in')
+  await page.getByRole('main').getByRole('button', {name: 'Sign out'}).click()
+  await expect(page.getByRole('heading', {name: 'You\'re signed out of CKAuth'})).toBeVisible()
+  expect(await signedIn(page)).toBe(false)
+})
+
+test('an address naming two apps: the page names none, so the answer goes to none', async ({page, verifiedUser}) => {
+  const clientId = await registerApp()
+  await signIn(page, verifiedUser)
+  await page.goto(`/authorize/logout?${new URLSearchParams([['client_id', clientId], ['client_id', clientId], ['post_logout_redirect_uri', httpsSignedOut]])}`)
+  await expect(question(page)).toBeVisible()
+  await expect(page.getByText('shop.example')).toHaveCount(0)
+  await page.getByRole('button', {name: 'Stay signed in'}).click()
+  // no app and no address: the dashboard, not the app
+  await expect(page).toHaveURL('/dashboard')
 })

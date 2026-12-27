@@ -121,6 +121,10 @@ describe('POST /oauth/revoke: what it refuses', () => {
     const got = await signedInApp()
     const call = {clientId: got.clientId}
     assertRefused(await post('/oauth/revoke', JSON.stringify({token: got.refreshToken}), {...call, contentType: 'application/json'}), 400, 'invalid_request')
+    // broken json never reaches the app's json parser, whose error would be a 500
+    for(const path of ['/oauth/revoke', '/oauth/revoke/', '/oauth/token', '/OAuth/Token']) {
+      assertRefused(await post(path, '{"token":', {...call, contentType: 'application/json'}), 400, 'invalid_request')
+    }
     for(const form of ['', 'token=', `token=${got.refreshToken}&token=${got.refreshToken}`]) {
       assertRefused(await post('/oauth/revoke', form, call), 400, 'invalid_request')
     }

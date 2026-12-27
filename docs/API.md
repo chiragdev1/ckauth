@@ -146,7 +146,7 @@ Every response from a limited endpoint carries the standard `RateLimit-Policy` a
 | `GET /oauth/authorize` | 100 per 15 min | IP address. A real person passes through once per app sign-in; this stops a script filling the pending-request table. |
 | `GET /oauth/requests/:id` and `POST /oauth/requests/:id/continue` and `POST /oauth/requests/:id/consent` | 60 per 15 min, shared | Signed-in user. Each sign-in to an app makes two or three of these calls; an answer can write an activity-log event kept for a year. |
 | `GET /oauth/logout` | 100 per 15 min | IP address. `POST /oauth/logout` isn't counted: it only redirects to the `GET`. |
-| `GET /oauth/logout/request` | 100 per 15 min | IP address, counted apart, so another site can't use it up. `POST /oauth/logout/confirm` has no limit, like `POST /auth/logout`: signing out must always work. |
+| `GET /oauth/logout/request` | 100 per 15 min | IP address, counted apart. Another site's request is refused before it counts, so it can't use this up. `POST /oauth/logout/confirm` has no limit, like `POST /auth/logout`: signing out must always work. |
 | `POST /oauth/token` | 50 **failed** requests per 15 min | IP address. An app's server exchanges every user's code from one address, so its successful calls never count; only refusals (a wrong secret, a dead code) do. |
 | `POST /oauth/token` | 600 **successful** requests per 15 min | App (its `client_id`, once it has authenticated). Counts tokens issued, so strangers sending a public app's `client_id` with bad codes can't use up its allowance. Over either limit the answer is `429` with `{"error": "temporarily_unavailable"}`. |
 | `POST /oauth/revoke` | 50 **failed** requests per 15 min | IP address. The same counter as `/oauth/token`'s failures, so the two add up. |
@@ -289,8 +289,11 @@ Gets a new access token using the `refresh_token` cookie. **Both cookies are rep
 
 | Status | Message |
 |---|---|
-| `401` | `Refresh token not provided` (with `"code": "NO_SESSION"`: this browser was never signed in) / `Invalid or expired refresh token` / `Invalid refresh token payload` (the session existed but has ended: say "you've been signed out"). Send the user to sign in. |
+| `401` | `Refresh token not provided` (with `"code": "NO_SESSION"`: this browser was never signed in) / `Invalid or expired refresh token` / `Invalid refresh token payload` (the session existed but has ended: say "you've been signed out"). Both cookies are cleared; send the user to sign in. |
+| `401` | `This session was just renewed, please try again`, with `"code": "SESSION_RENEWED"`: another tab sent the same refresh token a moment earlier and won. The session is alive and no cookie is touched. Wait a moment for the other tab's cookies, then call this again. |
 | `403` | `Please verify your email before signing in` |
+
+> Never call [log out](#post-authlogout) because a refresh failed: another tab may have just renewed the session, and it would end.
 
 > Only this device's session is renewed; other devices are untouched. The session's "last active" time, browser and IP address are updated.
 
@@ -1053,7 +1056,7 @@ Only `signOut` is required. `true` ends this browser's session and clears its co
 | Status | When |
 |---|---|
 | `400` | `signOut` is missing, or there's an unknown field |
-| `403` | A write from any origin but CKAuth's own |
+| `403` | A request from any origin but CKAuth's own, to either of the two calls |
 
 ---
 

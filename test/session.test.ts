@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken'
 import { eq } from 'drizzle-orm'
 
 import { db } from '../src/db/index.js'
-import { usersTable } from '../src/db/schema.js'
+import { sessionsTable, usersTable } from '../src/db/schema.js'
 import { Client, createUser, resetDatabase, sessionsOf, sha256, signIn, startApp } from './helpers.js'
 
 const baseUrl = await startApp()
@@ -63,6 +63,57 @@ describe('POST /auth/refresh', () => {
     assert.equal(sessions[0]?.refreshTokenHash, sha256(client.cookie('refresh_token')!))
 
     assert.equal((await oldDevice.post('/auth/refresh')).status, 401)
+  })
+
+  test('a token another tab just renewed is a 401 with code SESSION_RENEWED, and touches neither the session nor the cookies', async () => {
+    const user = await createUser()
+    const winner = await signIn(baseUrl, user)
+    const loser = winner.clone()
+    assert.equal((await winner.post('/auth/refresh')).status, 200)
+
+    const refused = await loser.post('/auth/refresh')
+    assert.equal(refused.status, 401)
+    assert.equal(refused.body.code, 'SESSION_RENEWED')
+    // clearing them here would throw away the winner's, which the same browser may already hold
+    assert.deepEqual(refused.setCookies, [])
+    assert.equal((await winner.get('/auth/me')).status, 200)
+  })
+
+  test('of many renewals racing with one token, one wins and every other is told the session lives', async () => {
+    const user = await createUser()
+    const tab = await signIn(baseUrl, user)
+    const answers = await Promise.all(Array.from({length: 8}, () => tab.clone().post('/auth/refresh')))
+    assert.deepEqual(answers.map(({status, body}) => body.code ?? status).sort(), [200, ...Array(7).fill('SESSION_RENEWED')])
+    assert.equal((await sessionsOf(user.id)).length, 1)
+  })
+
+  test('a session that is over (ended, expired, or a token that can\'t be read) has no code, and its dead cookies are cleared', async () => {
+    const user = await createUser()
+    const ended = await signIn(baseUrl, user)
+    await ended.clone().post('/auth/logout')
+    const unreadable = await signIn(baseUrl, user)
+    unreadable.setCookie('refresh_token', 'nonsense')
+    const expired = await signIn(baseUrl, user)
+    const renewedThenExpired = expired.clone()
+    await expired.post('/auth/refresh')
+    await db.update(sessionsTable).set({expiresAt: new Date(Date.now() - 1000)}).where(eq(sessionsTable.refreshTokenHash, sha256(expired.cookie('refresh_token')!)))
+
+    for(const [what, client] of Object.entries({ended, unreadable, expired, renewedThenExpired})) {
+      const refused = await client.post('/auth/refresh')
+      assert.equal(refused.status, 401, what)
+      assert.equal(refused.body.code, undefined, what)
+      assert.equal(client.cookie('refresh_token'), undefined, what)
+      assert.equal(client.cookie('access_token'), undefined, what)
+    }
+  })
+
+  test('another user\'s live session is never called renewed', async () => {
+    const [user, other] = [await createUser(), await createUser()]
+    await signIn(baseUrl, other)
+    const [theirs] = await sessionsOf(other.id)
+    const client = new Client(baseUrl)
+    client.setCookie('refresh_token', jwt.sign({userId: user.id, sid: theirs!.id}, REFRESH_SECRET, {expiresIn: '1h'}))
+    assert.equal((await client.post('/auth/refresh')).body.code, undefined)
   })
 
   test('without a refresh token is a 401 with code NO_SESSION, so a client knows nobody was signed in', async () => {

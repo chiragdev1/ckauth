@@ -30,17 +30,29 @@ export async function prepareDatabase(databaseUrl: string) {
   }
 
   try {
+    // two runs starting together must not create or migrate at once, and a run with a new migration must not change a
+    // database under another run's file: the second is the lock that file holds (claimTestDatabase). both go with the connection
+    // as long as claimTestDatabase waits, so a stuck run is an error here and not a silent hang
+    await server.query(`set lock_timeout = '5min'`)
+    await server.query(`select pg_advisory_lock(hashtextextended('ckauth test setup', 0))`)
+    await server.query('select pg_advisory_lock(hashtextextended($1, 0))', [url.pathname])
+    await createAndMigrate(server, name, url.toString())
+  } finally {
+    await server.end()
+  }
+}
+
+async function createAndMigrate(server: pg.Client, name: string, databaseUrl: string) {
+  try {
     await server.query(`create database "${name.replaceAll('"', '""')}"`)
   } catch (error) {
     // 42P04: it already exists, from an earlier run
     if((error as {code?: string}).code !== '42P04') {
       throw error
     }
-  } finally {
-    await server.end()
   }
 
-  const db = drizzle(url.toString())
+  const db = drizzle(databaseUrl)
   try {
     await migrate(db, {migrationsFolder: 'drizzle'})
   } finally {

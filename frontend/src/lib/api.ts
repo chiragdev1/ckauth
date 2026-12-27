@@ -67,16 +67,33 @@ export function onSessionEnded(listener: () => void) {
   return () => { sessionEndedListeners.delete(listener) }
 }
 
+// how long to wait for another tab's new cookies before asking again
+const RENEWED_ELSEWHERE_WAITS_MS = [300, 1000]
+
+// two tabs opened together (a browser restoring its windows) send the same refresh token and only one wins. the other is
+// told SESSION_RENEWED: the session is alive, and the winner's cookies are about to reach this browser, so ask again
+async function requestRefresh(): Promise<unknown> {
+  for(const wait of RENEWED_ELSEWHERE_WAITS_MS) {
+    try {
+      // rawRequest, not api(): a 401 from /auth/refresh must not trigger another refresh
+      return await rawRequest('/auth/refresh', { method: 'POST' })
+    } catch (error) {
+      if(!(error instanceof ApiRequestError) || error.code !== 'SESSION_RENEWED') throw error
+      await new Promise(resolve => setTimeout(resolve, wait))
+    }
+  }
+  return rawRequest('/auth/refresh', { method: 'POST' })
+}
+
 // returns true if the session was refreshed and the original request is worth retrying
 function refreshSession(): Promise<boolean> {
-  // rawRequest, not api(): a 401 from /auth/refresh must not trigger another refresh
-  refreshInFlight ??= rawRequest('/auth/refresh', { method: 'POST' })
+  refreshInFlight ??= requestRefresh()
     // a failed refresh means "signed out", so callers get the original 401 instead of a new error
     .then(() => true, error => {
       // "not provided" is a visitor who was never signed in. any other failure means this browser had a session that
-      // no longer works: tell the app, and clear the dead cookie so the next visit doesn't report it again
+      // no longer works: tell the app. the api has already cleared the dead cookies. never call /auth/logout from here:
+      // nobody clicked, and it would end a session another tab has just renewed or started
       if(error instanceof ApiRequestError && error.status === 401 && error.code !== 'NO_SESSION') {
-        rawRequest('/auth/logout', { method: 'POST' }).catch(() => {})
         sessionEndedListeners.forEach(listener => listener())
       }
       return false

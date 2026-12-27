@@ -657,6 +657,15 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **A small command,** `oidc-public-key`, reads a private key on standard input and prints only its public half. The runbook is in [DEPLOYMENT.md](docs/DEPLOYMENT.md#changing-the-oidc-signing-key); its commands were run against real server processes on a laptop, not yet on staging.
 - **Checks:** 35 new tests. The planned change and the leak are seen through `openid-client`, a client library that knows nothing about CKAuth (new dev dependency). 31 deliberate breaks of the code were each caught by a test, three of them only after the tests were improved. The home page's test count is 550, from the 27 Dec coverage run.
 
+## 27 Dec 2026 · Sign-out, reviewed again
+**In short:** two open tabs could sign each other out without a click. Fixed, with four smaller sign-out problems.
+
+- **Two tabs, one renewal.** Opened together after 15 minutes, both tabs sent the same refresh token. The one that lost called `/auth/logout` to clear its cookie, and ended the session the other had just renewed. `POST /auth/refresh` now answers `SESSION_RENEWED` when the session is alive, and the page waits and asks again. For a session that is over, the API clears the cookies itself, so the page never signs anyone out on its own.
+- **A way out when the check fails.** `/authorize/logout` offered only "Try again" when it couldn't ask who was signed in, and another site could cause that by using up the visitor's rate limit. The page now always offers "Sign out", and `GET /oauth/logout/request` refuses other sites before counting.
+- **An app the page didn't name** can no longer be where it sends the person: a crafted address with `client_id` twice used to do that.
+- **A broken or huge JSON body** at `/oauth/logout`, `/oauth/token` and `/oauth/revoke` gets those endpoints' own refusal instead of a `500`.
+- **Tests:** preparing the test databases takes a lock, so two runs started together can't trip over each other.
+
 ---
 
 ## Lessons

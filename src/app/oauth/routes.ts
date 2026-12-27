@@ -11,7 +11,7 @@ import { authenticateClient } from './client-auth.js'
 import { handleTokenFailure, tokenBody } from './token-errors.js'
 import { authenticateToken } from '../auth/middleware.js'
 import { rateLimits } from '../middlewares/rate-limit.js'
-import { refuseCrossSite } from '../middlewares/refuse-cross-site.js'
+import { refuseCrossSite, requireSameOrigin } from '../middlewares/refuse-cross-site.js'
 
 // mounted at /oauth, behind the OIDC_ENABLED switch. the router itself isn't behind refuseCrossSite: /authorize is a GET
 // that other sites send the browser to on purpose, and /token, /userinfo and /revoke are called by other
@@ -42,8 +42,9 @@ oauthRouter.post('/requests/:id/consent', refuseCrossSite, authenticateToken, ra
 oauthRouter.get('/logout', rateLimits.oauthLogoutPerIp, logoutController.handleLogout.bind(logoutController), handleLogoutFailure)
 oauthRouter.post('/logout', logoutBody, logoutController.handleLogoutPost.bind(logoutController), handleLogoutFailure)
 // the page's own two calls. no authenticateToken: like /auth/logout, they work after the access token has expired. confirm
-// has no limit on purpose, also like /auth/logout (rate-limit.ts says why)
-oauthRouter.get('/logout/request', refuseCrossSite, rateLimits.oauthLogoutPagePerIp, logoutController.handleShow.bind(logoutController))
+// has no limit on purpose, also like /auth/logout (rate-limit.ts says why). request is refused to other sites before the
+// limit counts it, though it's a read, or they could use up the visitor's allowance
+oauthRouter.get('/logout/request', requireSameOrigin, rateLimits.oauthLogoutPagePerIp, logoutController.handleShow.bind(logoutController))
 oauthRouter.post('/logout/confirm', refuseCrossSite, logoutController.handleConfirm.bind(logoutController))
 
 // the back channel (docs/OIDC.md, steps 6 and 8): an app's server swaps a code or a refresh token for tokens. a form body,
