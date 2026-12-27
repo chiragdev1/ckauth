@@ -104,12 +104,15 @@ describe('the pending request belongs to this browser, this session and this mom
   })
 
   test('another browser signed in to the same account can\'t read or answer it', async () => {
-    const {id, user} = await consentStart()
-    // the same person on a second device: a valid session, but not the browser that started the request
+    const {id, user, clientId} = await consentStart()
+    // the same person on a second device: a valid session, but not the browser that started the request. it has a request of
+    // its own, so what refuses it is its binding cookie being another one, not having none
     const otherDevice = await signIn(baseUrl, user)
-    await assertRefused(await otherDevice.get(`/oauth/requests/${id}`), 404)
-    await assertRefused(await otherDevice.post(`/oauth/requests/${id}/consent`, {allow: true}), 404)
-    await assertRefused(await otherDevice.post(`/oauth/requests/${id}/continue`), 404)
+    await otherDevice.navigate(authorizePath(clientId))
+    assert.ok(otherDevice.cookie('oauth_binding'))
+    await assertRefused(await otherDevice.get(`/oauth/requests/${id}`), 404, 2)
+    await assertRefused(await otherDevice.post(`/oauth/requests/${id}/consent`, {allow: true}), 404, 2)
+    await assertRefused(await otherDevice.post(`/oauth/requests/${id}/continue`), 404, 2)
   })
 
   test('an attacker\'s request can\'t be answered by a victim: the victim\'s binding cookie differs', async () => {
@@ -185,12 +188,36 @@ describe('allow is a same-origin json post (rule 11)', () => {
     await assertRefused({status: response.status, body: await response.json()}, 400)
   })
 
-  test('the answer must be exactly {allow: boolean}: nothing can ride along', async () => {
+  test('the answer is allow and the account shown: nothing else can ride along', async () => {
     const {browser, id} = await consentStart()
     for(const body of [undefined, {}, {allow: 'true'}, {allow: 1}, {allow: null}, {allow: true, scopes: ['openid', 'profile']},
       {allow: true, redirectUri: 'https://evil.test/cb'}, {allow: true, userId: crypto.randomUUID()}, [true]]) {
       await assertRefused(await browser.post(`/oauth/requests/${id}/consent`, body), 400)
     }
+  })
+})
+
+describe('the yes is for the person the screen showed', () => {
+  test('another account signed in since: the screen again, and nothing saved, shared or used up', async () => {
+    const {browser, id, user} = await consentStart()
+    const other = await createUser({firstName: 'Ravi'})
+    assert.equal((await browser.post('/auth/sign-in', {email: other.email, password: other.password})).status, 200)
+    const again = await browser.post(`/oauth/requests/${id}/consent`, {allow: true, account: user.id})
+    assert.equal(again.status, 200)
+    assert.equal(again.body.data.redirectTo, `${ISSUER}/authorize/consent?request=${id}`)
+    const {requests, codes, consents, events} = await rows()
+    assert.deepEqual([requests.length, codes.length, consents.length, events.length], [1, 0, 0, 0])
+    // shown to the second person, it's theirs to allow
+    const allowed = await browser.post(`/oauth/requests/${id}/consent`, {allow: true, account: other.id})
+    assert.ok(redirectOf(allowed).searchParams.get('code'))
+    assert.deepEqual((await rows()).consents.map(({userId}) => userId), [other.id])
+  })
+
+  test('cancelling needs no such check, and an account that isn\'t an id is a 400', async () => {
+    const {browser, id} = await consentStart()
+    await assertRefused(await browser.post(`/oauth/requests/${id}/consent`, {allow: true, account: 'someone'}), 400)
+    const cancelled = await browser.post(`/oauth/requests/${id}/consent`, {allow: false, account: crypto.randomUUID()})
+    assert.equal(redirectOf(cancelled).searchParams.get('error'), 'access_denied')
   })
 })
 

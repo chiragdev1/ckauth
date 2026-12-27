@@ -39,7 +39,7 @@ const packages: Record<string, string> = {
   jose: path.dirname(beside.resolve('jose')),
 }
 
-const spaPage = (clientId: string) => `<!doctype html><title>Notes</title><h1>Notes</h1><button>Sign in with CKAuth</button><pre id="out"></pre>
+const spaPage = (clientId: string) => `<!doctype html><title>Notes</title><h1>Notes</h1><button id="in">Sign in with CKAuth</button><button id="bye">Sign out</button><pre id="out"></pre>
 <script type="importmap">${JSON.stringify({imports: {
     'openid-client': '/lib/openid-client/index.js', oauth4webapi: '/lib/oauth4webapi/index.js',
     'jose/errors': '/lib/jose/util/errors.js', 'jose/jwe/compact/decrypt': '/lib/jose/jwe/compact/decrypt.js',
@@ -50,7 +50,7 @@ const spaPage = (clientId: string) => `<!doctype html><title>Notes</title><h1>No
   const redirectUri = location.origin + '/callback'
   try {
     const config = await client.discovery(new URL('${CKAUTH}'), '${clientId}', undefined, client.None(), {execute: [client.allowInsecureRequests]})
-    document.querySelector('button').onclick = async () => {
+    document.querySelector('#in').onclick = async () => {
       const verifier = client.randomPKCECodeVerifier(), state = client.randomState(), nonce = client.randomNonce()
       sessionStorage.setItem('flow', JSON.stringify({verifier, state, nonce}))
       location.href = client.buildAuthorizationUrl(config, {
@@ -58,9 +58,15 @@ const spaPage = (clientId: string) => `<!doctype html><title>Notes</title><h1>No
         code_challenge: await client.calculatePKCECodeChallenge(verifier), code_challenge_method: 'S256',
       }).href
     }
-    if(location.pathname === '/callback') {
+    document.querySelector('#bye').onclick = () => {
+      location.href = client.buildEndSessionUrl(config, {id_token_hint: sessionStorage.getItem('idToken'), post_logout_redirect_uri: location.origin + '/signed-out', state: 'bye'}).href
+    }
+    if(location.pathname === '/signed-out') {
+      show({signedOut: location.search})
+    } else if(location.pathname === '/callback') {
       const {verifier, state, nonce} = JSON.parse(sessionStorage.getItem('flow'))
       const tokens = await client.authorizationCodeGrant(config, new URL(location.href), {pkceCodeVerifier: verifier, expectedState: state, expectedNonce: nonce})
+      sessionStorage.setItem('idToken', tokens.id_token)
       const profile = await client.fetchUserInfo(config, tokens.access_token, tokens.claims().sub)
       const renewed = await client.refreshTokenGrant(config, tokens.refresh_token)
       await client.tokenRevocation(config, renewed.refresh_token)
@@ -100,20 +106,20 @@ const onlyBrowserHeaders = (page: Page) => page.context().setExtraHTTPHeaders({}
 
 const registerSpa = (allowedOrigins: (origin: string) => string[]) => async (origin: string) => {
   const rows = await query(
-    `insert into oauth_clients (name, type, redirect_uris, allowed_origins, allowed_scopes, sector)
-     values ('Notes', 'public', $1, $2, '{openid,profile,email,offline_access}', '127.0.0.1') returning id`,
-    [[`${origin}/callback`], allowedOrigins(origin)],
+    `insert into oauth_clients (name, type, redirect_uris, post_logout_redirect_uris, allowed_origins, allowed_scopes, sector)
+     values ('Notes', 'public', $1, $2, $3, '{openid,profile,email,offline_access}', '127.0.0.1') returning id`,
+    [[`${origin}/callback`], [`${origin}/signed-out`], allowedOrigins(origin)],
   )
   return rows[0].id as string
 }
 
-test('row 7: a single-page app on another site signs in, reads the profile, refreshes and revokes, with no server of its own', async ({page, verifiedUser}) => {
+test('row 7: a single-page app on another site signs in, reads the profile, refreshes, revokes and signs out, with no server of its own', async ({page, verifiedUser}) => {
   const spa = await startSpa(registerSpa((origin) => [origin]))
   try {
     await onlyBrowserHeaders(page)
     await page.goto(spa.origin)
     await expect(page.locator('#out')).toHaveText('"ready"')
-    await page.getByRole('button').click()
+    await page.getByRole('button', {name: 'Sign in with CKAuth'}).click()
     await signIn(page, verifiedUser)
     // 127.0.0.1 says nothing to most people (docs/specs/04-admin-apps.md, A11)
     await expect(page.getByText('an app on this device')).toBeVisible()
@@ -126,6 +132,12 @@ test('row 7: a single-page app on another site signs in, reads the profile, refr
     })
     expect(shown.dead[0]).toBe(401)
     expect(shown.dead[1]).toContain('error="invalid_token"')
+
+    await page.getByRole('button', {name: 'Sign out'}).click()
+    await expect(page.getByRole('heading', {name: 'Sign out of CKAuth too?'})).toBeVisible()
+    await page.getByRole('main').getByRole('button', {name: 'Sign out'}).click()
+    await expect(page.locator('#out')).toHaveText('{"signedOut":"?state=bye"}')
+    expect((await page.request.get('/api/auth/me')).status()).toBe(401)
   } finally {
     spa.close()
   }
@@ -137,7 +149,7 @@ test('the same app on an origin it never registered: the browser gets no tokens,
   try {
     await onlyBrowserHeaders(page)
     await page.goto(spa.origin)
-    await page.getByRole('button').click()
+    await page.getByRole('button', {name: 'Sign in with CKAuth'}).click()
     await signIn(page, verifiedUser)
     await page.getByRole('button', {name: 'Allow'}).click()
     await expect(page.locator('#out')).toContainText('failed')

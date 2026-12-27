@@ -908,17 +908,17 @@ No body. Called right after sign-in; the API decides what comes next:
 #### `POST /oauth/requests/:id/consent`
 
 ```json
-{ "allow": true }
+{ "allow": true, "account": "<the user id the screen showed>" }
 ```
 
-Exactly that field, a boolean; anything else is `400`. Both answers use the request up, so a second one gets `404`, and of two racing, exactly one wins.
+`allow` is a boolean. `account` is optional, and only compared with the person signed in: it never chooses one. Any other field is `400`. Both answers use the request up, so a second one gets `404`, and of two racing, exactly one wins.
 
-- **`allow: true`** saves the consent (added to any scopes allowed before, never replacing them), records `consent_granted` when that let the app see more, and answers `redirect_uri?code=…&state=…&iss=…`, all in one transaction. If the app asked for a fresh sign-in and the screen sat open past it, the answer is `/sign-in?continue=<id>` instead and nothing is used up.
+- **`allow: true`** saves the consent (added to any scopes allowed before, never replacing them), records `consent_granted` when that let the app see more, and answers `redirect_uri?code=…&state=…&iss=…`, all in one transaction. If the app asked for a fresh sign-in and the screen sat open past it, the answer is `/sign-in?continue=<id>` instead and nothing is used up. If `account` is someone else (another account signed in, in another tab, after the screen was shown), the answer is `/authorize/consent?request=<id>`: the screen is shown again for the person signed in now, and nothing is saved, shared or used up.
 - **`allow: false`** (Cancel on the screen) answers `redirect_uri?error=access_denied&error_description=…&state=…&iss=…`. Nothing is stored.
 
 | Status | When |
 |---|---|
-| `400` | The body isn't exactly `{ "allow": <boolean> }` |
+| `400` | The body isn't exactly `{ "allow": <boolean>, "account"?: <uuid> }` |
 | `401` / `403` | Not signed in, or unverified (as for [`GET /auth/me`](#get-authme)); `403` also for a cross-site write |
 | `404` | See above |
 | `429` | See [Rate limits](#rate-limits) |

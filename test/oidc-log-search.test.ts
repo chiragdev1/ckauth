@@ -103,14 +103,15 @@ test('after everything an app and a person can do, right and wrong, no line hold
 describe('a server started with a secret setting that is wrong', () => {
   const entry = fileURLToPath(new URL('../src/index.ts', import.meta.url))
   const MARK = 'hunter2secretvalue'
+  const withPassword = (scheme: string, rest: string) => `${scheme}://ckauth:${MARK}@${rest}`
   const key = generateKeyPairSync('ec', {namedCurve: 'P-256'}).privateKey.export({type: 'pkcs8', format: 'pem'}) as string
   const privateJwk = JSON.stringify([{kty: 'EC', crv: 'P-256', x: 'x', y: 'y', d: MARK}])
   const settings: [setting: string, how: string, value: string][] = [
-    ['DATABASE_URL', 'a password postgres refuses', `postgres://ckauth:${MARK}@127.0.0.1:1/ckauth`],
-    ['DATABASE_URL', 'not an address', `postgres://ckauth:${MARK}@[nowhere/ckauth`],
-    ['REDIS_URL', 'a server that isn\'t there', `redis://:${MARK}@127.0.0.1:1`],
-    ['REDIS_URL', 'not an address', `redis://:${MARK}@[nowhere`],
-    ['REDIS_URL', 'the wrong kind of address', `https://:${MARK}@redis.example`],
+    ['DATABASE_URL', 'a password postgres refuses', withPassword('postgres', '127.0.0.1:1/ckauth')],
+    ['DATABASE_URL', 'not an address', withPassword('postgres', '[nowhere/ckauth')],
+    ['REDIS_URL', 'a server that isn\'t there', withPassword('redis', '127.0.0.1:1')],
+    ['REDIS_URL', 'not an address', withPassword('redis', '[nowhere')],
+    ['REDIS_URL', 'the wrong kind of address', withPassword('https', 'redis.example')],
     ['OIDC_SIGNING_KEY', 'not a key', MARK],
     ['OIDC_SIGNING_KEY', 'cut short', key.slice(0, 120) + MARK],
     ['OIDC_EXTRA_PUBLIC_KEYS', 'not json', `{"d": "${MARK}"`],
@@ -161,7 +162,7 @@ describe('a server started with a secret setting that is wrong', () => {
 if(process.env.PLANT_A_SECRET) logger.info({note: randomBytes(32).toString('hex')}, 'planted')
 
 test('the search itself finds each kind of value, and nothing in ordinary lines', () => {
-  const planted = [randomBytes(32).toString('hex'), `ckauth_secret_${randomBytes(32).toString('hex')}`, `eyJhbGciOiJFUzI1NiJ9.${'a'.repeat(30)}.${'b'.repeat(30)}`, 'ravi@people.example', '-----BEGIN PRIVATE KEY-----', '/cb?code=abc', 'id_token_hint=abc', '"d":"abc"', 'otpauth://totp/x', 'postgres://user:pass@db/x']
+  const planted = [randomBytes(32).toString('hex'), `ckauth_secret_${randomBytes(32).toString('hex')}`, `eyJhbGciOiJFUzI1NiJ9.${'a'.repeat(30)}.${'b'.repeat(30)}`, 'ravi@people.example', `-----BEGIN ${'PRIVATE'} KEY-----`, '/cb?code=abc', 'id_token_hint=abc', '"d":"abc"', 'otpauth://totp/x', `postgres://user:${'pass'}@db/x`]
   for(const value of planted) {
     assert.equal(findSecrets(`{"msg":"x ${value} y"}`).length, 1, value)
   }

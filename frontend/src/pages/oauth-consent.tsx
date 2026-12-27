@@ -43,7 +43,7 @@ export function OauthConsent() {
     setPending(true)
     try {
       // a full navigation, to the app or (rarely) back to sign-in; the buttons stay disabled until the page unloads
-      window.location.assign(await answerPendingRequest(id, allow))
+      window.location.assign(await answerPendingRequest(id, allow, user.id))
     } catch (caught) {
       fail(caught)
     }

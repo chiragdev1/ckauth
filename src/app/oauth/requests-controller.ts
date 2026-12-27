@@ -86,6 +86,10 @@ function signInAgainUrl(id: string) {
   return `${oidcIssuer()}/sign-in?continue=${id}`
 }
 
+function consentUrl(id: string) {
+  return `${oidcIssuer()}/authorize/consent?request=${id}`
+}
+
 export class OauthRequestsController {
 
   // what the consent screen shows: the app's name, where the code will go (rule 12: a host, a scheme, or this device) and the
@@ -110,7 +114,7 @@ export class OauthRequestsController {
       return ApiResponse.ok(res, 'Sign in again to continue', {redirectTo: signInAgainUrl(key.id)})
     }
     if(await needsConsent(session.userId, request)) {
-      return ApiResponse.ok(res, 'Consent needed', {redirectTo: `${oidcIssuer()}/authorize/consent?request=${key.id}`})
+      return ApiResponse.ok(res, 'Consent needed', {redirectTo: consentUrl(key.id)})
     }
     // already allowed: the same single sign-on /authorize gives a signed-in browser
     const redirectTo = await db.transaction(async (tx) => {
@@ -126,7 +130,7 @@ export class OauthRequestsController {
   // the request up, so a second press (or a replay) finds nothing
   public async handleConsent(req: Request, res: Response) {
     res.set('Cache-Control', 'no-store')
-    const {allow} = await parseOrThrow(consentPayloadModel, req.body)
+    const {allow, account} = await parseOrThrow(consentPayloadModel, req.body)
     const key = pendingKey(req)
     const session = await currentSession(req)
     const {request: row} = await findPending(key)
@@ -135,6 +139,12 @@ export class OauthRequestsController {
     // sign-in the app asked for; cancelling never does
     if(allow && needsFreshSignIn(session, grantRequestOf(row), row.createdAt)) {
       return ApiResponse.ok(res, 'Sign in again to continue', {redirectTo: signInAgainUrl(key.id)})
+    }
+
+    // another account signed in, in another tab, since the screen was shown: this yes was to sharing someone else's name and
+    // email. show the screen again, with the person who is here now
+    if(allow && account !== undefined && account !== session.userId) {
+      return ApiResponse.ok(res, 'Consent needed', {redirectTo: consentUrl(key.id)})
     }
 
     const redirectTo = await db.transaction(async (tx) => {
