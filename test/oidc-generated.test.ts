@@ -82,7 +82,7 @@ describe(`${CASES} generated values each (FUZZ_SEED=${seed})`, () => {
     // rfc 7636 appendix b's own example, and the longest one allowed
     const verifiers = ['dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk', 'a'.repeat(128)]
     const challengeOf = (verifier: string) => createHash('sha256').update(verifier).digest('base64url')
-    await holds(fc.asyncProperty(fc.constantFrom(...verifiers).chain((right) => fc.tuple(fc.constant(right), fc.oneof(around(right), fc.constant(challengeOf(right))))), async ([right, sent]) => {
+    await holds(fc.asyncProperty(fc.constantFrom(...verifiers).chain((right) => fc.tuple(fc.constant(right), fc.oneof(around(right), fc.constant(right), fc.constant(challengeOf(right))))), async ([right, sent]) => {
       const code = randomBytes(32).toString('hex')
       // the code as /authorize stores it; without offline access, so no refresh tokens pile up
       await db.insert(oauthCodesTable).values({codeHash: sha256(code), clientId: browserApp.id, userId: visitor.user.id, grantId, redirectUri: browserApp.redirectUri, codeChallenge: challengeOf(right), scopes: ['openid'], authTime: new Date(), expiresAt: sql`now() + interval '60 seconds'`})
