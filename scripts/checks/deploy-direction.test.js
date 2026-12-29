@@ -289,7 +289,7 @@ describe('the workflows', () => {
   test('the step stops an old run, and says what to do', () => {
     const {status, output} = runStep({env: {...forward(), TAG: A, GITHUB_SHA: A}, dotenv: dotenv(B)})
     assert.equal(status, 1, output)
-    assert.match(output, /::error::Refusing to deploy:.*Run workflow, tag empty.*type the tag.*rolled back from, fix or revert it first/)
+    assert.match(output, /::error::Refusing to deploy:.*Run workflow, tag empty.*type the tag.*After a rollback, fix or revert the bad commit on main first/)
     assert.doesNotMatch(output, /do-not-print/)
   })
 

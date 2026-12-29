@@ -18,7 +18,7 @@ try {
 
 if(why !== null) {
   // ::error:: puts it at the top of the run's page
-  console.error(`::error::Refusing to deploy: ${why}. Start a new run of the workflow on main (Run workflow, tag empty), or type the tag to roll back on purpose. If main's newest commit is the one that was rolled back from, fix or revert it first: an empty tag would deploy it again.`)
+  console.error(`::error::Refusing to deploy: ${why}. Start a new run of the workflow on main (Run workflow, tag empty), or type the tag to roll back on purpose. After a rollback, fix or revert the bad commit on main first: until then any newer run of that service brings it back.`)
   process.exit(1)
 }
 if(lastRun === null) console.log('nothing was written down yet: the server has no /opt/ckauth/.last-run')

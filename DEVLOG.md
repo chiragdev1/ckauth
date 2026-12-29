@@ -757,6 +757,15 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 
 ---
 
+## 29 Dec 2026 · Deploys that can't go back, part two
+**In short:** the deploy job no longer accepts an older run after a rollback or a failed deploy, and the repo checks run on every pull request. No migration, no new settings, no server step.
+
+- **The server remembers the last run:** each deploy writes its commit to `/opt/ckauth/.last-run` just before it copies files, and a run that doesn't contain that commit is refused ([how it decides](docs/specs/08-launch.md#the-runs-commit-is-written-down)). Before, only the live versions were compared, and after a rollback or a failed deploy those are older than the files on the server.
+- **Only runs on `main` deploy,** and re-running a rollback is always refused.
+- **A new workflow, `repo.yml`,** runs `check-repo.js` and its tests on every pull request and every Monday.
+
+---
+
 ## Lessons
 Mistakes and the rules learned from them are kept topic by topic in [LEARNINGS.md](LEARNINGS.md).
 

@@ -352,7 +352,7 @@ ls -l .env api.env | grep -v -- '-rw-rw---- .* deploy'   # lists any file that i
 |---|---|
 | `DOMAIN` | `ckauth.chiragdev.com` |
 
-**7e. Optional, recommended: approve each deploy.** Tick **Required reviewers** and add yourself. Every deploy then waits for you to click **Approve** in the Actions tab.
+**7e. Optional, recommended: approve each deploy.** Tick **Required reviewers** and add yourself. Every deploy then waits for you to click **Approve** in the Actions tab. Also set **Deployment branches and tags** to **Selected branches** with `main` only: the deploy job refuses other branches itself, but a branch can change its own copy of the workflow, and can't change this setting.
 
 **✅ Check:** the `production` environment shows 4 secrets and 1 variable. 💻 laptop:
 
@@ -525,8 +525,10 @@ This skips the build and deploys the existing image for that SHA. Only that one 
 **A deploy can't go backwards by accident.** Before it copies anything, the deploy job compares what's on the server with what it's about to send, using the history of the code. It reads the live versions (the `API_TAG` and `WEB_TAG` lines) and the commit of the last run that changed the server (`/opt/ckauth/.last-run`, which every deploy writes just before it copies its files). It stops if the run is older than any of them, isn't on `main`, or carries another image than its own without being a deliberate rollback. Typing a tag, as above, is how you go back on purpose. That works on the run's **first attempt** only.
 
 **After a rollback or a failed deploy, don't re-run an earlier run: start a new one** (**Run workflow** on `main`). Two cases the job can't stop:
-- **Re-running the run you rolled back from** puts the bad version back. So does a new run with an empty tag while that commit is still the newest on `main`: fix or revert it first.
+- **Re-running the run you rolled back from** puts the bad version back. So does any newer run with an empty tag, or a push that deploys this service, until the bad commit is fixed or reverted on `main`: later commits still contain it. Do that first.
 - **Re-running a run from before these checks were added** (the first on 27 Dec 2026, `.last-run` after 29 Dec 2026), because a re-run uses that run's own old workflow file.
+
+**After cancelling a deploy halfway**, look at the server before starting the next one (🖥️ `pgrep -af deploy.sh` prints nothing once it's over): the script may still be running there, and would finish over the newer deploy.
 
 > ⚠️ **Rollbacks don't undo database migrations.** An older API has to work with the newer database. That's why migrations must stay backwards-compatible ([see below](#database-changes-migrations)).
 
@@ -1225,9 +1227,9 @@ cd /opt/edge && docker compose up -d --force-recreate caddy
 | `caddy validate` fails | A syntax error in `deploy/ckauth.caddy` | Fix it and push; the proxy kept its old, working config |
 | Smoke test fails, everything else passed | The `DOMAIN` variable is missing or wrong in the `production` environment; or, for the API, `/api/health` answers `503` because the new API can't reach its database (check `DATABASE_URL` in `api.env` and `docker compose logs api`) | Step 7d |
 | The deploy job never starts | Required reviewers are on | Approve it in the run |
-| `Refusing to deploy: … would go back` | The run or its image is older than what's live: a re-run, or an older merge approved after a newer one | Start a new run of the workflow on `main` (**Run workflow**, tag empty), unless `main`'s newest commit is one you rolled back from: fix or revert that first. If the older merge was the only one to change this service, that run is what deploys it. To go back on purpose, [type the tag](#rolling-back) |
+| `Refusing to deploy: … would go back` | The run or its image is older than what's live: a re-run, or an older merge approved after a newer one | Start a new run of the workflow on `main` (**Run workflow**, tag empty). If you rolled back and the bad commit isn't fixed or reverted on `main` yet, do that first: any newer run of this service brings it back. If the older merge was the only one to change this service, that run is what deploys it. To go back on purpose, [type the tag](#rolling-back) |
 | `Refusing to deploy: …_TAG on the server is missing, or isn't the full sha…` | A tag line in `/opt/ckauth/.env` was edited by hand, or names a commit that's no longer in the history | 🖥️ `docker ps` shows the commit each image runs: put the full SHA on its line in `.env`. If that commit was removed from the history, put `latest` there and start a run on `main` at once |
-| `Refusing to deploy: … .last-run …` isn't one commit | `/opt/ckauth/.last-run` is empty, was edited, or names a commit that's no longer in the history. Rollbacks are refused too until it's right | 🖥️ In `/opt/ckauth`: put the full SHA of the last run that reached the server in it (GitHub → **Actions**, the newest **API** or **Web** run whose *Upload stack files* step ran): `rm -f .last-run && echo <full sha> > .last-run`. If you can't tell, `rm -f .last-run`: the next deploy goes on by the tags alone and writes a new one, so make that deploy a new run on `main` |
+| `Refusing to deploy: … .last-run …` isn't one commit | `/opt/ckauth/.last-run` is empty, was edited, or names a commit that's no longer in the history. Rollbacks are refused too until it's right | 🖥️ In `/opt/ckauth`: put in it the commit of the last run that reached the server (GitHub → **Actions**, the newest **API** or **Web** run whose *Write down this run's commit* step ran; the run's own commit, not a tag typed for a rollback): `rm -f .last-run && echo <full sha> > .last-run`. If that commit is no longer in the history, or you can't tell, only `rm -f .last-run`: the next deploy goes on by the tags alone and writes a new one, so make it a new run on `main` |
 | `Refuse to go backwards` fails without a `Refusing` line | The server couldn't be reached, `.env` has neither tag line, or `.last-run` can't be read | Check the SSH secrets, `.env`, and that `deploy` can read `.last-run` |
 
 ### On the server

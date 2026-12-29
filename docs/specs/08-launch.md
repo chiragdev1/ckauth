@@ -68,7 +68,7 @@ A run started before this change has its own old workflow file, so re-running it
 4. **No exception.** Rules 0 and 3 hold for a deliberate rollback too: started by hand on `main`, its run contains every earlier one.
 5. **Writing.** A step of its own, **Write down this run's commit**, comes after the guard and **before the upload**. It writes the run's commit (`GITHUB_SHA`), never the image's tag. It removes any leftover temporary file, writes a new one that both server users can read, and renames it into place: never half written, and it works whoever owned the old one. If it fails, the job stops before anything is copied.
 6. **Never cleared by a deploy**, whether it passes or fails. A failed deploy leaves its commit there, so the way on is a new run, or a re-run of that same one.
-7. **What a refusal says to do:** start a new run on `main`, tag empty, or type the tag to roll back on purpose. And if `main`'s newest commit is the one that was rolled back from, fix or revert it first, because an empty tag would deploy it again.
+7. **What a refusal says to do:** start a new run on `main`, tag empty, or type the tag to roll back on purpose. After a rollback, the bad commit is fixed or reverted on `main` first: every later commit contains it until then, so any newer run of that service brings it back. The guard can't know that.
 
 **Must not:** read or print any other line of `.env`; change `.env`; add a permission, a secret or an input.
 
@@ -88,7 +88,7 @@ A run started before this change has its own old workflow file, so re-running it
 
 **Known limits.**
 - Re-running the very run that was rolled back from goes on, until a later run has reached the server: it's the same commit as the last run, and looks like a deliberate new deploy.
-- One deploy job runs at a time (the `production` concurrency group), so nothing changes the file between the check and the write. But if GitHub's machine dies in the middle, `deploy.sh` may still be finishing on the server when the next job starts. Look at the server before starting another run then.
+- One deploy job runs at a time (the `production` concurrency group), so nothing changes the file between the check and the write. But if GitHub's machine dies or someone cancels the run in the middle, `deploy.sh` may still be finishing on the server when the next job starts. Look at the server before starting another run then.
 
 **Undo:** revert the change. The file left on the server does nothing by itself.
 
@@ -132,4 +132,5 @@ When every exit criterion in decision G4 of the [index](README.md#the-four-big-d
 - **A file on the server isn't there by being in the repository.** A deploy copies four named files, so the restore steps fetch the SQL from the server's clone.
 - **The private reporting that B6 points to is a switch on GitHub,** not something the repository can set. It's checked before the file goes live.
 - **A guard in a workflow doesn't reach old runs.** A re-run uses its own run's workflow file, so B11 protects only runs started after it.
-- **The expiry check ran only with the other repo checks,** which no workflow ran. A date a year away needs a reminder that doesn't depend on someone working on the code. Since 29 Dec 2026 `repo.yml` runs them on every pull request and every Monday.
+- **The expiry check ran only with the other repo checks,** which no workflow ran. A date a year away needs a reminder that doesn't depend on someone working on the code. Since 29 Dec 2026 `repo.yml` runs them on every pull request and every Monday. GitHub stops scheduled runs after 60 days without activity in a public repository, so the date also belongs in a calendar.
+- **What's live isn't what ran last.** After a rollback or a failed deploy the live tags name an older commit than the files on the server, so a guard that read only the tags let an older run through (B11, rule 3).

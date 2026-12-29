@@ -436,7 +436,7 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
   `scripts/checks/backup.test.js`.
 - `security.txt` (RFC 9116): `scripts/checks/security-txt.js`, called from `check-repo.js`; `security-txt.test.js`. Fails when
   `frontend/public/.well-known/security.txt` misses a field, expires within 30 days or is over a year out. `frontend/Caddyfile`
-  serves it as `text/plain`. `repo.yml`'s Monday run notices the expiry.
+  serves it as `text/plain`. `repo.yml`'s Monday run notices the expiry (GitHub stops it after 60 quiet days).
 - Deploys can't go backwards (spec 08, B11): `deploy.yml`'s "Refuse to go backwards" step, before the upload, runs
   `scripts/deploy-direction.js` (rules in `scripts/checks/deploy-direction.js`, tests beside it, which also run the step as
   written). `api.yml` and `web.yml` pass `rollback`. The run must be on `main` and contain the server's `API_TAG`, `WEB_TAG`

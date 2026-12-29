@@ -200,6 +200,9 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 
 ## Testing
 
+- **A test for a full disk filled the memory.** It linked a file to `/dev/full`. With the rule deliberately broken, the next step read that device, which never ends, and the laptop ran out of memory.
+  → A folder in the file's place makes the write fail just as well. The stand-in copies at most 1,000 bytes, and each step has a time limit.
+  **Rule:** before breaking a rule on purpose, ask what the test does then. Never use an endless device in a test, and run the breaks under a memory limit.
 - **"Nothing was sent" passed before anything had run.** Once work moved after the response, a check that no mail went out looked too early to see one.
   → The test client waits for background work before it returns.
   **Rule:** an assertion that something didn't happen must first wait for everything that could make it happen. Prove it by making it happen once.
