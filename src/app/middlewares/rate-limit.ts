@@ -99,6 +99,9 @@ function createRateLimiter({name, windowMs, limit, key, failuresOnly = false, su
     passOnStoreError: true,
     // the same 429 for every key, so a per-email limit doesn't reveal whether the email has an account
     handler: (_req, res, next) => {
+      // for the request's own log line (request-logger.ts): the limit's name, never the key it was counted under, which can
+      // hold an email
+      res.locals.rateLimit = name
       if(refusalIsFree) {
         res.locals.refusedByLaterCount = true
       }

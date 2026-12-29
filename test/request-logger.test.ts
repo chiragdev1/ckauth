@@ -3,8 +3,8 @@ import type { ServerResponse } from 'node:http'
 import { describe, test } from 'node:test'
 import type { Request } from 'express'
 
-import { logLevelFor, requestFields, routeOf } from '../src/app/middlewares/request-logger.js'
-import { Client, startApp } from './helpers.js'
+import { logLevelFor, requestFields, requestLogger, routeOf } from '../src/app/middlewares/request-logger.js'
+import { captureLogs, Client, createUser, resetDatabase, startApp } from './helpers.js'
 
 // the one log line per request: what it names a request by, what it leaves out, and at which level it's written.
 // LOG_LEVEL is silent in the tests (test/env.ts), so these check the functions that build the line, and the header the
@@ -98,5 +98,46 @@ describe('X-Request-Id', () => {
       assert.match(id ?? '', /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
     }
     assert.equal(new Set(ids).size, ids.length)
+  })
+})
+
+describe('spec 09: a request refused by a limit says which one in its own line', () => {
+  // the lines of the requests made while running it, once the last has been written
+  async function linesOf(run: () => Promise<void>) {
+    const log = captureLogs(requestLogger.logger)
+    try {
+      await run()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    } finally {
+      log.restore()
+    }
+    return log
+  }
+
+  test('row 14: at /oauth/authorize, /oauth/logout and sign-in, one warn line with the limit\'s name and no email', async () => {
+    const EMAIL = 'ravi@people.example'
+    await resetDatabase()
+    await createUser({email: EMAIL})
+    const cases: [limit: string, allowed: number, status: number, send: () => Promise<{status: number}>][] = [
+      // answered with a redirect, not a 429, so only the limit can make the line a warning
+      ['oauth-authorize-ip', 100, 302, ((visitor) => () => visitor.navigate('/oauth/authorize'))(new Client(baseUrl))],
+      ['oauth-logout-ip', 100, 302, ((visitor) => () => visitor.navigate('/oauth/logout'))(new Client(baseUrl))],
+      // counted for the email, whichever address asks
+      ['signin-email', 20, 429, () => new Client(baseUrl).post('/auth/sign-in', {email: EMAIL, password: 'wrong-password-1'})],
+    ]
+    for(const [limit, allowed, status, send] of cases) {
+      const log = await linesOf(async () => {
+        for(let hit = 0; hit < allowed; hit++) {
+          await send()
+        }
+        assert.equal((await send()).status, status, limit)
+      })
+      const entries = log.entries()
+      assert.equal(entries.length, allowed + 1, limit)
+      assert.deepEqual(entries.slice(0, allowed).filter((entry) => 'limit' in entry || entry.level !== 'info'), [], `${limit}: a request that wasn't refused`)
+      const refused = entries.at(-1)!
+      assert.deepEqual([refused.limit, refused.level, refused.status], [limit, 'warn', status])
+      assert.doesNotMatch(log.lines.join('\n'), /ravi|people\.example/)
+    }
   })
 })
