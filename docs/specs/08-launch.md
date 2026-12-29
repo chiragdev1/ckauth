@@ -43,7 +43,7 @@ The deploy job gets one step, **Refuse to go backwards**, after it can reach the
 | Rule | A deploy goes on only if | Why |
 |---|---|---|
 | 1, the stack files | the run's commit contains the live commit of **both** services | `compose.yml`, the site file and the deploy scripts come from the run's commit, so an older run would put them back |
-| 2, the image | the image's commit contains the live commit of the service being deployed, or this is a **deliberate rollback** | an older image is a step back |
+| 2, the image | the image is the run's own commit (so rule 1 covers it), or this is a **deliberate rollback** | an older image is a step back |
 
 A rollback is deliberate when someone starts the workflow by hand with a tag typed in, and it's that run's **first attempt**. Re-running an old rollback isn't deliberate. Rule 1 applies to a rollback too.
 
@@ -52,6 +52,45 @@ A live tag of exactly `latest` passes: it's what `.env` holds before the first d
 **Tests** (`scripts/checks/deploy-direction.test.js`): forward, the same commit, an older commit, a commit on another line, a rollback's first and second attempt, the other service being newer, `latest`, a value that isn't a commit, an empty one, and Git or the server failing. The workflow's own step is run with a stand-in server.
 
 A run started before this change has its own old workflow file, so re-running it isn't guarded.
+
+### The run's commit is written down
+
+**Status:** designed and reviewed 29 Dec 2026. The live tags don't say which run copied files last. After a rollback, the tag is the older image's, while the files came from the newer run that rolled back. After a failed deploy, the tag stays the old one, while the files were already replaced. In both cases an older run contains every live tag and passes. So the server keeps the commit of the last run that started to change it, and a third rule reads it.
+
+| Rule | A deploy goes on only if | Why |
+|---|---|---|
+| 0, the branch | the run is on `main` (`GITHUB_REF` is `refs/heads/main`) | a run on another branch would write down a commit `main` may never contain, and every later deploy would be refused |
+| 3, the last run | the run's commit contains the commit in `/opt/ckauth/.last-run` | that run's files are on the server, or some of them are, whatever the tags say |
+
+1. **Reading.** The guard's one SSH command prints the two tag lines, then the file with `LAST_RUN=` in front of **every** line, or the line `LAST_RUN_ABSENT` when there is no such file. A file that exists and can't be read fails the step.
+2. **`LAST_RUN_ABSENT` passes** rule 3, and the log says that nothing was written down yet. It's the state before the first deploy with this rule, so no server step is needed. The other rules still apply. No text inside the file can look like it.
+3. **Anything else** that isn't exactly one line with one full commit Git knows stops the deploy: no line at all, an empty file, two lines, a short commit. The message names the file and never repeats its text.
+4. **No exception.** Rules 0 and 3 hold for a deliberate rollback too: started by hand on `main`, its run contains every earlier one.
+5. **Writing.** A step of its own, **Write down this run's commit**, comes after the guard and **before the upload**. It writes the run's commit (`GITHUB_SHA`), never the image's tag. It removes any leftover temporary file, writes a new one that both server users can read, and renames it into place: never half written, and it works whoever owned the old one. If it fails, the job stops before anything is copied.
+6. **Never cleared by a deploy**, whether it passes or fails. A failed deploy leaves its commit there, so the way on is a new run, or a re-run of that same one.
+7. **What a refusal says to do:** start a new run on `main`, tag empty, or type the tag to roll back on purpose. And if `main`'s newest commit is the one that was rolled back from, fix or revert it first, because an empty tag would deploy it again.
+
+**Must not:** read or print any other line of `.env`; change `.env`; add a permission, a secret or an input.
+
+| Passes when | Fails if |
+|---|---|
+| After a rollback (tag A, last run C), a run of B is refused, and a run of C or later goes on | B goes on |
+| After a failed deploy (tags A, last run C), a run of B is refused | B goes on |
+| A deliberate rollback on its first attempt goes on when its run contains the last one, and is refused when it doesn't | rule 3 is skipped for a rollback |
+| A run on another branch, or with no branch, is refused, with or without a typed tag | it goes on |
+| A re-run of a rollback is refused, even when its image is newer than the live one | it goes on |
+| `LAST_RUN_ABSENT` goes on. A file that is empty, unreadable, two lines long, short, unknown to Git or says `LAST_RUN_ABSENT` or `none` stops | a value that can't be compared passes |
+| The two steps as written, run in order for a **rollback** (tag A, run C) against a stand-in server: the file then holds C, before the upload | it holds A |
+| A refused run leaves the file as it was; a failed write stops the job; a leftover temporary file doesn't | the file changes on a refusal, or the job goes on without it |
+| Neither step has an `if:` or `continue-on-error` | one can be skipped |
+
+**Decisions.** A file of its own, not a line in `.env`: that file holds the passwords, and a deploy shouldn't rewrite it earlier than it must. Written before the upload, not after: a run that dies halfway has already changed files. Refusing every re-run was the alternative, but a re-run is also how a flaky check gets its first deploy.
+
+**Known limits.**
+- Re-running the very run that was rolled back from goes on, until a later run has reached the server: it's the same commit as the last run, and looks like a deliberate new deploy.
+- One deploy job runs at a time (the `production` concurrency group), so nothing changes the file between the check and the write. But if GitHub's machine dies in the middle, `deploy.sh` may still be finishing on the server when the next job starts. Look at the server before starting another run then.
+
+**Undo:** revert the change. The file left on the server does nothing by itself.
 
 ## It must not
 
@@ -93,4 +132,4 @@ When every exit criterion in decision G4 of the [index](README.md#the-four-big-d
 - **A file on the server isn't there by being in the repository.** A deploy copies four named files, so the restore steps fetch the SQL from the server's clone.
 - **The private reporting that B6 points to is a switch on GitHub,** not something the repository can set. It's checked before the file goes live.
 - **A guard in a workflow doesn't reach old runs.** A re-run uses its own run's workflow file, so B11 protects only runs started after it.
-- **The expiry check runs only with the other repo checks,** which no workflow runs. A date a year away needs a reminder that doesn't depend on someone working on the code.
+- **The expiry check ran only with the other repo checks,** which no workflow ran. A date a year away needs a reminder that doesn't depend on someone working on the code. Since 29 Dec 2026 `repo.yml` runs them on every pull request and every Monday.
