@@ -278,7 +278,7 @@ The one list of known gaps; other docs link here. These are planned but not done
 - **A copied session isn't always noticed.** It's found when a replaced refresh token comes back. If the owner stays away longer than a refresh token lives, nothing comes back. And no email is sent when the copy is used from the same network address with the same browser name; the activity log still records it.
 - **Forgot-password and resend-verification answer before they do anything,** so they say `200` even if the database then fails. The log line is what shows it. A restart at that moment can lose the email too.
 - **Browser end-to-end tests cover only sign-up, sign-in (with an admin's code) and Sign in with CKAuth (its dashboard card and the admin's Apps page included) so far**, and aren't in CI yet. The rest of the app (the rest of the dashboard, password reset, inviting and deleting as an admin) is covered by the API tests and by hand.
-- **Sign in with CKAuth isn't fully conformant with OpenID Connect.** It requires PKCE of every app and refuses a client secret in the request body, so it can't be certified. For its launch, one gate fails, one waits for a new conformance run and two wait for a staging server: [docs/OIDC-PROOF.md](docs/OIDC-PROOF.md#the-gates).
+- **Sign in with CKAuth isn't fully conformant with OpenID Connect.** It requires PKCE of every app and refuses a client secret in the request body, so it can't be certified. For its launch, one gate fails and two wait for a staging server: [docs/OIDC-PROOF.md](docs/OIDC-PROOF.md#the-gates).
 - **SEO and traffic:** the full list, with test IDs and the score, is in [docs/SEO-AUDIT.md](docs/SEO-AUDIT.md). The prerendered footer year is the build year until the browser re-renders it.
 
 ---

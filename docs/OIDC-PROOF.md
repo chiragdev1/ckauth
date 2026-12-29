@@ -2,7 +2,7 @@
 
 The evidence behind [Sign in with CKAuth](OIDC.md): 14 **gates** (checks with a pass mark, set before the work began in [spec 07](specs/07-proof.md)), what each one found, and a table for every rule, threat and public checklist. It names what fails and what hasn't been done as plainly as what passes.
 
-> **The launch is not cleared.** 13 of the 14 gates are blockers. One of those fails today (P6), one is expected to pass but hasn't been run again (P5), and one hasn't been done (P12), because it needs a **staging** server: a copy of production to practise on. `OIDC_ENABLED` stays off in production until they pass, or until the owner changes a gate in writing.
+> **The launch is not cleared.** 13 of the 14 gates are blockers. One of those fails today (P6), and one hasn't been done (P12), because it needs a **staging** server: a copy of production to practise on. `OIDC_ENABLED` stays off in production until they pass, or until the owner changes a gate in writing.
 
 Results are from 27 Dec 2026; the rows of [spec 09](specs/09-rs256.md) and what [P5](#p5-conformance) says about RS256 are from 29 Dec 2026. The heavy checks run on GitHub (`.github/workflows/proof.yml`): on every pull request that changes the code they cover, every Wednesday, and by hand. The logs are public, so a scanner there says how many problems it has, never which.
 
@@ -14,7 +14,7 @@ Results are from 27 Dec 2026; the rows of [spec 09](specs/09-rs256.md) and what 
 | P2 | Threat model | **Passed.** Every threat [below](#threat-model) has a control and a test, or is an accepted risk with a reason | `node scripts/check-repo.js` checks that the tests exist |
 | P3 | An independent client library | **Passed**, with `openid-client`, as an app with a server and as an app in the browser | `pnpm e2e oauth-server-app oauth-browser-app` |
 | P4 | Browser tests, with two tabs | **Passed:** all 208 tests on GitHub, in Chromium, Firefox, WebKit and a phone size. It found a [real fault](#what-the-proof-found) | `pnpm e2e`, or the `e2e` jobs, one for each browser setup |
-| P5 | The OpenID Foundation's conformance suite | **Expected to pass, not yet confirmed.** Its one disallowed failure (no RS256) is fixed: [below](#p5-conformance) | The `conformance` job |
+| P5 | The OpenID Foundation's conformance suite | **Passed** (29 Dec 2026). "Config OP" passes, and "Basic OP" fails only for the two causes decision G1 allows: [below](#p5-conformance) | The `conformance` job |
 | P6 | Public checklists | **Failed.** RFC 9700 and RFC 10017 are answered in full. ASVS 10.4.2 is only partly met, and chapters 6 and 7, about ordinary sign-in, aren't met yet: [the lists](#checklists) | Read them again when the code or the standards change |
 | P7 | Races, 100 rounds each | **Passed:** no survivor and no deadlock, also with the bad order forced. It found one fault | `RACE_ROUNDS=100 pnpm test:only oidc-races oauth-app-locks connected-apps` |
 | P8 | Generated input, 10,000 cases each | **Passed:** no crash, no `500`, nothing wrongly accepted | `FUZZ_CASES=10000 pnpm test:only oidc-generated oauth-authorize-fuzz` |
@@ -38,15 +38,15 @@ Each was fixed with a test that failed first. Sign in with CKAuth is off in prod
 
 The suite runs against CKAuth inside a GitHub runner. CKAuth refuses any app without PKCE, and most of the suite's apps send none, so a small program between the two (`scripts/proof/conformance.js`) adds it, as an app's library would.
 
-The last recorded run was on 27 Dec 2026, before CKAuth could sign with **RS256** (an RSA signature):
+The run of 29 Dec 2026, the first since CKAuth can sign with **RS256** (an RSA signature):
 
-| Plan | Result on 27 Dec 2026 |
+| Plan | Result |
 |---|---|
-| **Config OP** (the settings document) | **Failed**, one check: no RS256 |
-| **Basic OP** (the whole sign-in), 35 tests | 19 passed, 7 with a warning, 4 judged by looking at the page (each was right), 4 skipped as not offered, 1 failed |
+| **Config OP** (the settings document) | **Passed** |
+| **Basic OP** (the whole sign-in), 35 tests | 19 passed, 7 with a warning, 4 to judge by looking at the page (each was right on 27 Dec; not looked at again), 4 skipped as not offered, 1 failed |
 | Basic OP's first test, without PKCE added | Refused, as rule 3 intends |
 
-**Since 29 Dec 2026** ([spec 09](specs/09-rs256.md)) CKAuth signs ID tokens with RS256 by default, as [OpenID Connect Core, section 15.1](https://openid.net/specs/openid-connect-core-1_0.html#ServerMTI) asks of every provider. So **Config OP is now expected to pass**. Its known failure was removed from the list in `scripts/proof/conformance.js`, so the job turns red if it comes back.
+**Since 29 Dec 2026** ([spec 09](specs/09-rs256.md)) CKAuth signs ID tokens with RS256 by default, as [OpenID Connect Core, section 15.1](https://openid.net/specs/openid-connect-core-1_0.html#ServerMTI) asks of every provider. That was the one check **Config OP** failed on 27 Dec. Its known failure was removed from the list in `scripts/proof/conformance.js`, so the job turns red if it comes back.
 
 **Basic OP still doesn't pass, by choice.** Its two failures:
 

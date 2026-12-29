@@ -12,7 +12,7 @@ Nothing is ticked from memory: a row is done only when its proof can be opened. 
 
 | # | Must be true before the switch | State | What's left, and the proof |
 |---|---|---|---|
-| B1 | Every blocker gate passes on the exact commit being deployed | **Not built** (P6), **needs a run** (P5), **needs staging** (P12) | P5: RS256 was added on 29 Dec 2026, so "Config OP" is expected to pass. Confirm it in a new conformance run. P6: ordinary sign-in against the ASVS security checklist, chapters 6 and 7. P12: the drills. [The gates](OIDC-PROOF.md#the-gates). A green `proof.yml` run isn't enough |
+| B1 | Every blocker gate passes on the exact commit being deployed | **Not built** (P6), **needs staging** (P12) | P5 passed on 29 Dec 2026, with RS256. P6: ordinary sign-in against the ASVS security checklist, chapters 6 and 7. P12: the drills. [The gates](OIDC-PROOF.md#the-gates). A green `proof.yml` run isn't enough |
 | B2 | The owner's accounts have a strong second factor: inbox, domain registrar, GitHub, hosting panel, mail, backups. Branch protection is on | **Owner does it** | The owner confirms this privately before the switch |
 | B3 | The signing key and the encryption key have an offline copy, and neither matches staging's | **Owner does it**, **needs staging** | The owner confirms this privately before the switch. [Making the keys](DEPLOYMENT.md#step-6-create-the-settings-files-on-the-vps) |
 | B4 | The Privacy Policy and Terms say what each scope shares, name every registered app, how to disconnect, that apps keep what they received, and how long things are kept, with a new date | **Owner does it** | [The wording](#privacy-policy-and-terms) is written, not applied: it goes in when an app is about to be registered |
@@ -151,7 +151,7 @@ Before it: decision G3 (the format of the access token) has had its second look,
 
 ### 5. Announce
 
-The home page, the search text and articles, in one pull request. Say **Beta**. Claim no certification, no conformance with OpenID Connect while gate P5 fails, and nothing that isn't live.
+The home page, the search text and articles, in one pull request. Say **Beta**. Claim no certification, no full conformance with OpenID Connect ("Basic OP" fails by choice), and nothing that isn't live.
 
 ## When the Beta ends
 
