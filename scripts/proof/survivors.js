@@ -44,5 +44,5 @@ export const survivors = [
   {file: `${oauth}/issue-tokens.ts`, line: "'the refresh token'", from: "'the refresh token'", to: '""', why: "names the row in an internal error that can't happen while the insert works"},
   {file: 'src/app/oidc/keys.ts', line: "throw new Error('one key exactly')", from: "'one key exactly'", to: '""', why: 'the catch right below replaces it with its own fixed text'},
   {file: 'src/app/oidc/keys.ts', line: "pem.replace(/\\\\n/g, '\\n')", from: "'\\n'", to: '""', why: 'the library drops the line breaks of a pem anyway'},
-  {file: `${oauth}/id-token-hint.ts`, line: 'if(hint.length > MAX_HINT_LENGTH)', from: 'hint.length > MAX_HINT_LENGTH', to: 'hint.length >= MAX_HINT_LENGTH', why: 'a hint of exactly 4096 characters is refused instead of read. real ones are far shorter'},
+  {file: `${oauth}/id-token-hint.ts`, line: 'if(hint.length > MAX_HINT_LENGTH)', from: 'hint.length > MAX_HINT_LENGTH', to: 'hint.length >= MAX_HINT_LENGTH', why: 'a hint of exactly 4096 characters is refused instead of read. the longest real one is shorter'},
 ]

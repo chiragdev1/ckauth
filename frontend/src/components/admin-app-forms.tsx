@@ -1,6 +1,6 @@
 import { useId, useState, type MouseEvent, type ReactNode } from 'react'
 import { ApiRequestError } from '@/lib/api.ts'
-import { registerApp, updateApp, type AppSettings, type AppType, type AwaitSecret, type NewSecret, type RegisteredApp, type Work } from '@/lib/oauth-apps.ts'
+import { registerApp, updateApp, type AppSettings, type AppType, type AwaitSecret, type IdTokenAlg, type NewSecret, type RegisteredApp, type Work } from '@/lib/oauth-apps.ts'
 import { useForm } from '@/lib/use-form.ts'
 import { useReauth } from '@/components/admin-frame.tsx'
 import { FormAlert, TextAreaField, TextField } from '@/components/form.tsx'
@@ -28,6 +28,11 @@ const scopeChoices = [
 const typeChoices: { type: AppType, label: string, note: string }[] = [
   { type: 'confidential', label: 'Has its own server', note: 'It gets a secret, which only the server may know. CKAuth counts its token requests together, 600 in 15 minutes for the whole app.' },
   { type: 'public', label: 'Runs in a browser, on a phone or on a computer', note: 'It gets no secret, since anyone could read it there. CKAuth counts its token requests for each visitor\'s IP address.' },
+]
+
+const algChoices: { alg: IdTokenAlg, note: string }[] = [
+  { alg: 'RS256', note: 'What most libraries expect.' },
+  { alg: 'ES256', note: 'Only if the app is set to accept it.' },
 ]
 
 function Choice({ label, note, ...props }: { label: string, note?: ReactNode } & React.ComponentProps<'input'>) {
@@ -63,6 +68,15 @@ function ScopeChoices({ scopes, onChange, hint }: { scopes: string[], onChange: 
   )
 }
 
+function AlgChoices({ value, onChange, hint }: { value: IdTokenAlg, onChange: (alg: IdTokenAlg) => void, hint: string }) {
+  return (
+    <Choices legend="How its ID tokens are signed">
+      {algChoices.map(({ alg, note }) => <Choice key={alg} type="radio" name="idTokenAlg" label={alg} note={note} checked={value === alg} onChange={() => onChange(alg)} />)}
+      <p className="text-[0.8rem] text-muted-foreground">{hint}</p>
+    </Choices>
+  )
+}
+
 const redirectHint = 'One per line, exactly as the app sends it. A site: https://shop.example/callback. On a computer: http://127.0.0.1/callback. On a phone: com.example.app:/callback'
 const logoutHint = 'Where people may return after signing out. One per line, on the same host or scheme.'
 
@@ -78,6 +92,7 @@ export function RegisterAppForm({ awaitSecret, onRegistered, onChanged }: Regist
   const [clientId] = useState(() => crypto.randomUUID())
   const [type, setType] = useState<AppType>('confidential')
   const [scopes, setScopes] = useState(['openid', 'profile', 'email'])
+  const [idTokenAlg, setIdTokenAlg] = useState<IdTokenAlg>('RS256')
   const [inPolicy, setInPolicy] = useState(false)
   const [policyError, setPolicyError] = useState(false)
   // the api found another app on this host: what it said, and for which addresses
@@ -94,7 +109,7 @@ export function RegisterAppForm({ awaitSecret, onRegistered, onChanged }: Regist
         return
       }
       const registration = {
-        clientId, type, scopes, name: values.name, sharesHost: sharesHost && neighbour?.addresses === values.redirectUris,
+        clientId, type, scopes, idTokenAlg, name: values.name, sharesHost: sharesHost && neighbour?.addresses === values.redirectUris,
         redirectUris: linesOf(values.redirectUris), postLogoutRedirectUris: linesOf(values.postLogoutRedirectUris),
       }
       try {
@@ -122,6 +137,7 @@ export function RegisterAppForm({ awaitSecret, onRegistered, onChanged }: Regist
       <TextAreaField label="Redirect addresses" hint={redirectHint} error={form.errors.redirectUris} {...form.register('redirectUris')} />
       <TextAreaField label="After sign-out" optional rows={2} hint={logoutHint} error={form.errors.postLogoutRedirectUris} {...form.register('postLogoutRedirectUris')} />
       <ScopeChoices scopes={scopes} onChange={setScopes} />
+      <AlgChoices value={idTokenAlg} onChange={setIdTokenAlg} hint="The app and CKAuth must agree on it." />
       <p className="text-sm text-muted-foreground">The kind of app and its host can't be changed later. People get one ID per host, so an app on a new host is a new app.</p>
       <div className="space-y-2">
         <Choice type="checkbox" label="The Privacy Policy already names this app" note={<>Everyone must be able to read who gets their details before the first person signs in. <a href="/privacy" target="_blank" rel="noreferrer" className="font-medium text-primary underline underline-offset-4">Read the policy</a></>}
@@ -146,6 +162,7 @@ type EditProps = { app: RegisteredApp, latest: RegisteredApp, work: Work, onSave
 export function EditAppForm({ app, latest, work, onSaved, onReload, onRestart, onCancel }: EditProps) {
   const runWithReauth = useReauth()
   const [scopes, setScopes] = useState(app.scopes)
+  const [idTokenAlg, setIdTokenAlg] = useState(app.idTokenAlg)
   const idPrefix = useId()
   // the app changed since this form opened. what was typed stays on screen until the admin lets it go
   const [refused, setRefused] = useState(false)
@@ -164,6 +181,7 @@ export function EditAppForm({ app, latest, work, onSaved, onReload, onRestart, o
         ...(!sameList(redirectUris, app.redirectUris) && { redirectUris }),
         ...(!sameList(postLogoutRedirectUris, app.postLogoutRedirectUris) && { postLogoutRedirectUris }),
         ...(!sameList(scopes, app.scopes) && { scopes }),
+        ...(idTokenAlg !== app.idTokenAlg && { idTokenAlg }),
       }
       if(Object.keys(changes).length === 0) {
         onCancel()
@@ -189,6 +207,7 @@ export function EditAppForm({ app, latest, work, onSaved, onReload, onRestart, o
       <TextAreaField label="Redirect addresses" hint="One per line. Removing one ends the sign-ins on their way to it. People already signed in stay signed in; to end those too, switch the app off and on." error={form.errors.redirectUris} {...form.register('redirectUris')} />
       <TextAreaField label="After sign-out" optional rows={2} hint={logoutHint} error={form.errors.postLogoutRedirectUris} {...form.register('postLogoutRedirectUris')} />
       <ScopeChoices scopes={scopes} onChange={setScopes} hint="Removing one signs out everyone who allowed it. Added back, they are asked again." />
+      <AlgChoices value={idTokenAlg} onChange={setIdTokenAlg} hint="The app and CKAuth must agree, so change it in the app too. It applies from the next sign-in or refresh." />
       {form.formError && <FormAlert kind="error">{form.formError}</FormAlert>}
       {outdated && (
         <div className="space-y-3">

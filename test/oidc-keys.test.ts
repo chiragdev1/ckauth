@@ -15,7 +15,8 @@ import { oauthClientsTable, oauthCodesTable, oauthConsentsTable, oauthRequestsTa
 import { logger } from '../src/utils/logger.js'
 import { allowRequest, captureLogs, Client, createUser, resetDatabase, sha256, signIn, startApp } from './helpers.js'
 
-// changing the key that signs tokens (docs/specs/03-signing-keys.md), and what happens when the settings are wrong
+// changing a key that signs tokens (docs/specs/03-signing-keys.md), and what happens when the settings are wrong. what's
+// new with the second key, the rsa one, is in docs/specs/09-rs256.md
 const baseUrl = await startApp()
 
 const ISSUER = 'http://ckauth.test'
@@ -27,19 +28,42 @@ function newPem(namedCurve = 'P-256') {
   return generateKeyPairSync('ec', {namedCurve}).privateKey.export({type: 'pkcs8', format: 'pem'}) as string
 }
 
-type TestKey = {pem: string, privateKey: CryptoKey, jwk: jose.JWK, d: string}
+// secrets: what of the key must never be written anywhere
+type TestKey = {pem: string, privateKey: CryptoKey, jwk: jose.JWK, d: string, secrets: string[]}
+
+// the base64 of a pem, without the lines around it
+const bodyOf = (pem: string) => pem.split('\n').slice(1, -2).join('')
 
 async function newKey(): Promise<TestKey> {
   const pem = newPem()
   const privateKey = await jose.importPKCS8(pem, 'ES256', {extractable: true})
-  return {pem, privateKey, jwk: await publicJwkOf(pem), d: (await jose.exportJWK(privateKey)).d as string}
+  const d = (await jose.exportJWK(privateKey)).d as string
+  return {pem, privateKey, jwk: await publicJwkOf(pem), d, secrets: [d, bodyOf(pem)]}
+}
+
+// made here and not by publicJwkOf, which refuses the sizes and exponents some of these tests need. a pem's base64 holds
+// the modulus too, so it counts as secret in a log but not beside the public half
+async function newRsaKey(modulusLength = 2048, publicExponent = 65537) {
+  const {privateKey: keyObject} = generateKeyPairSync('rsa', {modulusLength, publicExponent})
+  assert.equal(keyObject.asymmetricKeyDetails!.modulusLength, modulusLength, 'the key is not of the size asked for')
+  const pem = keyObject.export({type: 'pkcs8', format: 'pem'}) as string
+  const {kty, n, e, d, p, q, dp, dq, qi} = keyObject.export({format: 'jwk'}) as Record<string, string>
+  const bare = {kty: kty!, n: n!, e: e!}
+  const jwk: jose.JWK = {...bare, kid: await jose.calculateJwkThumbprint(bare, 'sha256'), alg: 'RS256', use: 'sig'}
+  const parts: Record<string, string> = {d: d!, p: p!, q: q!, dp: dp!, dq: dq!, qi: qi!}
+  const privateKey = await jose.importPKCS8(pem, 'RS256')
+  return {pem, privateKey, jwk, parts, secrets: [...Object.values(parts), bodyOf(pem)]}
 }
 
 const envKey = process.env.OIDC_SIGNING_KEY
+const envRsaKey = process.env.OIDC_RSA_SIGNING_KEY!
+// the rsa key every test runs with unless it names another: published first
+const rsaJwk = await publicJwkOf(envRsaKey)
 
-// what editing api.env and `docker compose up -d api` do: both settings change together, and the keys are read again
-function restartWith(signing: string | undefined, extras?: unknown) {
+// what editing api.env and `docker compose up -d api` do: the settings change together, and the keys are read again
+function restartWith(signing: string | undefined, extras?: unknown, rsa = envRsaKey) {
   process.env.OIDC_SIGNING_KEY = signing ?? ''
+  process.env.OIDC_RSA_SIGNING_KEY = rsa
   if(extras === undefined) {
     delete process.env.OIDC_EXTRA_PUBLIC_KEYS
   } else {
@@ -105,8 +129,8 @@ function shopOf(clientId: string) {
   return {discover, jwksFetches: () => jwksFetches}
 }
 
-async function signedInShop() {
-  const clientId = await registerApp()
+async function signedInShop(values: Partial<typeof oauthClientsTable.$inferInsert> = {}) {
+  const clientId = await registerApp(values)
   const user = await createUser({firstName: 'Asha'})
   await db.insert(oauthConsentsTable).values({userId: user.id, clientId, scopes: ['openid', 'profile', 'email', 'offline_access']})
   return {clientId, user, browser: await signIn(baseUrl, user), shop: shopOf(clientId)}
@@ -127,7 +151,7 @@ describe('changing the key, seen by an independent client library', () => {
 
     // step 2: the next key is published and signs nothing. an app still holding the old list notices nothing
     restartWith(oldKey.pem, [nextKey.jwk])
-    assert.deepEqual((await getJwks()).body.keys, [oldKey.jwk, nextKey.jwk])
+    assert.deepEqual((await getJwks()).body.keys, [rsaJwk, oldKey.jwk, nextKey.jwk])
     assert.equal(await userinfoStatus(before.access_token), 200)
     assert.equal(kidOf((await appBefore.signIn(browser)).id_token!), oldKey.jwk.kid)
 
@@ -137,7 +161,7 @@ describe('changing the key, seen by an independent client library', () => {
 
     // step 3: the next key signs. the app holds step 2's list and must not need another
     restartWith(nextKey.pem, [oldKey.jwk])
-    assert.deepEqual((await getJwks()).body.keys, [nextKey.jwk, oldKey.jwk])
+    assert.deepEqual((await getJwks()).body.keys, [rsaJwk, nextKey.jwk, oldKey.jwk])
     assert.equal(await userinfoStatus(published.access_token), 200)
     const fetches = shop.jwksFetches()
     const switched = await appAfterWait.signIn(browser)
@@ -152,7 +176,7 @@ describe('changing the key, seen by an independent client library', () => {
 
     // step 4: the old key is gone. what it signed expired long ago
     restartWith(nextKey.pem)
-    assert.deepEqual((await getJwks()).body.keys, [nextKey.jwk])
+    assert.deepEqual((await getJwks()).body.keys, [rsaJwk, nextKey.jwk])
     assert.equal(await userinfoStatus(later.access_token), 200)
     assert.equal(kidOf((await appLater.signIn(browser)).id_token!), nextKey.jwk.kid)
     assert.equal(await readIdTokenHint(published.id_token!), null)
@@ -214,22 +238,24 @@ describe('OIDC_EXTRA_PUBLIC_KEYS', () => {
     const signing = await newKey()
     for(const empty of ['', '  ', '[]']) {
       restartWith(signing.pem, empty)
-      assert.deepEqual((await getJwks()).body, {keys: [signing.jwk]}, JSON.stringify(empty))
+      assert.deepEqual((await getJwks()).body, {keys: [rsaJwk, signing.jwk]}, JSON.stringify(empty))
     }
     const extras = [(await newKey()).jwk, (await newKey()).jwk, (await newKey()).jwk]
     restartWith(signing.pem, extras)
-    assert.deepEqual((await getJwks()).body, {keys: [signing.jwk, ...extras]})
+    assert.deepEqual((await getJwks()).body, {keys: [rsaJwk, signing.jwk, ...extras]})
   })
 
   test('both settings survive api.env as the runbook writes them', async () => {
     const [signing, extra] = [await newKey(), await newKey()]
-    const file = `OIDC_SIGNING_KEY=${signing.pem.replaceAll('\n', '\\n')}\nOIDC_EXTRA_PUBLIC_KEYS=[${JSON.stringify(extra.jwk)}]\n`
+    const rsa = await newRsaKey()
+    const oneLine = (pem: string) => pem.replaceAll('\n', '\\n')
+    const file = `OIDC_SIGNING_KEY=${oneLine(signing.pem)}\nOIDC_RSA_SIGNING_KEY=${oneLine(rsa.pem)}\nOIDC_EXTRA_PUBLIC_KEYS=[${JSON.stringify(extra.jwk)}]\n`
     const parsed = dotenv.parse(file)
-    restartWith(parsed.OIDC_SIGNING_KEY, parsed.OIDC_EXTRA_PUBLIC_KEYS)
-    assert.deepEqual((await getJwks()).body.keys, [signing.jwk, extra.jwk])
+    restartWith(parsed.OIDC_SIGNING_KEY, parsed.OIDC_EXTRA_PUBLIC_KEYS, parsed.OIDC_RSA_SIGNING_KEY)
+    assert.deepEqual((await getJwks()).body.keys, [rsa.jwk, signing.jwk, extra.jwk])
     // a line break left in front or behind is no mistake
-    restartWith(`\n ${signing.pem} \n`)
-    assert.deepEqual((await getJwks()).body.keys, [signing.jwk])
+    restartWith(`\n ${signing.pem} \n`, undefined, `\n ${rsa.pem} \n`)
+    assert.deepEqual((await getJwks()).body.keys, [rsa.jwk, signing.jwk])
   })
 
   // each: the setting, and what the log must say about it
@@ -242,13 +268,14 @@ describe('OIDC_EXTRA_PUBLIC_KEYS', () => {
     'a jwks object': (good) => [{keys: [good]}, /not a JSON list/],
     'a private part': (good, _signing, other) => [[{...good, d: other.d}], /entry 1 .*private key/],
     'a private part in the second entry': (good, _signing, other) => [[good, {...other.jwk, d: other.d}], /entry 2 .*private key/],
-    'an rsa key': () => [[{...generateKeyPairSync('rsa', {modulusLength: 2048}).publicKey.export({format: 'jwk'}), alg: 'RS256', use: 'sig'}], /not an ES256/],
+    'an rsa key without its kid': () => [[{...generateKeyPairSync('rsa', {modulusLength: 2048}).publicKey.export({format: 'jwk'}), alg: 'RS256', use: 'sig'}], /thumbprint/],
+    'an rsa key marked es256': () => [[{...generateKeyPairSync('rsa', {modulusLength: 2048}).publicKey.export({format: 'jwk'}), alg: 'ES256', use: 'sig'}], /not an ES256/],
     'a p-384 key': (good) => [[{...good, ...generateKeyPairSync('ec', {namedCurve: 'P-384'}).publicKey.export({format: 'jwk'})}], /not an ES256/],
     'another kty': (good) => [[{...good, kty: 'OKP'}], /not an ES256/],
     'another alg': (good) => [[{...good, alg: 'ES384'}], /not an ES256/],
     'no alg': ({alg: _alg, ...rest}) => [[rest], /not an ES256/],
     'a key for encryption': (good) => [[{...good, use: 'enc'}], /not an ES256/],
-    'a field it doesn\'t know': (good) => [[{...good, k: 'secret'}], /not an ES256/],
+    'a field it doesn\'t know': (good) => [[{...good, ext: true}], /not an ES256/],
     'null': () => [[null], /not an ES256/],
     'a string': () => [['key'], /not an ES256/],
     'a point that isn\'t on the curve': (good) => [[{...good, y: good.x}], /not a valid P-256/],
@@ -275,7 +302,7 @@ describe('OIDC_EXTRA_PUBLIC_KEYS', () => {
 
 // sign in with ckauth answers 503 with nothing half-loaded, everything else works, and the log names the mistake once, with
 // no private part anywhere
-async function assertUnavailable(breakIt: () => void, reason: RegExp, keys: TestKey[]) {
+async function assertUnavailable(breakIt: () => void, reason: RegExp, keys: {secrets: string[]}[]) {
   const user = await createUser()
   const log = captureLogs(logger)
   const requests = captureLogs(requestLogger.logger)
@@ -301,18 +328,117 @@ async function assertUnavailable(breakIt: () => void, reason: RegExp, keys: Test
   assertNothingPrivate([...log.lines, ...requests.lines].join('\n'), keys)
 }
 
-// the private part in both forms it could appear in, whole or as the piece JSON.parse quotes, and any field named d
-function assertNothingPrivate(text: string, keys: TestKey[]) {
-  assert.doesNotMatch(text, /"d\\?"|PRIVATE KEY|-----BEGIN|MIGH/)
-  for(const {d, pem} of keys) {
-    const body = pem.split('\n').slice(1, -2).join('')
-    for(const secret of [d, body]) {
+// the private parts in every form they could appear in, whole or as the piece JSON.parse quotes, and any field named d.
+// MIGH and MII[EJ] are how an ec and an rsa private key's base64 starts
+function assertNothingPrivate(text: string, keys: {secrets: string[]}[]) {
+  assert.doesNotMatch(text, /"d\\?"|PRIVATE KEY|-----BEGIN|MIGH|MII[EJ]/)
+  for(const {secrets} of keys) {
+    for(const secret of secrets) {
       for(let start = 0; start + 8 <= secret.length; start += 8) {
         assert.ok(!text.includes(secret.slice(start, start + 8)), 'a piece of a private key was written')
       }
     }
   }
 }
+
+describe('spec 09: the RSA key, and both settings', () => {
+  test('row 8: the RSA key missing, garbage, doubled, of the wrong size or exponent, or an EC key there: each is logged once, never quoted', async () => {
+    const [signing, rsa, second, small, large, exponent] = [await newKey(), await newRsaKey(), await newRsaKey(), await newRsaKey(1024), await newRsaKey(4104), await newRsaKey(2048, 3)]
+    const beside = (value: string) => () => restartWith(signing.pem, undefined, value)
+    const wrong = /^OIDC_RSA_SIGNING_KEY is not one RSA private key of 2048 to 4096 bits with exponent 65537/
+    await assertUnavailable(beside(''), /^OIDC_RSA_SIGNING_KEY is not set$/, [signing])
+    await assertUnavailable(beside('garbage'), wrong, [signing])
+    await assertUnavailable(beside(rsa.pem + second.pem), wrong, [signing, rsa, second])
+    for(const key of [small, large, exponent]) {
+      await assertUnavailable(beside(key.pem), wrong, [signing, key])
+    }
+    await assertUnavailable(beside(signing.pem), wrong, [signing])
+    // and the sizes at both ends are taken
+    for(const key of [rsa, await newRsaKey(4096)]) {
+      restartWith(signing.pem, undefined, key.pem)
+      assert.deepEqual((await getJwks()).body.keys, [key.jwk, signing.jwk])
+    }
+  })
+
+  test('row 8: the ES256 key missing, or an RSA key there, beside a good RSA key: logged once, never quoted', async () => {
+    const rsa = await newRsaKey()
+    await assertUnavailable(() => restartWith(undefined, undefined, rsa.pem), /^OIDC_SIGNING_KEY is not set$/, [rsa])
+    await assertUnavailable(() => restartWith(rsa.pem, undefined, rsa.pem), /^OIDC_SIGNING_KEY is not one ES256/, [rsa])
+    // both wrong: the line names the ES256 one, read first
+    await assertUnavailable(() => restartWith('garbage', undefined, 'garbage'), /^OIDC_SIGNING_KEY is not one ES256/, [])
+  })
+
+  test('row 9: an RSA public key listed as an extra is published, and accepted for hints', async () => {
+    const [signing, extra] = [await newKey(), await newRsaKey()]
+    restartWith(signing.pem, [extra.jwk])
+    assert.deepEqual((await getJwks()).body.keys, [rsaJwk, signing.jwk, extra.jwk])
+    const app = crypto.randomUUID()
+    const hint = await new jose.SignJWT({iss: ISSUER, sub: 'a-pairwise-sub', aud: app, exp: 1})
+      .setProtectedHeader({alg: 'RS256', kid: extra.jwk.kid!, typ: 'JWT'}).sign(extra.privateKey)
+    assert.deepEqual(await readIdTokenHint(hint), {clientId: app, subject: 'a-pairwise-sub'})
+    restartWith(signing.pem)
+    assert.equal(await readIdTokenHint(hint), null)
+  })
+
+  test('row 9: a bad RSA entry refuses the whole list, and one with a private field says it is a private key', async () => {
+    const [signing, good, other] = [await newKey(), await newRsaKey(), await newRsaKey()]
+    const refused = (entry: unknown, reason: RegExp) => assertUnavailable(() => restartWith(signing.pem, [good.jwk, entry]), reason, [signing, other])
+    const badRsa = /^entry 2 of OIDC_EXTRA_PUBLIC_KEYS is not an RSA public key of 2048 to 4096 bits with exponent 65537$/
+    await refused((await newRsaKey(1024)).jwk, badRsa)
+    await refused((await newRsaKey(4104)).jwk, badRsa)
+    await refused((await newRsaKey(2048, 3)).jwk, badRsa)
+    await refused({...other.jwk, ext: true}, /^entry 2 of OIDC_EXTRA_PUBLIC_KEYS is not an ES256 \(P-256\) or RS256 \(RSA\) public key/)
+    const parts: Record<string, unknown> = {...other.parts, oth: [], k: 'c2VjcmV0'}
+    for(const field of ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k']) {
+      await refused({...other.jwk, [field]: parts[field]}, /^entry 2 of OIDC_EXTRA_PUBLIC_KEYS holds a private key: list public keys only, and treat that private key as leaked$/)
+    }
+  })
+
+  test('row 10: changing the RSA key in four steps breaks no sign-in, and a leaked one is accepted nowhere once replaced', async () => {
+    const [oldKey, nextKey, afterLeak] = [await newRsaKey(), await newRsaKey(), await newRsaKey()]
+    const {browser, shop} = await signedInShop({idTokenAlg: 'RS256'})
+
+    // before
+    restartWith(envKey, undefined, oldKey.pem)
+    const appBefore = await shop.discover()
+    const before = await appBefore.signIn(browser)
+    assert.equal(kidOf(before.id_token!), oldKey.jwk.kid)
+    const es256 = (await getJwks()).body.keys[1]
+
+    // step 2: the next key is published and signs nothing
+    restartWith(envKey, [nextKey.jwk], oldKey.pem)
+    assert.deepEqual((await getJwks()).body.keys, [oldKey.jwk, es256, nextKey.jwk])
+    assert.equal(kidOf((await appBefore.signIn(browser)).id_token!), oldKey.jwk.kid)
+
+    // …24 hours later, every app has fetched the list again
+    const appAfterWait = await shop.discover()
+    const published = await appAfterWait.signIn(browser)
+
+    // step 3: the next key signs, and the app must not need another list
+    restartWith(envKey, [oldKey.jwk], nextKey.pem)
+    assert.deepEqual((await getJwks()).body.keys, [nextKey.jwk, es256, oldKey.jwk])
+    const fetches = shop.jwksFetches()
+    assert.equal(kidOf((await appAfterWait.signIn(browser)).id_token!), nextKey.jwk.kid)
+    assert.equal(kidOf((await appAfterWait.refresh(published.refresh_token!)).id_token!), nextKey.jwk.kid)
+    assert.equal(shop.jwksFetches(), fetches, 'the app had to fetch the key list again')
+    assert.ok(await readIdTokenHint(published.id_token!))
+
+    // step 4: the old key is gone
+    restartWith(envKey, undefined, nextKey.pem)
+    const current = await (await shop.discover()).signIn(browser)
+    assert.equal(kidOf(current.id_token!), nextKey.jwk.kid)
+    assert.equal(await readIdTokenHint(published.id_token!), null)
+
+    // the next key leaks: it is replaced at once and not listed. neither what it signed nor what a thief signs with it works
+    const forged = await new jose.SignJWT(jose.decodeJwt(current.id_token!))
+      .setProtectedHeader({alg: 'RS256', kid: nextKey.jwk.kid!, typ: 'JWT'}).sign(nextKey.privateKey)
+    assert.ok(await readIdTokenHint(forged), 'the forgery must be good before the key is replaced')
+    restartWith(envKey, undefined, afterLeak.pem)
+    assert.equal(await readIdTokenHint(current.id_token!), null)
+    assert.equal(await readIdTokenHint(forged), null)
+    await (await shop.discover()).signIn(browser)
+  })
+})
 
 describe('a server whose keys are unusable', () => {
   function authorizePath(clientId: string, extra: Record<string, string> = {}) {
@@ -428,7 +554,7 @@ describe('the oidc-public-key command', () => {
       assert.equal(stderr, '')
       assertNothingPrivate(stdout, [key])
       restartWith(signing.pem, `[${stdout.trim()}]`)
-      assert.deepEqual((await getJwks()).body.keys, [signing.jwk, key.jwk])
+      assert.deepEqual((await getJwks()).body.keys, [rsaJwk, signing.jwk, key.jwk])
     }
   })
 
@@ -442,6 +568,28 @@ describe('the oidc-public-key command', () => {
       assert.match(stderr, /^error: /)
       assert.doesNotMatch(stderr, new RegExp(key.d))
       assert.ok(!stderr.includes(key.pem.split('\n')[1]!))
+    }
+  })
+
+  test('row 11: prints an RSA key\'s public half ready to be listed, nothing private, and refuses one CKAuth would not sign with', async () => {
+    const [signing, key] = [await newKey(), await newRsaKey()]
+    const {n, e, kid} = key.jwk
+    for(const input of [key.pem, key.pem.replaceAll('\n', '\\n')]) {
+      const {code, stdout, stderr} = await run(input)
+      assert.equal(code, 0, stderr)
+      assert.match(stdout, /^[^\n]+\n$/)
+      assert.deepEqual(JSON.parse(stdout), {kty: 'RSA', n, e, kid, alg: 'RS256', use: 'sig'})
+      assert.equal(stderr, '')
+      assertNothingPrivate(stdout, [{secrets: Object.values(key.parts)}])
+      restartWith(signing.pem, `[${stdout.trim()}]`)
+      assert.deepEqual((await getJwks()).body.keys, [rsaJwk, signing.jwk, key.jwk])
+    }
+    for(const unfit of [await newRsaKey(1024), await newRsaKey(2048, 3)]) {
+      const {code, stdout, stderr} = await run(unfit.pem)
+      assert.equal(code, 1)
+      assert.equal(stdout, '')
+      assert.match(stderr, /^error: the input is not one ES256 \(P-256\) or RSA \(2048 to 4096 bits, exponent 65537\) private key/)
+      assertNothingPrivate(stderr, [unfit])
     }
   })
 })

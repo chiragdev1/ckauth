@@ -1,0 +1,2 @@
+CREATE TYPE "oauth_id_token_alg" AS ENUM('RS256', 'ES256');--> statement-breakpoint
+ALTER TABLE "oauth_clients" ADD COLUMN "id_token_alg" "oauth_id_token_alg" DEFAULT 'ES256'::"oauth_id_token_alg" NOT NULL;

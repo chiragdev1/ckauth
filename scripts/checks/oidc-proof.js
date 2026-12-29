@@ -1,4 +1,4 @@
-// every security rule of docs/OIDC.md and every "Pass or fail" row of specs 01 to 06 names a test that exists and runs
+// every security rule of docs/OIDC.md and every "Pass or fail" row of specs 01 to 06 and 09 names a test that exists and runs
 // (docs/specs/07-proof.md, P1). the tables are "Proof of the rules" in docs/OIDC.md and "Every row of the specs" in
 // docs/OIDC-PROOF.md. called by scripts/check-repo.js; that each test can fail is scripts/proof/breaks.js's job
 

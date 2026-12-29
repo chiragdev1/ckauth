@@ -6,7 +6,7 @@ import { oauthClientsTable, oauthRequestsTable } from '../../db/schema.js'
 import { ApiError } from '../../utils/api-error.js'
 import { insertedRow } from '../../utils/inserted-row.js'
 import { oidcIssuer } from '../oidc/controller.js'
-import { getSigningKey } from '../oidc/keys.js'
+import { getSigningKeys } from '../oidc/keys.js'
 import { parseAuthorizeParams, singleParam } from './authorize-params.js'
 import { bindBrowser, findBrowserSession, holdSession, PENDING_REQUEST_LIFETIME_SECONDS, type BrowserSession } from './browser.js'
 import { AppChangedError, clientRedirectUrl, holdApp, issueCode, needsConsent, needsFreshSignIn, uuidFormat, type GrantRequest } from './grant.js'
@@ -75,7 +75,7 @@ export class OauthController {
     res.locals.authorizeAnswer = {redirectUri, state: params.state} satisfies ClientAnswer
 
     // without a usable key no code could be redeemed, so say so before asking anyone to sign in (issueCode checks again)
-    await getSigningKey()
+    await getSigningKeys()
 
     const session = await findBrowserSession(req)
     const request: GrantRequest = {clientId: client.id, redirectUri, ...params}

@@ -6,7 +6,7 @@ import * as jose from 'jose'
 
 import { db } from '../src/db/index.js'
 import { oauthClientsTable, oauthConsentsTable, usersTable } from '../src/db/schema.js'
-import { getPublishedJwks, getSigningKey, resetSigningKeyForTests } from '../src/app/oidc/keys.js'
+import { getPublishedJwks, getSigningKeys, resetSigningKeyForTests } from '../src/app/oidc/keys.js'
 import { handleBearerFailure } from '../src/app/oauth/bearer.js'
 import { createUser, resetDatabase, sha256, signIn, startApp } from './helpers.js'
 
@@ -88,7 +88,7 @@ type Forgery = {header?: Record<string, unknown>, claims?: Record<string, unknow
 
 // an access token as /token would sign it, then changed. claims set to undefined, or named in drop, are left out
 async function forge(grant: Grant, {header = {}, claims = {}, drop = [], key}: Forgery = {}) {
-  const signing = await getSigningKey()
+  const signing = (await getSigningKeys()).ES256
   const now = Math.floor(Date.now() / 1000)
   const payload: Record<string, unknown> = {
     iss: ISSUER, sub: grant.subject, aud: ISSUER, client_id: grant.clientId, gid: grant.grantId, scope: 'openid profile email',
@@ -216,7 +216,7 @@ describe('only an access token ckauth signed for itself passes (rule 14)', () =>
 
   test('algorithm confusion: HS256 signed with the public key as the secret, and alg none, are refused', async () => {
     const grant = await signedInApp()
-    const signing = await getSigningKey()
+    const signing = (await getSigningKeys()).ES256
     const now = Math.floor(Date.now() / 1000)
     const claims = {iss: ISSUER, sub: grant.subject, aud: ISSUER, client_id: grant.clientId, gid: grant.grantId, scope: 'openid', iat: now, exp: now + 600, jti: crypto.randomUUID()}
     // the public key in every form a confused verifier might use as an hmac secret

@@ -11,7 +11,7 @@ import { needsFreshSignIn } from '../src/app/oauth/grant.js'
 import { readIdTokenHint } from '../src/app/oauth/id-token-hint.js'
 import { isRegisteredRedirectUri } from '../src/app/oauth/redirect-uri.js'
 import { handleTokenFailure, TokenError } from '../src/app/oauth/token-errors.js'
-import { getSigningKey, ownKeyForKid } from '../src/app/oidc/keys.js'
+import { getSigningKeys, ownKeyForKid } from '../src/app/oidc/keys.js'
 import { oidcIssuer } from '../src/app/oidc/controller.js'
 import { ApiError } from '../src/utils/api-error.js'
 import { Client, resetDatabase, startApp } from './helpers.js'
@@ -96,7 +96,7 @@ test('a signing key is found by its id or not at all', async () => {
 })
 
 test('an id token hint needs a person and one app, by its id', async () => {
-  const {kid, privateKey} = await getSigningKey()
+  const {kid, privateKey} = (await getSigningKeys()).ES256
   const app = randomUUID()
   const hint = (claims: Record<string, unknown>) => new jose.SignJWT({iss: oidcIssuer(), sub: 'person', aud: app, exp: 1, ...claims})
     .setProtectedHeader({alg: 'ES256', typ: 'JWT', kid}).sign(privateKey)

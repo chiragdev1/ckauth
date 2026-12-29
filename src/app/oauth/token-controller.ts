@@ -7,7 +7,7 @@ import { oauthCodesTable, oauthConsentsTable, oauthRefreshTokensTable, usersTabl
 import type { Executor } from '../auth/utils/sessions.js'
 import { hashToken } from '../auth/utils/tokens.js'
 import { oidcScopes } from '../oidc/constants.js'
-import { getSigningKey } from '../oidc/keys.js'
+import { getSigningKeys } from '../oidc/keys.js'
 import type { OidcScope } from './authorize-params.js'
 import { clientOf, type AuthenticatedClient } from './client-auth.js'
 import { ACCESS_TOKEN_LIFETIME_SECONDS, issueRefreshToken, signTokens, type SignedGrant, type TokenUser } from './issue-tokens.js'
@@ -114,8 +114,8 @@ export class OauthTokenController {
     if(verifier === undefined || !verifierFormat.test(verifier)) {
       throw new TokenError('invalid_request', 'The code_verifier parameter is missing or malformed: PKCE is required')
     }
-    // before the code is spent: without a key, nothing could be signed afterwards
-    const key = await getSigningKey()
+    // before the code is spent: without the keys, nothing could be signed afterwards
+    const keys = await getSigningKeys()
 
     const codeHash = hashToken(code)
     const outcome = await db.transaction(async (tx): Promise<Outcome> => {
@@ -171,7 +171,7 @@ export class OauthTokenController {
       reportReuse(req, outcome.reuse, 'authorization_code')
       throw codeRefused()
     }
-    return sendTokens(res, await signTokens(key, outcome.grant), outcome.grant.scopes, outcome.refreshToken)
+    return sendTokens(res, await signTokens(keys, client.idTokenAlg, outcome.grant), outcome.grant.scopes, outcome.refreshToken)
   }
 
   // rfc 6749 §6 with rotation (rule 17): the token is spent, and the answer carries its successor in the same family,
@@ -182,7 +182,7 @@ export class OauthTokenController {
       throw new TokenError('invalid_request', 'The refresh_token parameter is missing')
     }
     const requested = requestedScopes(formParam(req, 'scope'))
-    const key = await getSigningKey()
+    const keys = await getSigningKeys()
 
     const tokenHash = hashToken(presented)
     const outcome = await db.transaction(async (tx): Promise<Outcome> => {
@@ -243,6 +243,6 @@ export class OauthTokenController {
       reportReuse(req, outcome.reuse, 'refresh_token')
       throw refreshRefused()
     }
-    return sendTokens(res, await signTokens(key, outcome.grant), outcome.grant.scopes, outcome.refreshToken)
+    return sendTokens(res, await signTokens(keys, client.idTokenAlg, outcome.grant), outcome.grant.scopes, outcome.refreshToken)
   }
 }

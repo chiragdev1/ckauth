@@ -206,6 +206,7 @@ function AppCard({ app, onPanel, onChanged, awaitSecret, onCreated }: AppCardPro
             <Detail label="Redirect addresses">{app.redirectUris.map(uri => <span key={uri} className="block font-mono text-xs leading-relaxed">{uri}</span>)}</Detail>
             {app.postLogoutRedirectUris.length > 0 && <Detail label="After sign-out">{app.postLogoutRedirectUris.map(uri => <span key={uri} className="block font-mono text-xs leading-relaxed">{uri}</span>)}</Detail>}
             <Detail label="May ask for">{app.scopes.join(', ')}</Detail>
+            <Detail label="ID tokens">Signed with {app.idTokenAlg}</Detail>
             {app.previousSecretEndsAt && <Detail label="Old secret">Still works until <time dateTime={app.previousSecretEndsAt}>{formatDate(app.previousSecretEndsAt)}</time></Detail>}
           </dl>
           {panel === 'edit' && (

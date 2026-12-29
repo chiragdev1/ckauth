@@ -50,6 +50,7 @@ const appFields = {
   postLogoutRedirectUris: oauthClientsTable.postLogoutRedirectUris,
   allowedOrigins: oauthClientsTable.allowedOrigins,
   scopes: oauthClientsTable.allowedScopes,
+  idTokenAlg: oauthClientsTable.idTokenAlg,
   createdAt: oauthClientsTable.createdAt,
   updatedAt: oauthClientsTable.updatedAt,
   people,
@@ -162,6 +163,7 @@ export class AdminAppsController {
         redirectUris: input.redirectUris,
         postLogoutRedirectUris: input.postLogoutRedirectUris,
         allowedScopes: input.scopes,
+        idTokenAlg: input.idTokenAlg,
         allowedOrigins: originsOf(input.type, input.redirectUris),
         sector,
         registeredBy: admin.id,
@@ -173,7 +175,7 @@ export class AdminAppsController {
         throw new ApiError(409, 'This app is already registered. If you didn\'t see its secret, renew it', 'ALREADY_REGISTERED')
       }
       await recordEvent(tx, req, {action: auditActions.APP_REGISTERED, actorId: admin.id, details: {
-        clientId, name: input.name, type: input.type, scopes: input.scopes.join(' '),
+        clientId, name: input.name, type: input.type, scopes: input.scopes.join(' '), idTokenAlg: input.idTokenAlg,
         ...listed({redirectUrisAdded: input.redirectUris, postLogoutRedirectUrisAdded: input.postLogoutRedirectUris}),
       }})
       return findApp(tx, clientId)
@@ -194,6 +196,7 @@ export class AdminAppsController {
         redirectUris: input.redirectUris ?? before.redirectUris,
         postLogoutRedirectUris: input.postLogoutRedirectUris ?? before.postLogoutRedirectUris,
         scopes: input.scopes ?? before.allowedScopes,
+        idTokenAlg: input.idTokenAlg ?? before.idTokenAlg,
       }
       if(input.redirectUris || input.postLogoutRedirectUris) {
         // an app keeps its host for good (A9): it decides everyone's sub
@@ -209,7 +212,13 @@ export class AdminAppsController {
         scopesAdded: without(after.scopes, before.allowedScopes),
         scopesRemoved: without(before.allowedScopes, after.scopes),
       }
-      const changes = {...listed(lists), ...(after.name !== before.name && {previousName: before.name})}
+      // a new algorithm gives the app nothing more, so nobody is mailed and nothing it holds is ended: the next id token is
+      // signed the new way (docs/specs/09-rs256.md, A4)
+      const changes = {
+        ...listed(lists),
+        ...(after.name !== before.name && {previousName: before.name}),
+        ...(after.idTokenAlg !== before.idTokenAlg && {idTokenAlg: after.idTokenAlg, previousIdTokenAlg: before.idTokenAlg}),
+      }
       // the same lists in another order, or nothing at all: nothing to save, and nothing to record
       if(Object.keys(changes).length === 0) {
         return {app: await findApp(tx, id), gained: []}
@@ -220,6 +229,7 @@ export class AdminAppsController {
         redirectUris: after.redirectUris,
         postLogoutRedirectUris: after.postLogoutRedirectUris,
         allowedScopes: after.scopes,
+        idTokenAlg: after.idTokenAlg,
         allowedOrigins: originsOf(before.type, after.redirectUris),
         updatedAt: nextVersion,
       }).where(eq(oauthClientsTable.id, id))

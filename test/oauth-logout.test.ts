@@ -3,7 +3,7 @@ import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { beforeEach, describe, test } from 'node:test'
 import * as jose from 'jose'
 
-import { getPublishedJwks, resetSigningKeyForTests, getSigningKey } from '../src/app/oidc/keys.js'
+import { getPublishedJwks, resetSigningKeyForTests, getSigningKeys } from '../src/app/oidc/keys.js'
 import { requestFields } from '../src/app/middlewares/request-logger.js'
 import { db } from '../src/db/index.js'
 import { oauthClientsTable, oauthConsentsTable, oauthRefreshTokensTable } from '../src/db/schema.js'
@@ -37,7 +37,7 @@ type HintOptions = {claims?: jose.JWTPayload, header?: Partial<jose.JWTHeaderPar
 
 // an id token as /token signs it, `age` seconds old; each refusal test changes one thing
 async function hintFor(clientId: string, {claims = {}, header = {}, key, age = 0}: HintOptions = {}) {
-  const signing = await getSigningKey()
+  const signing = (await getSigningKeys()).ES256
   const now = Math.floor(Date.now() / 1000) - age
   return new jose.SignJWT({iss: ISSUER, sub: 'a-pairwise-sub', aud: clientId, iat: now, exp: now + 300, name: 'Asha Rao', email: 'asha@example.com', ...claims})
     .setProtectedHeader({alg: 'ES256', kid: signing.kid, typ: 'JWT', ...header})
@@ -213,7 +213,7 @@ describe('/oauth/logout: which app, and where it may return to', () => {
 
   test('row 3: a hint ckauth did not sign as an id token proves nothing', async () => {
     const clientId = await registerApp()
-    const {kid} = await getSigningKey()
+    const {kid} = (await getSigningKeys()).ES256
     const [publicJwk] = await getPublishedJwks()
     const foreign = await jose.generateKeyPair('ES256')
     const good = await hintFor(clientId)

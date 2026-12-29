@@ -212,7 +212,7 @@ failures.push(...checkSpecs(new Map(committable.filter(file => /^docs\/specs\/\d
 failures.push(...checkOidcProof({
   oidc: readFileSync('docs/OIDC.md', 'utf8'),
   proof: readFileSync('docs/OIDC-PROOF.md', 'utf8'),
-  specs: new Map(committable.filter(file => /^docs\/specs\/0[1-6]-[\w-]+\.md$/.test(file)).map(file => [file, readFileSync(file, 'utf8')])),
+  specs: new Map(committable.filter(file => /^docs\/specs\/0[1-69]-[\w-]+\.md$/.test(file)).map(file => [file, readFileSync(file, 'utf8')])),
   read: file => existsSync(file) ? readFileSync(file, 'utf8') : null,
   workflow: existsSync('.github/workflows/proof.yml') ? readFileSync('.github/workflows/proof.yml', 'utf8') : '',
   breaks,

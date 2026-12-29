@@ -37,11 +37,6 @@ const KNOWN = {
     conditions: ['EnsureServerConfigurationSupportsClientSecretPost', 'CheckTokenEndpointHttpStatus200'],
     why: 'a client secret in the Authorization header only (decision G1)',
   },
-  // oidc core 15.1 asks every provider for rs256, so this is a real difference from the standard
-  'oidcc-discovery-endpoint-verification': {
-    conditions: ['OIDCCCheckDiscEndpointIdTokenSigningAlgValuesSupported'],
-    why: 'id tokens are signed with es256 only',
-  },
 }
 const WITHOUT_PKCE = { conditions: ['CheckIfAuthorizationEndpointError'], why: 'ckauth requires pkce of every app (decision G1)' }
 
@@ -93,8 +88,9 @@ await database.connect()
 async function registerApp(name) {
   const secret = randomBytes(32).toString('hex')
   const { rows } = await database.query(
-    `insert into oauth_clients (name, type, secret_hash, redirect_uris, allowed_scopes, sector)
-     values ($1, 'confidential', $2, $3, '{openid,profile,email,offline_access}', 'localhost.emobix.co.uk') returning id`,
+    // rs256 as an app registered through the api would be: the column's own default is es256, and the suite expects rs256
+    `insert into oauth_clients (name, type, secret_hash, redirect_uris, allowed_scopes, sector, id_token_alg)
+     values ($1, 'confidential', $2, $3, '{openid,profile,email,offline_access}', 'localhost.emobix.co.uk', 'RS256') returning id`,
     [name, createHash('sha256').update(secret).digest('hex'), [CALLBACK]],
   )
   return { client_id: rows[0].id, client_secret: secret }
