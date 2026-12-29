@@ -46,6 +46,8 @@ export const auditActions = {
   PROFILE_UPDATED: 'profile_updated',
   AVATAR_CHANGED: 'avatar_changed',
   SESSIONS_REVOKED: 'sessions_revoked',
+  // a refresh token that had been replaced came back, so its session was ended: it may have been copied
+  SESSION_REUSE_DETECTED: 'session_reuse_detected',
   ACCOUNT_DELETED: 'account_deleted',
   ADMIN_REAUTH: 'admin_reauth',
   ADMIN_REAUTH_FAILED: 'admin_reauth_failed',

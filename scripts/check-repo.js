@@ -111,16 +111,19 @@ for(const match of readFileSync('scripts/docs-artifact/build.js', 'utf8').matchA
 // failures-only counting. the code side is rebuilt from rate-limit.ts and every routes.ts, mounted as src/app/index.ts says
 const limiterSource = readFileSync('src/app/middlewares/rate-limit.ts', 'utf8')
 const windows = { 'MINUTE': 'minute', '15 * MINUTE': '15 min', 'HOUR': 'hour' }
-const keyKinds = { ipKey: 'ip', ipAndOriginKey: 'ip', visitKey: 'ip', emailKey: 'email', userKey: 'user', clientOrPersonKey: 'client, public by ip', clientIpKey: 'client and ip' }
+const keyKinds = { ipKey: 'ip', ipAndOriginKey: 'ip', visitKey: 'ip', emailKey: 'email', emailFromKey: 'email and ip', browserOrEmailFromKey: 'browser, or email and ip', userKey: 'user', clientOrPersonKey: 'client, public by ip', clientIpKey: 'client and ip' }
+// a limiter that skips one kind of browser counts the other
+const browsersCounted = { isKnownBrowser: 'new', isNewBrowser: 'known' }
 const limiters = new Map([...limiterSource.matchAll(/^\s+(\w+): createRateLimiter\(\{([^}]*)\}\)/gm)].map(([, name, options]) => [name, {
   window: windows[options.match(/windowMs: ([^,]+)/)?.[1].trim()] ?? `unknown window in ${name}`,
   limit: Number(options.match(/limit: (\d+)/)?.[1]),
   key: keyKinds[options.match(/key: (\w+)/)?.[1] ?? 'ipKey'],
   failuresOnly: /failuresOnly: true/.test(options),
   successesOnly: /successesOnly: true/.test(options),
+  browsers: options.match(/skip: (\w+)/) ? browsersCounted[options.match(/skip: (\w+)/)[1]] ?? `unknown skip in ${name}` : undefined,
 }]))
 const mounts = Object.fromEntries([...readFileSync('src/app/index.ts', 'utf8').matchAll(/app\.use\('(\/[\w.-]+)', (?:\w+, )*(\w+Router)\)/g)].map(([, prefix, router]) => [router, prefix]))
-const describeLimit = ({window, limit, key, failuresOnly, successesOnly}) => `${limit}/${window}/${key}${failuresOnly ? '/failures' : ''}${successesOnly ? '/successes' : ''}`
+const describeLimit = ({window, limit, key, failuresOnly, successesOnly, browsers}) => `${limit}/${window}/${key}${browsers ? `/${browsers} browsers` : ''}${failuresOnly ? '/failures' : ''}${successesOnly ? '/successes' : ''}`
 const codeLimits = new Set()
 let limiterUses = 0
 let limiterUsesRead = 0
@@ -139,8 +142,9 @@ const apiDoc = readFileSync('docs/API.md', 'utf8')
 const docLimits = new Set()
 for(const [, endpoints, limitText, perText] of apiDoc.slice(apiDoc.indexOf('### Rate limits'), apiDoc.indexOf('\n---', apiDoc.indexOf('### Rate limits'))).matchAll(/^\| ((?:`[A-Z]+ \/[^`]+`(?: and )?)+) \| ([^|]+) \| ([^|]+) \|$/gm)) {
   const window = limitText.match(/per (15 min|hour|minute)/)?.[1] ?? `unparsed "${limitText.trim()}"`
-  const key = /^IP/.test(perText) ? 'ip' : /^Email/.test(perText) ? 'email' : /^Signed-in/.test(perText) ? 'user' : /^App and IP/.test(perText) ? 'client and ip' : /^App; a public app/.test(perText) ? 'client, public by ip' : `unparsed "${perText.trim()}"`
-  const limit = { window, limit: Number(limitText.match(/^(\d+)/)?.[1]), key, failuresOnly: /failed|wrong password/.test(limitText), successesOnly: /successful/.test(limitText) }
+  const key = /^IP/.test(perText) ? 'ip' : /^Known browser, or email/.test(perText) ? 'browser, or email and ip' : /^Email address and IP/.test(perText) ? 'email and ip' : /^Email/.test(perText) ? 'email' : /^Signed-in/.test(perText) ? 'user' : /^App and IP/.test(perText) ? 'client and ip' : /^App; a public app/.test(perText) ? 'client, public by ip' : `unparsed "${perText.trim()}"`
+  const browsers = /^Email address, browsers that are new/.test(perText) ? 'new' : /^Email address, known browsers/.test(perText) ? 'known' : undefined
+  const limit = { window, limit: Number(limitText.match(/^(\d+)/)?.[1]), key, browsers, failuresOnly: /failed|wrong password/.test(limitText), successesOnly: /successful/.test(limitText) }
   for(const [, endpoint] of endpoints.matchAll(/`([A-Z]+ \/[^`]+)`/g)) docLimits.add(`${endpoint} ${describeLimit(limit)}`)
 }
 // a limiter on a route split over lines, or applied with router.use, would otherwise be skipped silently

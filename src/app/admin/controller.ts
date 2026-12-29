@@ -12,7 +12,7 @@ import { ApiResponse } from '../../utils/api-response.js';
 import { parseOrThrow } from '../../utils/validate.js';
 import { ADMIN_REAUTH_WINDOW_MS, auditActions, getFrontendUrl, INVITE_LINK_LIFETIME_MS, userRolesEnum } from '../auth/utils/constants.js';
 import { recordEvent } from '../auth/utils/audit.js';
-import { checkCode, withFactor } from '../auth/utils/second-factor.js';
+import { checkCode, PasswordReplaced, withFactor } from '../auth/utils/second-factor.js';
 import { createTempToken } from '../auth/utils/tokens.js';
 import { safeUserColumns } from '../auth/utils/user-columns.js';
 import { deleteImage } from '../../utils/imagekit.js';
@@ -126,12 +126,15 @@ export class AdminController {
     const userId = (req.user as any)?.id
     const [userInDb] = await db.select({id: usersTable.id, email: usersTable.email, firstName: usersTable.firstName, password: usersTable.password}).from(usersTable).where(eq(usersTable.id, userId))
 
-    // 400 rather than 401: the session is fine, only the password is wrong, and a 401 would make the frontend try a refresh
-    const isPasswordValid = userInDb?.password ? await bcrypt.compare(password, userInDb.password) : false
+    // 400 rather than 401: the session is fine, only the password is wrong, and a 401 would make the frontend try a refresh.
     // a wrong password from a signed-in admin session is the first sign of a stolen cookie, so it's recorded
-    if(!userInDb || !isPasswordValid) {
+    const refusePassword = async () => {
       await recordEvent(db, req, {action: auditActions.ADMIN_REAUTH_FAILED, actorId: userId, targetId: userId})
-      throw ApiError.badRequest('Incorrect password')
+      return ApiError.badRequest('Incorrect password')
+    }
+    const hash = userInDb?.password
+    if(!userInDb || !hash || !await bcrypt.compare(password, hash)) {
+      throw await refusePassword()
     }
 
     // requireSecondFactor let this request in, so there is a second factor, unless it was removed this instant
@@ -141,10 +144,19 @@ export class AdminController {
     }
 
     const now = new Date()
-    await withFactor(checkedCode, userId, async (tx) => {
-      await tx.update(sessionsTable).set({reauthenticatedAt: now}).where(eq(sessionsTable.id, req.sessionId!))
-      await recordEvent(tx, req, {action: auditActions.ADMIN_REAUTH, actorId: userId, targetId: userId})
-    })
+    try {
+      await withFactor(checkedCode, {id: userId, password: hash}, async (tx) => {
+        await tx.update(sessionsTable).set({reauthenticatedAt: now}).where(eq(sessionsTable.id, req.sessionId!))
+        await recordEvent(tx, req, {action: auditActions.ADMIN_REAUTH, actorId: userId, targetId: userId})
+      })
+    } catch(error) {
+      if(!(error instanceof PasswordReplaced)) {
+        throw error
+      }
+      // the password changed while it was being checked, so the one typed is wrong, and counts towards the limit as one
+      res.locals.passwordAccepted = false
+      throw await refusePassword()
+    }
 
     return ApiResponse.ok(res, 'Password and code confirmed', {expiresAt: new Date(now.getTime() + ADMIN_REAUTH_WINDOW_MS)})
   }

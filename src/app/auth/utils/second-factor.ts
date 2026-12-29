@@ -99,13 +99,23 @@ function codesLocked(res: Response, waitMs: number) {
   return new ApiError(429, `Too many wrong codes. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}. If you've lost your phone, set the code up again on the server`, 'MFA_LOCKED')
 }
 
+// the password this request was checked against is no longer the account's: a reset or a change got in first
+export class PasswordReplaced extends Error {}
+
 // runs work in a transaction that also uses the code up, so both happen or neither does. mfaVerifiedAt is what the session
-// it starts or changes must carry; null for an account without a second factor
-export async function withFactor<T>(checked: CheckedCode | null, userId: string, work: (tx: Executor, mfaVerifiedAt: Date | null) => Promise<T>): Promise<T> {
+// it starts or changes must carry; null for an account without a second factor.
+// password is the hash the typed one was just compared with: work happens only while it is still the account's password
+export async function withFactor<T>(checked: CheckedCode | null, {id: userId, password}: {id: string, password: string}, work: (tx: Executor, mfaVerifiedAt: Date | null) => Promise<T>): Promise<T> {
   try {
     return await db.transaction(async (tx) => {
-      // key share waits only for a delete of the account and for enrolling, never for an ordinary change to the row
-      await tx.select({id: usersTable.id}).from(usersTable).where(eq(usersTable.id, userId)).for('key share')
+      // share, not key share: a change of password must wait for this transaction, so it ends the session started here, or
+      // this one must wait for it, and find another hash. taken at this strength at once and never raised later, which
+      // two sign-ins doing it together would deadlock on. before anything is used up or written
+      const [unchanged] = await tx.select({id: usersTable.id}).from(usersTable)
+        .where(and(eq(usersTable.id, userId), eq(usersTable.password, password))).for('share')
+      if(!unchanged) {
+        throw new PasswordReplaced()
+      }
       if(!checked) {
         return await work(tx, null)
       }

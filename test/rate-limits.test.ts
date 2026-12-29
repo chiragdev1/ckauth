@@ -73,7 +73,7 @@ describe('per-IP limits', () => {
 })
 
 describe('per-email limits', () => {
-  test('forgot-password: 3 per hour, the same for an email with no account (no enumeration)', async () => {
+  test('forgot-password: 3 per 15 minutes from many addresses, the same for an email with no account (no enumeration)', async () => {
     const user = await createUser()
     for(const email of [user.email, 'nobody@ckauth.test']) {
       // a new client (so a new IP) every time: only the email is the same
@@ -81,11 +81,12 @@ describe('per-email limits', () => {
     }
   })
 
-  test('sign-up: 5 per hour, so one inbox can\'t be flooded from many IPs', async () => {
-    await assertLimit(5, () => new Client(baseUrl).post('/auth/sign-up', {firstName: 'Ada', email: 'flood@ckauth.test', password: 'secret123'}))
+  test('sign-up: 5 per hour from one address for one email', async () => {
+    const client = new Client(baseUrl)
+    await assertLimit(5, () => client.post('/auth/sign-up', {firstName: 'Ada', email: 'flood@ckauth.test', password: 'secret123'}))
   })
 
-  test('resend-verification: 3 per hour, the same for an email with no account (no enumeration)', async () => {
+  test('resend-verification: 3 per 15 minutes from many addresses, the same for an email with no account (no enumeration)', async () => {
     const user = await createUser({verified: false})
     for(const email of [user.email, 'nobody@ckauth.test']) {
       await assertLimit(3, () => new Client(baseUrl).post('/auth/resend-verification', {email}))
@@ -94,10 +95,11 @@ describe('per-email limits', () => {
 
   test('sign-in: case and spaces don\'t get around the per-email count', async () => {
     const user = await createUser({email: 'case@ckauth.test'})
+    const client = new Client(baseUrl)
     for(const email of ['case@ckauth.test', 'CASE@ckauth.test', ' Case@ckauth.test ', 'case@CKAUTH.test', 'CASE@CKAUTH.TEST']) {
-      await new Client(baseUrl).post('/auth/sign-in', {email, password: 'wrong-password'})
+      await client.post('/auth/sign-in', {email, password: 'wrong-password'})
     }
-    assert.equal((await new Client(baseUrl).post('/auth/sign-in', {email: user.email, password: user.password})).status, 429)
+    assert.equal((await client.post('/auth/sign-in', {email: user.email, password: user.password})).status, 429)
   })
 })
 

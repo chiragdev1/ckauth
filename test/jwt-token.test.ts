@@ -50,7 +50,7 @@ describe('getTokenExpiry', () => {
 describe('sessionOfRefreshToken', () => {
   test('reads the session only from a live refresh token of ours', () => {
     const payload = {userId: 'u1', sid: 's1'}
-    assert.equal(sessionOfRefreshToken(generateRefreshToken(payload)), 's1')
+    assert.deepEqual(sessionOfRefreshToken(generateRefreshToken(payload)), payload)
     // issued before tokens carried the id
     assert.equal(sessionOfRefreshToken(generateRefreshToken({userId: 'u1'})), null)
     assert.equal(sessionOfRefreshToken(jwt.sign(payload, 'someone-elses-secret')), null)

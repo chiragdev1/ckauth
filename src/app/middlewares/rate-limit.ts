@@ -1,14 +1,22 @@
+import { eq } from 'drizzle-orm'
 import type { Request, Response } from 'express'
 import { ipKeyGenerator, rateLimit, type Options, type Store } from 'express-rate-limit'
 import { RedisStore } from 'rate-limit-redis'
 import { createClient } from 'redis'
 
+import { db } from '../../db/index.js'
+import { usersTable } from '../../db/schema.js'
 import { ApiError } from '../../utils/api-error.js'
 import { logger } from '../../utils/logger.js'
 import { emailModel } from '../auth/models.js'
+import { isMarkOf, readBrowserCookie } from '../auth/utils/known-browser.js'
 
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
+
+// for the two routes that only send a mail: when a count for the email refuses, one has normally just gone out, and its
+// link may still work. the same words whether or not there is an account. the website shows them (lib/validation.ts)
+const USE_THE_NEWEST_EMAIL = 'Too many requests. Use the newest email we sent, or try again later'
 
 // with REDIS_URL every instance shares one count; without it each process counts on its own, which is fine for local development.
 // disableOfflineQueue: while redis is unreachable a command fails at once instead of waiting in a queue, so the limiter's
@@ -44,39 +52,62 @@ function createStore(name: string): Store | undefined {
   if(!redisClient) {
     return undefined
   }
-  return new RedisStore({
+  const store = new RedisStore({
     sendCommand: (...args: string[]) => redisClient.sendCommand(args),
     prefix: `rl:${name}:`,
   })
+  // the library gives a count back once the response has gone, and catches nothing there: redis dropping at that moment
+  // would be an unhandled rejection, which ends the process. the count then stays used until its window ends
+  const giveBack = store.decrement.bind(store)
+  store.decrement = (key: string) => giveBack(key).catch((error) => logger.error({err: error, limiter: name}, 'rate limit count not given back'))
+  return store
 }
 
 type LimiterOptions = {
   name: string
   windowMs: number
   limit: number
-  key?: (req: Request, res: Response) => string
+  key?: (req: Request, res: Response) => string | Promise<string>
   // count only failed requests, so a user who gets their password right isn't slowed down by earlier typos. asking for, or
   // refusing, a second-factor code isn't a wrong password either: those are counted in the database (auth/utils/second-factor.ts)
   failuresOnly?: boolean
   // count only successful requests, for a key a stranger can name (a public app's client_id): their failures can't use it up
   successesOnly?: boolean
+  // requests this limiter leaves alone, because another one counts them
+  skip?: (req: Request) => boolean | Promise<boolean>
+  // what the 429 says
+  message?: string
+  // for a count that comes after another for the same email: the limiters before it give back what it refuses, so only
+  // requests it lets through use up the earlier count
+  refusalIsFree?: boolean
+  // count every request except one a later count for the same email refused: one that fails or is hung up on stays counted
+  givesBackLaterRefusals?: boolean
 }
 
-function createRateLimiter({name, windowMs, limit, key, failuresOnly = false, successesOnly = false}: LimiterOptions) {
+function createRateLimiter({name, windowMs, limit, key, failuresOnly = false, successesOnly = false, skip, message = 'Too many requests, please try again later', refusalIsFree = false, givesBackLaterRefusals = false}: LimiterOptions) {
   const store = createStore(name)
   const options: Partial<Options> = {
     windowMs,
     limit,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
-    skipSuccessfulRequests: failuresOnly,
-    requestWasSuccessful: (_req, res) => res.statusCode < 400 || res.locals.passwordAccepted === true,
+    skipSuccessfulRequests: failuresOnly || givesBackLaterRefusals,
+    // what gives a count back (or, with successesOnly, keeps it)
+    requestWasSuccessful: (_req, res) => res.locals.refusedByLaterCount === true || (!givesBackLaterRefusals && (res.statusCode < 400 || res.locals.passwordAccepted === true)),
     skipFailedRequests: successesOnly,
     // if Redis is down, let requests through rather than take sign in down with it; the error is still logged
     passOnStoreError: true,
     // the same 429 for every key, so a per-email limit doesn't reveal whether the email has an account
-    handler: (_req, _res, next) => next(new ApiError(429, 'Too many requests, please try again later')),
+    handler: (_req, res, next) => {
+      if(refusalIsFree) {
+        res.locals.refusedByLaterCount = true
+      }
+      next(new ApiError(429, message))
+    },
     keyGenerator: key ?? ipKey,
+  }
+  if(skip) {
+    options.skip = skip
   }
   if(store) {
     options.store = store
@@ -95,6 +126,48 @@ function ipKey(req: Request) {
 function emailKey(req: Request) {
   const parsed = emailModel.safeParse(req.body?.email)
   return parsed.success ? `email:${parsed.data}` : ipKey(req)
+}
+
+// one address asking about one email, so each address has a count of its own
+function emailFromKey(req: Request) {
+  const parsed = emailModel.safeParse(req.body?.email)
+  return parsed.success ? `email:${parsed.data}|${ipKey(req)}` : ipKey(req)
+}
+
+// the id in this browser's cookie, when the browser is known to the account being signed in to: the cookie was issued for
+// this email, and for the password the account has now. the cookie is checked first, so without a good one nothing is read
+async function findKnownBrowser(req: Request) {
+  const parsed = emailModel.safeParse(req.body?.email)
+  if(!parsed.success) {
+    return null
+  }
+  const cookie = readBrowserCookie(req, parsed.data)
+  if(!cookie) {
+    return null
+  }
+  const [account] = await db.select({password: usersTable.password}).from(usersTable).where(eq(usersTable.email, parsed.data))
+  return account?.password && isMarkOf(cookie.passwordMark, account.password) ? cookie.id : null
+}
+
+// several limiters of one request ask, and the account is read once
+const knownBrowsers = new WeakMap<Request, Promise<string | null>>()
+
+function knownBrowser(req: Request) {
+  let found = knownBrowsers.get(req)
+  if(!found) {
+    found = findKnownBrowser(req)
+    knownBrowsers.set(req, found)
+  }
+  return found
+}
+
+const isKnownBrowser = async (req: Request) => await knownBrowser(req) !== null
+const isNewBrowser = async (req: Request) => await knownBrowser(req) === null
+
+// a known browser is counted by itself, wherever it is
+async function browserOrEmailFromKey(req: Request) {
+  const id = await knownBrowser(req)
+  return id ? `browser:${id}` : emailFromKey(req)
 }
 
 // runs after authenticateToken, so the user is known
@@ -139,14 +212,23 @@ function clientOrPersonKey(req: Request, res: Response) {
 // a rejected request costs a redis round trip instead of a bcrypt hash, which is what keeps a flood from starving real users
 export const rateLimits = {
   signinPerIp: createRateLimiter({name: 'signin-ip', windowMs: 15 * MINUTE, limit: 100}),
-  signinPerEmail: createRateLimiter({name: 'signin-email', windowMs: 15 * MINUTE, limit: 5, key: emailKey, failuresOnly: true}),
+  // wrong passwords are counted so that the owner keeps a count of their own. first one address (or one browser known to
+  // the account) by itself; then, for one email, all other browsers together, and apart from them all the known ones
+  // together. a browser is known only while its cookie matches the account's current password
+  signinPerEmailFrom: createRateLimiter({name: 'signin-email-from', windowMs: 15 * MINUTE, limit: 5, key: browserOrEmailFromKey, failuresOnly: true}),
+  signinPerEmail: createRateLimiter({name: 'signin-email', windowMs: 15 * MINUTE, limit: 20, key: emailKey, failuresOnly: true, skip: isKnownBrowser, refusalIsFree: true}),
+  signinPerEmailKnown: createRateLimiter({name: 'signin-email-known', windowMs: 15 * MINUTE, limit: 20, key: emailKey, failuresOnly: true, skip: isNewBrowser, refusalIsFree: true}),
   signupPerIp: createRateLimiter({name: 'signup-ip', windowMs: HOUR, limit: 10}),
-  // sign-up mails the address it's given, so without this one inbox could be flooded from many IPs
-  signupPerEmail: createRateLimiter({name: 'signup-email', windowMs: HOUR, limit: 5, key: emailKey}),
+  // sign-up's mails have a cooldown in the database, so one count per address and email is enough
+  signupPerEmailFrom: createRateLimiter({name: 'signup-email-from', windowMs: HOUR, limit: 5, key: emailFromKey}),
+  // these two send a mail to the address they're given: one count per address and email, which every request uses up
+  // except one the next count refused, then one per email, so many addresses together can't flood an inbox
   resendVerificationPerIp: createRateLimiter({name: 'resend-verification-ip', windowMs: HOUR, limit: 10}),
-  resendVerificationPerEmail: createRateLimiter({name: 'resend-verification-email', windowMs: HOUR, limit: 3, key: emailKey}),
+  resendVerificationPerEmailFrom: createRateLimiter({name: 'resend-verification-email-from', windowMs: HOUR, limit: 3, key: emailFromKey, givesBackLaterRefusals: true, message: USE_THE_NEWEST_EMAIL}),
+  resendVerificationPerEmail: createRateLimiter({name: 'resend-verification-email-15m', windowMs: 15 * MINUTE, limit: 3, key: emailKey, message: USE_THE_NEWEST_EMAIL, refusalIsFree: true}),
   forgotPasswordPerIp: createRateLimiter({name: 'forgot-ip', windowMs: HOUR, limit: 10}),
-  forgotPasswordPerEmail: createRateLimiter({name: 'forgot-email', windowMs: HOUR, limit: 3, key: emailKey}),
+  forgotPasswordPerEmailFrom: createRateLimiter({name: 'forgot-email-from', windowMs: HOUR, limit: 3, key: emailFromKey, givesBackLaterRefusals: true, message: USE_THE_NEWEST_EMAIL}),
+  forgotPasswordPerEmail: createRateLimiter({name: 'forgot-email-15m', windowMs: 15 * MINUTE, limit: 3, key: emailKey, message: USE_THE_NEWEST_EMAIL, refusalIsFree: true}),
   verifyEmailPerIp: createRateLimiter({name: 'verify-ip', windowMs: 15 * MINUTE, limit: 20}),
   resetPasswordPerIp: createRateLimiter({name: 'reset-ip', windowMs: 15 * MINUTE, limit: 20}),
   refreshPerIp: createRateLimiter({name: 'refresh-ip', windowMs: MINUTE, limit: 60}),

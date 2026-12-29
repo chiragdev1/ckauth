@@ -66,6 +66,10 @@ export const sessionsTable = pgTable("sessions", {
   // sha256 of the refresh token, never the token itself
   refreshTokenHash: varchar('refresh_token_hash', {length: 64}).notNull().unique(),
 
+  // the hash the current one replaced at the last renewal, so a request that lost that race by a moment isn't taken for a
+  // copied token (sessions.ts). null until the first renewal
+  previousRefreshTokenHash: varchar('previous_refresh_token_hash', {length: 64}),
+
   // shown in the device list, so people can recognise a session that isn't theirs; cut to the column length
   userAgent: varchar('user_agent', {length: 512}),
   ipAddress: varchar('ip_address', {length: 45}),

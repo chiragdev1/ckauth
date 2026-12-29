@@ -76,6 +76,10 @@ export async function sendNewSignInMail(to: string, firstName: string, device: s
   return await sendMail(to, emails.newSignIn(firstName, device, ipAddress, devicesUrl, resetUrl))
 }
 
+export async function sendSessionReuseMail(to: string, firstName: string, device: string, ipAddress: string | null, resetUrl: string) {
+  return await sendMail(to, emails.sessionReuse(firstName, device, ipAddress, resetUrl))
+}
+
 export async function sendPasswordChangedMail(to: string, firstName: string, how: 'changed' | 'reset', resetUrl: string, appsDisconnected: number) {
   return await sendMail(to, emails.passwordChanged(firstName, how, resetUrl, appsDisconnected))
 }

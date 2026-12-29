@@ -12,6 +12,7 @@ import { withAuditMaintenance } from '../src/app/auth/utils/audit.js'
 import { db } from '../src/db/index.js'
 import { auditEventsTable, oauthClientsTable, oauthCodesTable, oauthConsentsTable, oauthRefreshTokensTable, oauthRequestsTable, oauthSubjectsTable, referralVisitsTable, sessionsTable, usersTable, userTotpTable } from '../src/db/schema.js'
 import { outbox } from '../src/utils/mail.js'
+import { settled } from '../src/utils/background.js'
 import { createTotpSecret, stepAt, totpCode } from '../src/app/auth/utils/totp.js'
 import { loadTotpKey, sealTotpSecret } from '../src/app/auth/utils/totp-secret.js'
 import type { UserRole } from '../src/app/auth/utils/constants.js'
@@ -36,6 +37,8 @@ export async function startApp() {
 // a fresh slate for every test: no users, no mails. every table is named, and no CASCADE on purpose: if the database
 // holds tables this schema doesn't know (someone else's test database), postgres refuses instead of emptying them
 export async function resetDatabase() {
+  // nothing left over from the last test may write into this one
+  await settled()
   // the activity log refuses a truncate unless the transaction opts in (withAuditMaintenance)
   // postgres refuses to truncate a table others reference unless they're in the same statement, so a new table with a
   // foreign key to users (or to oauth_clients) must be added here
@@ -104,7 +107,10 @@ export class Client {
       }
     }
 
-    return {status: response.status, body: await response.json().catch(() => null), setCookies, headers: response.headers}
+    const answer = {status: response.status, body: await response.json().catch(() => null), setCookies, headers: response.headers}
+    // some work carries on after the answer (utils/background.ts): without waiting, "no mail" would pass before it was sent
+    await settled()
+    return answer
   }
 
   get(path: string) {
