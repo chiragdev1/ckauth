@@ -12,7 +12,7 @@ Nothing is ticked from memory: a row is done only when its proof can be opened. 
 
 | # | Must be true before the switch | State | What's left, and the proof |
 |---|---|---|---|
-| B1 | Every blocker gate passes on the exact commit being deployed | **Not built** (P6), **owner does it** (P5), **needs staging** (P12) | P5: CKAuth signs with ES256 only, so the owner accepts that or has RS256 added. P6: ordinary sign-in against the ASVS security checklist, chapters 6 and 7. P12: the drills. [The gates](OIDC-PROOF.md#the-gates). A green `proof.yml` run isn't enough |
+| B1 | Every blocker gate passes on the exact commit being deployed | **Not built** (P6), **needs a run** (P5), **needs staging** (P12) | P5: RS256 was added on 29 Dec 2026, so "Config OP" is expected to pass. Confirm it in a new conformance run. P6: ordinary sign-in against the ASVS security checklist, chapters 6 and 7. P12: the drills. [The gates](OIDC-PROOF.md#the-gates). A green `proof.yml` run isn't enough |
 | B2 | The owner's accounts have a strong second factor: inbox, domain registrar, GitHub, hosting panel, mail, backups. Branch protection is on | **Owner does it** | The owner confirms this privately before the switch |
 | B3 | The signing key and the encryption key have an offline copy, and neither matches staging's | **Owner does it**, **needs staging** | The owner confirms this privately before the switch. [Making the keys](DEPLOYMENT.md#step-6-create-the-settings-files-on-the-vps) |
 | B4 | The Privacy Policy and Terms say what each scope shares, name every registered app, how to disconnect, that apps keep what they received, and how long things are kept, with a new date | **Owner does it** | [The wording](#privacy-policy-and-terms) is written, not applied: it goes in when an app is about to be registered |
@@ -21,7 +21,7 @@ Nothing is ticked from memory: a row is done only when its proof can be opened. 
 | B7 | Alerts, each seen to fire | **Owner does it** | [The conditions](#alerts) are written. They're set up in the separate monitoring repository. The owner confirms this privately before the switch |
 | B8 | Runbooks, each practised once | **Needs staging** | Written, none practised: [when something goes wrong](DEPLOYMENT.md#sign-in-with-ckauth-when-something-goes-wrong) |
 | B9 | The restore runbook also takes back what a backup brings back | **Needs staging** | [Restoring a backup](DEPLOYMENT.md#restoring-a-backup). Its SQL is tested on a test database ([after-restore.test.ts](../test/after-restore.test.ts)); the drill on a real server isn't done |
-| B10 | The four big decisions have been looked at again | **Owner does it** | [The decisions](specs/README.md#the-four-big-decisions). G1 is open again (RS256) |
+| B10 | The four big decisions have been looked at again | **Owner does it** | [The decisions](specs/README.md#the-four-big-decisions) |
 | B11 | A deploy can't go backwards by accident | **Owner does it** (built) | Built, with [its tests](../scripts/checks/deploy-direction.test.js) ([how it decides](specs/08-launch.md#b11-a-deploy-cant-go-backwards)). It counts once it's seen working on the first deploy after it merges. Never re-run a run from before it |
 
 ## Privacy Policy and Terms
@@ -72,7 +72,7 @@ The API writes one JSON line per event, with a `level`, a fixed message `msg` an
 | A token was used twice (it was probably copied) | any 1 line | `msg` is `oauth token reuse detected` ([revoke.ts](../src/app/oauth/revoke.ts)) | redeem the same sign-in code twice |
 | An app's secret is wrong, or being guessed (`invalid_client`) | 20 in 5 minutes | `route` is `/oauth/token` or `/oauth/revoke`, `status` 401 | send 20 token requests with a wrong secret |
 | Server errors at `/oauth/` | 3 in 5 minutes | `level` is `error` and `route` starts `/oauth/`. Not only status 500: a fault at `/oauth/authorize` answers with a redirect (302) | stop the database for a moment and try to sign in |
-| The signing key can't be used | any 1 line | `msg` starts `oidc keys unusable` ([keys.ts](../src/app/oidc/keys.ts)), written once when the API starts | set `OIDC_SIGNING_KEY` to nonsense and restart |
+| The signing key can't be used | any 1 line | `msg` starts `oidc keys unusable` ([keys.ts](../src/app/oidc/keys.ts)), written once when the API starts | set `OIDC_SIGNING_KEY` or `OIDC_RSA_SIGNING_KEY` to nonsense and restart |
 | A limit is being hit (`429`, too many requests) | 5 in 15 minutes | `route` starts `/oauth/`, `status` 429 | send 55 token requests with a wrong secret from one address |
 | The key list can't be reached from outside | 2 checks in a row, 5 minutes apart | `https://ckauth.chiragdev.com/.well-known/jwks.json` doesn't answer 200 with a `keys` list. Watch it only while the feature is on | switch the feature off on staging (watching staging's address) |
 | An admin's code is locked | any 1 line | `msg` is `mfa locked` ([second-factor.ts](../src/app/auth/utils/second-factor.ts)) | type five wrong codes |
@@ -111,12 +111,13 @@ First: the policy above is live and names the demo app, and an admin has a secon
 
 ```bash
 cd /opt/ckauth
-grep -c '^OIDC_SIGNING_KEY=.' api.env        # 1. 0 means there's no key: make one first (Step 6 of the setup)
+grep -c '^OIDC_SIGNING_KEY=.' api.env        # 1. 0 means there's no ES256 key: make one first (Step 6 of the setup)
+grep -c '^OIDC_RSA_SIGNING_KEY=.' api.env    # 1. 0 means there's no RSA key: the same
 sed -i 's/^OIDC_ENABLED=.*/OIDC_ENABLED=true/' api.env
 grep -c '^OIDC_ENABLED=true$' api.env        # 1. if 0: echo 'OIDC_ENABLED=true' >> api.env
 docker compose up -d api
 docker compose logs api | grep 'oidc keys unusable'      # prints nothing
-docker exec ckauth-api-1 node -e "fetch('http://localhost:8080/.well-known/jwks.json').then(r => r.json()).then(b => console.log(b.keys ? b.keys.map(k => k.kid) : b))"      # one ID
+docker exec ckauth-api-1 node -e "fetch('http://localhost:8080/.well-known/jwks.json').then(r => r.json()).then(b => console.log(b.keys ? b.keys.map(k => k.alg + ' ' + k.kid) : b))"      # two keys: RS256, then ES256
 ```
 
 💻 `node scripts/check-live-headers.js https://ckauth.chiragdev.com` now says the feature is on. Then register **only the demo app** on `/admin/apps`, and try sign-in, refresh, disconnect and sign-out from outside. No announcement.

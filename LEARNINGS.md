@@ -126,6 +126,9 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 
 ## Config & tooling
 
+- **A key that loads isn't always a key that works.** An RSA private key with one bit wrong imported without an error, and signed ID tokens nobody could check.
+  → Each signing key now signs once and is checked with its own public half as it loads.
+  **Rule:** prove a key or credential by using it once at startup, not by parsing it.
 - **`toISOString()` gave the wrong date.** The docs-page schedule used it for "today", which is UTC, so late evenings counted as tomorrow.
   → Dates are built from local parts.
   **Rule:** for a date a person reads, use local time; `toISOString()` is UTC.

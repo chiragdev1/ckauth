@@ -24,6 +24,8 @@ Turn `OIDC_ENABLED` on in production, safely and reversibly, with words that mat
 | B10 | The four decisions in the [index](README.md#the-four-big-decisions) have been looked at again and still hold |
 | B11 | **A deploy can't go backwards by accident.** Re-running an old deploy is refused when a newer one of the same service is live; a deliberate rollback still works. Until then: approve in order, and never re-run an old one |
 
+> **Replaced by [spec 09](09-rs256.md)** (29 Dec 2026): RS256 was added. The current state of B1 is in [OIDC-LAUNCH.md](../OIDC-LAUNCH.md).
+
 ## The steps
 
 | Step | What | Go on when | Go back if |

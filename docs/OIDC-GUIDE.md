@@ -6,7 +6,7 @@ This guide is for a developer adding a "Sign in with CKAuth" button to their own
 
 It uses **OpenID Connect** (OIDC), the open standard behind "Sign in with Google". So you don't need a CKAuth library: use an ordinary OIDC library for your language.
 
-**Read one thing first:** CKAuth signs ID tokens with **ES256 only**. A library that accepts only **RS256** (an older signature) can't use CKAuth. See [the settings every app needs](#the-settings-every-app-needs).
+**ID token signatures:** each app has one setting at CKAuth, **RS256** (an RSA signature, the default for a new app, and what most libraries expect) or **ES256** (an elliptic-curve signature). Your library and CKAuth must agree. See [the settings every app needs](#the-settings-every-app-needs).
 
 ## Contents
 
@@ -82,30 +82,34 @@ You get a **client ID** (public). A confidential app also gets a **client secret
 | Issuer | `https://ckauth.chiragdev.com` |
 | Discovery document (the list of every address and option) | `https://ckauth.chiragdev.com/.well-known/openid-configuration` |
 | Flow | Authorization code (`response_type=code`) with PKCE, method `S256`. Required of every app, confidential ones too |
-| ID token signature | **`ES256`** |
+| ID token signature | **`RS256`** by default, or **`ES256`**: whichever your app is set to at CKAuth |
 | How a confidential app proves itself | `client_secret_basic`: the secret goes in the `Authorization` header. A secret in the request body is refused |
 | How a public app proves itself | `none`: it sends `client_id` only |
 | Scopes | `openid profile email offline_access`, or fewer |
 
-### `openid-client` version 6 (Node.js)
+### Which algorithm to pick
 
-Two defaults matter:
+Keep **RS256** unless you have a reason not to: most libraries then need no setting. Pick **ES256** if your app is already set to accept only ES256, or you want shorter tokens. The admin chooses it when registering your app, and can change it later. A change applies from the next sign-in or refresh, so change your app at the same time.
+
+An app registered before 29 Dec 2026 is on **ES256**, and keeps working with the ES256 setting it already has.
+
+### `openid-client` version 6 (Node.js)
 
 ```js
 const config = await client.discovery(
   new URL('https://ckauth.chiragdev.com'),
   clientId,
-  {id_token_signed_response_alg: 'ES256'},   // accept nothing else
+  {id_token_signed_response_alg: 'RS256'},   // accept nothing else: your app's setting at CKAuth
   client.ClientSecretBasic(clientSecret),    // a public app: client.None()
 )
 ```
 
 - **Pass `ClientSecretBasic` yourself.** If you pass the secret alone, version 6 sends it in the body, and CKAuth refuses it with `invalid_request`.
-- Version 6 would accept `ES256` without the setting, because it reads it from the discovery document. Setting it means a changed document can't change what you accept.
+- Without the algorithm setting, version 6 accepts whatever the discovery document lists. Setting it means a changed document can't change what you accept.
 
 ### `openid-client` version 5
 
-Its default expects `RS256`, so you **must** set the algorithm:
+Its default is `RS256`, so an RS256 app needs no algorithm setting. An ES256 app **must** set it:
 
 ```js
 const { Issuer } = require('openid-client')
@@ -116,7 +120,7 @@ const ckauth = new issuer.Client({
   client_secret: clientSecret,
   redirect_uris: ['https://shop.example/callback'],
   response_types: ['code'],
-  id_token_signed_response_alg: 'ES256',      // without this: "unexpected JWT alg received"
+  // an ES256 app only: id_token_signed_response_alg: 'ES256',
   // a public app: leave out client_secret, and add token_endpoint_auth_method: 'none'
 })
 ```
@@ -125,7 +129,7 @@ Version 5 already uses `client_secret_basic`.
 
 ### Any other library
 
-Look for a setting named like "ID token signed response algorithm" and set it to `ES256`. If the library can only check `RS256`, it can't be used with CKAuth.
+Most need no setting for an RS256 app. For an ES256 app, look for a setting named like "ID token signed response algorithm" and set it to `ES256`.
 
 ## Quickstart: an app with a server
 
@@ -148,7 +152,7 @@ const SECURE = ORIGIN.startsWith('https://') ? '; Secure' : ''
 const config = await client.discovery(
   new URL(process.env.CKAUTH_ISSUER ?? 'https://ckauth.chiragdev.com'),
   process.env.CKAUTH_CLIENT_ID,
-  { id_token_signed_response_alg: 'ES256' },
+  { id_token_signed_response_alg: 'RS256' }, // your app's setting at CKAuth
   client.ClientSecretBasic(process.env.CKAUTH_CLIENT_SECRET),
   // also check the ID token's signature against CKAuth's public keys
   { execute: [client.enableNonRepudiationChecks] },
@@ -261,7 +265,7 @@ const redirectUri = `${location.origin}/callback`
 
 const config = await client.discovery(
   new URL(ISSUER), CLIENT_ID,
-  { id_token_signed_response_alg: 'ES256' },
+  { id_token_signed_response_alg: 'RS256' }, // your app's setting at CKAuth
   client.None(), // a public app has no secret
   { execute: [client.enableNonRepudiationChecks] },
 )
@@ -388,7 +392,7 @@ await revoke(config, { tokenToRevoke: renewed.refreshToken, sendClientId: true }
 
 - Keep tokens in the iOS Keychain or the Android Keystore.
 - Read the person's profile with `GET https://ckauth.chiragdev.com/oauth/userinfo` and `Authorization: Bearer <access token>`.
-- Check that your library verifies the [ID token](#check-the-id-token) and accepts `ES256`.
+- Check that your library verifies the [ID token](#check-the-id-token) and accepts your app's algorithm (`RS256` or `ES256`).
 - If your **own server** has to know who signed in, see below.
 - People are asked to allow your app **every time they sign in** (see [below](#other-things-that-behave-differently)). Use `offline_access` so they sign in rarely.
 
@@ -412,7 +416,7 @@ The ID token is a **JWT** (JSON Web Token): signed JSON. A good library does the
 
 | Check | Rule |
 |---|---|
-| Signature | `ES256`, with the key from `https://ckauth.chiragdev.com/.well-known/jwks.json` whose `kid` (key ID) matches the token's header. Refuse every other algorithm, `none` included |
+| Signature | Your app's algorithm (`RS256` or `ES256`), with the key from `https://ckauth.chiragdev.com/.well-known/jwks.json` whose `kid` (key ID) matches the token's header. Refuse every other algorithm, `none` included |
 | `typ` (header) | `JWT` |
 | `iss` | Exactly `https://ckauth.chiragdev.com` |
 | `aud` | Your client ID |
@@ -509,7 +513,7 @@ Step 3 shows a page that asks the person. They may choose to stay signed in to C
 - **`id_token_hint`** is read only with `prompt=none`. Without it the person may pick another account, so compare `sub` yourself.
 - **The signed-in person may not be the one you expect.** Always go by the `sub` in the answer.
 - Not supported: the implicit and hybrid flows, `response_mode` other than `query`, request objects (`request`, `request_uri`), self-registration, and the `claims` parameter (ignored).
-- CKAuth isn't certified and doesn't fully conform to OpenID Connect: it has no `RS256` ([details](OIDC-PROOF.md#p5-conformance)).
+- CKAuth isn't certified: it requires PKCE of every app and refuses a client secret in the request body ([details](OIDC-PROOF.md#p5-conformance)).
 
 ## Limits
 
@@ -600,13 +604,13 @@ The same JSON, plus a `WWW-Authenticate: Bearer …` header.
 |---|---|
 | `404` on every address | Sign in with CKAuth is switched off. It is off today |
 | `503` from `/.well-known/jwks.json` | CKAuth's signing keys are unusable. Try again later |
-| "unexpected JWT alg" (or similar) in your library | It expects `RS256`: [set `ES256`](#the-settings-every-app-needs) |
+| "unexpected JWT alg" (or similar) in your library | It expects a different algorithm from your app's setting at CKAuth: [make the two agree](#the-settings-every-app-needs) |
 | "issuer mismatch" in your library | The issuer must be exactly `https://ckauth.chiragdev.com`, with no trailing slash |
 | A "CORS error" in the browser | The page's origin isn't one your app registered |
 
 ## Before you go live
 
-- [ ] ID tokens are accepted with `ES256` only.
+- [ ] ID tokens are accepted with your app's one algorithm (`RS256` or `ES256`) only.
 - [ ] `state`, `nonce` and the PKCE verifier are new for each sign-in, and tied to the browser that started it.
 - [ ] Accounts are keyed on `iss` + `sub`, and `sub` is compared on every answer.
 - [ ] Refreshes run one at a time per session, and the new token is saved at once.

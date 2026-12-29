@@ -809,7 +809,7 @@ The discovery document (OpenID Connect Discovery 1.0): a client library needs on
   "response_types_supported": ["code"],
   "code_challenge_methods_supported": ["S256"],
   "subject_types_supported": ["pairwise"],
-  "id_token_signing_alg_values_supported": ["ES256"]
+  "id_token_signing_alg_values_supported": ["RS256", "ES256"]
 }
 ```
 
@@ -817,19 +817,22 @@ The discovery document (OpenID Connect Discovery 1.0): a client library needs on
 
 ### `GET /.well-known/jwks.json`
 
-The JWKS (JSON Web Key Set, RFC 7517): the public half of every key a valid CKAuth token can be signed with. Each key's `kid` (key ID) is its RFC 7638 thumbprint. Usually there's one; while CKAuth changes its signing key there are more, the one that signs first. **Pick the key by the token's `kid`, never by its position,** and fetch the list again when you meet a `kid` you don't know. Client libraries do both.
+The JWKS (JSON Web Key Set, RFC 7517): the public half of every key a valid CKAuth token can be signed with. Each key's `kid` (key ID) is its RFC 7638 thumbprint, and `alg` names the one algorithm it signs with. Usually there are two signing keys: **RS256** (RSA) first, then **ES256** (elliptic curves). While CKAuth changes a key there are more, listed after those two. **Pick the key by the token's `kid`, never by its position,** and fetch the list again when you meet a `kid` you don't know. Client libraries do both.
 
 **Response: `200`**
 
 ```json
-{ "keys": [{ "kty": "EC", "crv": "P-256", "x": "…", "y": "…", "kid": "…", "alg": "ES256", "use": "sig" }] }
+{ "keys": [
+  { "kty": "RSA", "n": "…", "e": "AQAB", "kid": "…", "alg": "RS256", "use": "sig" },
+  { "kty": "EC", "crv": "P-256", "x": "…", "y": "…", "kid": "…", "alg": "ES256", "use": "sig" }
+] }
 ```
 
 **Errors**
 
 | Status | When |
 |---|---|
-| `503` | The server's keys are unusable (`Sign in with CKAuth is not available right now`): `OIDC_SIGNING_KEY` is missing or isn't an ES256 (P-256) private key in PKCS #8 PEM format, or `OIDC_EXTRA_PUBLIC_KEYS` has a mistake. The reason is in the API's log, once, at start (`oidc keys unusable`), never in the answer. Keys are read once per process, so fix `/opt/ckauth/api.env` and run `docker compose up -d api`. |
+| `503` | The server's keys are unusable (`Sign in with CKAuth is not available right now`): `OIDC_SIGNING_KEY` is missing or isn't an ES256 (P-256) private key in PKCS #8 PEM format, `OIDC_RSA_SIGNING_KEY` is missing or isn't an RSA private key of 2048 to 4096 bits with exponent 65537 in the same format, or `OIDC_EXTRA_PUBLIC_KEYS` has a mistake. Both keys are needed: with either unusable, all of Sign in with CKAuth answers `503`, and the rest of CKAuth works. The reason is in the API's log, once, at start (`oidc keys unusable`), never in the answer. Keys are read once per process, so fix `/opt/ckauth/api.env` and run `docker compose up -d api`. |
 
 ### `GET /oauth/authorize`
 
@@ -1004,8 +1007,8 @@ Every refresh **rotates** the token: the old one is used up, and the answer carr
 }
 ```
 
-- **`id_token`**: a JWT (`typ: JWT`, ES256, the JWKS's `kid`), valid 5 minutes, for this app (`aud` = its `client_id`). Claims: `iss`, `sub` (the pairwise ID: the same for every app on one host, different across hosts, never the internal user ID), `aud`, `iat`, `exp`, `auth_time` (when the person last typed their password), `nonce` (if `/authorize` had one; not on a refresh), plus `name` with `profile`, and `email` and `email_verified: true` with `email`. Check it as [OIDC.md](OIDC.md#the-id-token) describes.
-- **`access_token`**: **treat it as a meaningless string**: store it, send it back to CKAuth, and don't read what's inside, because its format may change without notice. Who signed in is in the `id_token`, and the profile comes from [`/oauth/userinfo`](#get-oauthuserinfo). Today it's a JWT in the RFC 9068 format (`typ: at+jwt`), valid 10 minutes, `aud` = the issuer, with `client_id`, `scope`, a unique `jti` and `gid` (the random ID of the consent it came from; an app can ignore it). It carries no profile data. The two `typ` headers differ, so neither token passes as the other.
+- **`id_token`**: a JWT (`typ: JWT`, signed with the app's `idTokenAlg`, `RS256` or `ES256`, as set at the moment of this answer; the header's `kid` names a key in the JWKS), valid 5 minutes, for this app (`aud` = its `client_id`). Claims: `iss`, `sub` (the pairwise ID: the same for every app on one host, different across hosts, never the internal user ID), `aud`, `iat`, `exp`, `auth_time` (when the person last typed their password), `nonce` (if `/authorize` had one; not on a refresh), plus `name` with `profile`, and `email` and `email_verified: true` with `email`. Check it as [OIDC.md](OIDC.md#the-id-token) describes.
+- **`access_token`**: **treat it as a meaningless string**: store it, send it back to CKAuth, and don't read what's inside, because its format may change without notice. Who signed in is in the `id_token`, and the profile comes from [`/oauth/userinfo`](#get-oauthuserinfo). Today it's a JWT in the RFC 9068 format (`typ: at+jwt`), always signed with ES256 whatever the app's `idTokenAlg`, valid 10 minutes, `aud` = the issuer, with `client_id`, `scope`, a unique `jti` and `gid` (the random ID of the consent it came from; an app can ignore it). It carries no profile data. The two `typ` headers differ, so neither token passes as the other.
 - **`refresh_token`**: a random value, stored only as its SHA-256 hash. Only when `offline_access` was granted.
 - **`scope`**: what the tokens cover, space-separated.
 
@@ -1299,8 +1302,8 @@ The log is **append-only**: the database refuses to edit any event, and refuses 
 | `user_invited` | `POST /admin/users` | the admin → the new account | |
 | `user_deleted` | `DELETE /admin/users/:id`, or `manage-users delete` on the server | the admin (none from the server) → the account | `email`, kept since the account is gone |
 | `role_changed` | `manage-users role` on the server | none → the account | `role`; `secondFactorRemoved`: `true` when making an admin an ordinary user also removed their second factor |
-| `app_registered` | `POST /admin/apps` | the admin → none | `clientId`, `name`, `type`, `scopes`, `redirectUrisAdded`, `postLogoutRedirectUrisAdded` |
-| `app_updated` | `PATCH /admin/apps/:id` that changed something | the admin → none | `clientId`, `name`, and only what changed: `previousName`, `redirectUrisAdded`/`Removed`, `postLogoutRedirectUrisAdded`/`Removed`, `scopesAdded`/`Removed`. Lists are space-separated. The addresses are kept because an extra one is what an investigation would look for |
+| `app_registered` | `POST /admin/apps` | the admin → none | `clientId`, `name`, `type`, `scopes`, `idTokenAlg`, `redirectUrisAdded`, `postLogoutRedirectUrisAdded` |
+| `app_updated` | `PATCH /admin/apps/:id` that changed something | the admin → none | `clientId`, `name`, and only what changed: `previousName`, `redirectUrisAdded`/`Removed`, `postLogoutRedirectUrisAdded`/`Removed`, `scopesAdded`/`Removed`, `idTokenAlg` with `previousIdTokenAlg`. Lists are space-separated. The addresses are kept because an extra one is what an investigation would look for |
 | `app_secret_rotated` | `POST /admin/apps/:id/secret` | the admin → none | `clientId`, `name`, `overlapHours`; never the secret |
 | `app_disabled` / `app_enabled` | an app was switched off / on. Switching off one that is off records nothing | the admin → none | `clientId`, `name` |
 | `consent_granted` | `POST /oauth/requests/:id/consent` with `allow: true` that let an app see more than before (a first consent, or new scopes). Allowing scopes already allowed records nothing | the user → themselves | `clientId`: the app; `scopes`: everything the app may now see, space-separated |
@@ -1434,7 +1437,7 @@ The sites and apps that may use [Sign in with CKAuth](#sign-in-with-ckauth-beta)
   "clientId": "3f0c8a52-…", "name": "Corner Shop", "type": "confidential", "status": "active",
   "kind": "web", "host": "shop.example",
   "redirectUris": ["https://shop.example/callback"], "postLogoutRedirectUris": ["https://shop.example/"],
-  "allowedOrigins": [], "scopes": ["openid", "profile", "email"],
+  "allowedOrigins": [], "scopes": ["openid", "profile", "email"], "idTokenAlg": "RS256",
   "createdAt": "2026-12-27T10:00:00.000Z", "updatedAt": null, "version": "2026-12-27T10:00:00.000Z",
   "people": 12, "previousSecretEndsAt": null
 }
@@ -1444,6 +1447,7 @@ The sites and apps that may use [Sign in with CKAuth](#sign-in-with-ckauth-beta)
 |---|---|
 | `type` | `confidential`: has a server that can keep a secret. `public`: runs in a browser, on a phone or on a computer, so it has no secret. It can't be changed later, and it decides how `/oauth/token` counts the app (see [Rate limits](#rate-limits)). |
 | `kind`, `host` | As in [`GET /auth/apps`](#get-authapps). |
+| `idTokenAlg` | `RS256` or `ES256`: how this app's ID tokens are signed. The app's library must accept the same one. Apps registered before 29 Dec 2026 have `ES256`. |
 | `allowedOrigins` | The pages that may call `/oauth/token` from a browser. CKAuth works them out from a public app's redirect addresses: every `https` origin, and every `http://127.0.0.1` with a port. |
 | `people` | How many people allow the app. Never who. |
 | `previousSecretEndsAt` | Until when the secret before the last renewal still works, or `null`. |
@@ -1469,6 +1473,7 @@ One app. `404 App not found` if there is none.
 | `redirectUris` | string[] | 1 to 10. See below. |
 | `postLogoutRedirectUris` | string[] | Optional, at most 10, on the same host or scheme as the redirect addresses. |
 | `scopes` | string[] | `openid` and any of `profile`, `email`, `offline_access`. |
+| `idTokenAlg` | string | Optional: `RS256` or `ES256`. `RS256` if left out. |
 | `sharesHost` | boolean | Optional: the answer to `HOST_IN_USE`. |
 
 Any other field is a `400`: no field skips a rule.
@@ -1493,8 +1498,9 @@ Any other field is a `400`: no field skips a rule.
 
 #### `PATCH /admin/apps/:id`
 
-🔑 Changes `name`, `redirectUris`, `postLogoutRedirectUris` or `scopes`; a list replaces the whole list. `version` is required. Answers with the app.
+🔑 Changes `name`, `redirectUris`, `postLogoutRedirectUris`, `scopes` or `idTokenAlg`; a list replaces the whole list. `version` is required. Answers with the app.
 
+- **Changing `idTokenAlg`** applies from the next sign-in or refresh. Codes and refresh tokens stay, and no email is sent. Change it in the app too: an app that accepts only one algorithm fails until both agree.
 - **Removing a scope** takes it out of everyone's permission and ends the codes and tokens of the people who had allowed it. Added back, they are asked again.
 - **Removing a redirect address** ends the sign-ins and unused codes on their way to it. Tokens already issued stay: if the address was hostile, switch the app off and on as well.
 - **`409 APP_CHANGED`**: someone changed the app since this `version`. Nothing was saved.

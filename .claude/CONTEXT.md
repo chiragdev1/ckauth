@@ -154,9 +154,9 @@ Lines in brackets are file sizes, so you know whether to read the whole file.
 
 **`src/app/oidc/`** (Sign in with CKAuth, being built; design and the 33 rules in `docs/OIDC.md`):
 `enabled.ts` [6] (`isOidcEnabled(value = process.env.OIDC_ENABLED)`: exact `'true'` only, fail closed; read once in
-`createExpressApplication`), `keys.ts` [160] (`OIDC_SIGNING_ALG` = `'ES256'`; `loadOidcKeys()` called at app creation when OIDC is
+`createExpressApplication`), `keys.ts` (`ACCESS_TOKEN_ALG` = `'ES256'`; `idTokenAlgs` = `['RS256','ES256']` in `constants.ts`; one private key per algorithm, both needed, RSA size/exponent checked at load; `loadOidcKeys()` called at app creation when OIDC is
 on, never rejects, result kept, a failure logged once as `oidc keys unusable` with fixed text only, since JSON.parse quotes its input;
-`getSigningKey()`, `getPublishedJwks()` (signing key first, then `OIDC_EXTRA_PUBLIC_KEYS`) and `ownKeyForKid()` throw a 503 when unusable;
+`getSigningKeys()` → `{RS256, ES256}`, `getPublishedJwks()` (RS256, ES256, then `OIDC_EXTRA_PUBLIC_KEYS`, either kind, max 3); `ownKeyForKid()` matches `kid` and `alg` together all three throw a 503 when unusable;
 `publicJwkOf(pem)` for `src/scripts/oidc-public-key.ts`; `kid` = RFC 7638 thumbprint; `resetSigningKeyForTests`), `controller.ts` [58]
 (`oidcIssuer()` = `FRONTEND_URL` without trailing slash, never the Host header; `OidcController.handleDiscovery`,
 `handleJwks`, plain JSON, not the `ApiResponse` envelope, `Cache-Control: public, max-age=300`), `routes.ts` [12]
@@ -192,8 +192,8 @@ old secret only until `previous_secret_expires_at` (db clock); sets `res.locals.
 `token-controller.ts` (`OauthTokenController.handleToken` → `exchangeCode` / `refresh`; each is one transaction whose
 conditional UPDATE spends the code/token, after `holdPersonOf` has locked its person's row (an account deletion takes that row first too); refusals return `{ok: false}` so the spend or revocation commits, only a
 too-wide refresh scope throws to roll back; `grantHolder` (both grants): verified user + the consent with the code's/family's grantId still covering its scopes; a transaction holding one row of a family never deletes the others (deadlock), so a dead grant's family goes after the commit; the key is fetched before
-anything is spent), `issue-tokens.ts` (`signTokens`: id token `typ JWT` aud = client 5 min, access token `typ at+jwt` aud =
-issuer 10 min, both ES256 + kid; `issueRefreshToken(executor, {…, rotatedFrom})` the one place a refresh token is made,
+anything is spent), `issue-tokens.ts` (`signTokens(keys, idTokenAlg, grant)`: id token `typ JWT` aud = client 5 min, signed with the app's `idTokenAlg` (read in `client-auth.ts`), access token `typ at+jwt` aud =
+issuer 10 min, always ES256; both carry a kid; `issueRefreshToken(executor, {…, rotatedFrom})` the one place a refresh token is made,
 30 d absolute (copied in sql on rotation) / 14 d idle), `subjects.ts` (`subjectFor(executor, userId, sector)`: read, else
 an upsert whose no-op DO UPDATE returns the race winner's sub).
 **M4, revoking:** `revoke.ts` (`deleteFamily` repeats until nothing is left, so a token added by a refresh in flight goes too;
@@ -202,7 +202,7 @@ password change or reset, one CONSENT_REVOKED per app, **after** the sessions ar
 refresh tokens only, unknown → 200, a JWT → `unsupported_token_type`). `browser.ts`'s `holdSession` locks the session during Allow, so a
 password change waits for it. `cors.ts` (`allowBrowserApps`, `refuseOtherOrigins`, `hideFromOtherOrigins`) and `form-post.ts` are spec 02's. `needsConsent` always asks for a non-https redirect; `readIdTokenHint` also serves `prompt=none`. `logout-controller.ts` + `id-token-hint.ts` are `/oauth/logout` (spec 01): it only asks, and confirm checks the app and address again.
 **M3b, `/oauth/userinfo`:** `bearer.ts` (`BearerError(code, description, noCredentials)`; `authenticateAccessToken`: the
-Authorization header only (`?access_token` → invalid_request), jose `jwtVerify` with ES256, our `kid` only (key function, never
+Authorization header only (`?access_token` → invalid_request), jose `jwtVerify` with ES256 only, our `kid` only (key function, never
 jwk/jku; the key is loaded before the try, so everything caught is a refusal), `typ at+jwt`, iss = aud = issuer, `maxTokenAge`
 10 min, required sub/client_id/gid/scope/iat/exp/jti, `readClaims` (uuid client_id and gid, known scopes with openid); sets `res.locals.accessToken` (`accessTokenOf`) and `res.locals.oauthClient`
 for `clientKey`; `handleBearerFailure`: 401 invalid_token / 400 invalid_request with rfc 6750 §3's challenge (bare
@@ -214,7 +214,7 @@ the client is active and still allowed the scopes; claims from `scopeClaims` (sh
 
 **`src/app/middlewares/`**: `rate-limit.ts` [279] (`createRateLimiter({name, windowMs, limit, key, failuresOnly, successesOnly})`,
 keys `ipKey`/`emailKey`/`emailFromKey`/`browserOrEmailFromKey`/`userKey`/`clientKey`/`clientIpKey`, `skip: isKnownBrowser`/`isNewBrowser` (check-repo's `browsersCounted`; async: the account is read once per request, and only for a good cookie), `refusalIsFree` (a later per-email count's refusal uses up no earlier one), `givesBackLaterRefusals` (counts every request but those), `message`, `ipAndOriginKey` (unregistered origins counted apart: `res.locals.unknownOrigin`) and `visitKey` (images and frames counted apart); a new key goes in check-repo.js's `keyKinds` (`res.locals.oauthClient`, after `authenticateClient`), Redis store with `passOnStoreError` + in-memory fallback (a failed give-back is logged, never thrown), `rateLimits` object at 213,
-`closeRateLimitStore`), `request-logger.ts` [72] (`routeOf`, `requestFields` allow-list, `logLevelFor`, `requestLogger`),
+`closeRateLimitStore`), `request-logger.ts` [72] (`routeOf`, `requestFields` allow-list, `logLevelFor`, `requestLogger`; a request refused by a limit in `rate-limit.ts` logs `limit` = the limit's name, never its key, at `warn` whatever the status),
 `upload-multer.ts` [87] (`AVATAR_MAX_FILE_SIZE` 2 MB, memory storage, magic-byte sniff), `error-handler.ts` [21],
 `refuse-cross-site.ts` [25] (`refuseCrossSite`: a non-GET/HEAD/OPTIONS request with `Sec-Fetch-Site` other than `same-origin`, or
 without it an `Origin` other than `FRONTEND_URL`'s, is a 403; neither header passes; test `cross-site`). A new cookie-authenticated
@@ -234,7 +234,7 @@ one `sendXMail` per email, 50–91), `emails.ts` [174] (`emails.<name>(...)` →
 
 Env vars (`.env.sample`; prod: `deploy/api.env.sample`): PORT, NODE_ENV, DATABASE_URL, ACCESS_/REFRESH_TOKEN_SECRET_KEY,
 ACCESS_/REFRESH_TOKEN_EXPIRY, REDIS_URL, APP_NAME, RESEND_API_KEY, EMAIL_FROM, FRONTEND_URL, IMAGEKIT_PRIVATE_KEY, TOTP_ENCRYPTION_KEY (64 hex characters; bad: admins with a second factor get 503, the rest works), OIDC_ENABLED (`false` in
-production until the Beta), OIDC_SIGNING_KEY (ES256 PKCS #8 PEM on one line with `\n` escapes), OIDC_EXTRA_PUBLIC_KEYS (one-line JSON list of public JWKs, at most 3, only during a key change); prod only: API_DB_PASSWORD;
+production until the Beta), OIDC_SIGNING_KEY (ES256 PKCS #8 PEM on one line with `\n` escapes), OIDC_RSA_SIGNING_KEY (RSA 2048 to 4096 bits, exponent 65537, same format; both keys needed), OIDC_EXTRA_PUBLIC_KEYS (one-line JSON list of public JWKs, at most 3, only during a key change); prod only: API_DB_PASSWORD;
 test/dev only: MAIL_TRANSPORT, LOG_LEVEL, TEST_DATABASE_URL.
 
 ## 4. Data model
@@ -248,7 +248,7 @@ test/dev only: MAIL_TRANSPORT, LOG_LEVEL, TEST_DATABASE_URL.
 | `user_totp` | PK userId → users cascade, secret (encrypted), lastUsedStep, failedAttempts (0 to 5), lockedUntil (set exactly at 5), createdAt | admins only. A table of its own, so no select on `users` can return the secret. Lock order everywhere: `users` → `user_totp` → `sessions` |
 | `audit_events` (86) | action varchar(40), actorId, targetId (no FKs), details jsonb, source 'api'/'cli', ipAddress, requestId | append-only; pruned by retention |
 | `referral_visits` (114) | PK (day, source), visits | no IP/user |
-| `oauth_clients` (139) | id uuid = public client_id, name, type `oauth_client_type`, secretHash + previousSecretHash/ExpiresAt, redirectUris[], postLogoutRedirectUris[], allowedScopes `oauth_scope[]`, allowedOrigins[], sector, status `oauth_client_status`, registeredBy → users set null | checks: secret matches type, sha256 hex, old secret always expires, ≥1 redirect, openid allowed, origins only for public, lowercase sector. `test/oauth-schema.test.ts` pins its exact column list (rule 27) |
+| `oauth_clients` (139) | id uuid = public client_id, name, type `oauth_client_type`, secretHash + previousSecretHash/ExpiresAt, redirectUris[], postLogoutRedirectUris[], allowedScopes `oauth_scope[]`, allowedOrigins[], sector, idTokenAlg `oauth_id_token_alg`, status `oauth_client_status`, registeredBy → users set null | checks: secret matches type, sha256 hex, old secret always expires, ≥1 redirect, openid allowed, origins only for public, lowercase sector. `test/oauth-schema.test.ts` pins its exact column list (rule 27) |
 | `oauth_requests` (182) | id (the `continue=` id), clientId → clients cascade, browserBindingHash, redirectUri, scopes, state, nonce, codeChallenge, prompt, maxAge, expiresAt | ≤ 10 min; consumed with DELETE … RETURNING; challenge is S256 format (43 base64url) |
 | `oauth_codes` (214) | PK codeHash, clientId, userId → cascade, familyId, grantId, redirectUri, codeChallenge, nonce, scopes, authTime, expiresAt, usedAt | ≤ 60 s; redeemed with conditional UPDATE … WHERE used_at IS NULL; reuse revokes the family |
 | `oauth_consents` (243) | PK (userId, clientId), scopes, grantId (random, kept on widening, new on re-grant) | always includes openid; codes, refresh tokens and access tokens (`gid`) name the grantId |
@@ -258,11 +258,11 @@ test/dev only: MAIL_TRANSPORT, LOG_LEVEL, TEST_DATABASE_URL.
 OIDC tables use `timestamptz` (the account tables don't) and enums from `src/app/oidc/constants.ts` (`oidcScopes`,
 `oauthClientTypes`, `oauthClientStatuses`; discovery uses the same list). Their lifetime checks compare with
 `created_at` (= the transaction's `now()`), so endpoints must set `expires_at` with the database clock
-(`sql\`now() + interval …\``), never a JS `Date`. Signing keys aren't a table: the private key is `OIDC_SIGNING_KEY`
-and the public JWK and `kid` are derived from it (`keys.ts`).
+(`sql\`now() + interval …\``), never a JS `Date`. Signing keys aren't a table: the private keys are `OIDC_SIGNING_KEY`
+and `OIDC_RSA_SIGNING_KEY`, and each public JWK and `kid` is derived from them (`keys.ts`).
 
-Migrations: `drizzle/<timestamp>_<name>/migration.sql` (+ snapshot.json), 21 so far, newest
-`20261229125945_amusing_chat` (`sessions.previous_refresh_token_hash`). Config: `drizzle.config.js`.
+Migrations: `drizzle/<timestamp>_<name>/migration.sql` (+ snapshot.json), 22 so far, newest
+`20261229141526_slim_pyro` (`oauth_clients.id_token_alg`, enum `oauth_id_token_alg`, default `ES256` for good; the register endpoint always names its value). Config: `drizzle.config.js`.
 
 ## 5. Frontend file map
 
@@ -394,6 +394,7 @@ commit the PNGs (check-dist compares the embedded SHA-256) → `docs/BRAND.md` "
 | `/oauth/logout`: changes nothing by itself, hints (forged, expired, wrong type), return addresses, the page's two calls, a sign-out racing a renewal | oauth-logout; the page in four browsers: e2e/oauth-logout.spec.ts |
 | OIDC discovery, JWKS, signing key, `OIDC_ENABLED` switched off | oidc (`withSwitchedOffApp` builds a second app; it closes its own server, since `startApp`'s `after` also ends the db pool) |
 | changing the signing key (spec 03): the planned steps and the leak through `openid-client`, bad `OIDC_EXTRA_PUBLIC_KEYS`, unusable keys at every endpoint, nothing private in logs or the command's output | oidc-keys (`restartWith(signing, extras)`) |
+| RS256/ES256 per app (spec 09): both `openid-client` versions, key and algorithm mixing, old hints, discovery | oidc-rs256; keys: oidc-keys; the setting: admin-apps, e2e/admin-apps.spec.ts; the log's `limit`: request-logger |
 | units | models, jwt-token, error-handler, request-logger; `test.todo` gaps: known-gaps |
 
 **Frontend unit tests** `frontend/test/` (`cd frontend && pnpm test`): api, device, time, validation, oauth-scopes,

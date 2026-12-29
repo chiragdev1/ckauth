@@ -2,19 +2,19 @@
 
 The evidence behind [Sign in with CKAuth](OIDC.md): 14 **gates** (checks with a pass mark, set before the work began in [spec 07](specs/07-proof.md)), what each one found, and a table for every rule, threat and public checklist. It names what fails and what hasn't been done as plainly as what passes.
 
-> **The launch is not cleared.** 13 of the 14 gates are blockers. Two of those fail today (P5 and P6), and one hasn't been done (P12), because it needs a **staging** server: a copy of production to practise on. `OIDC_ENABLED` stays off in production until they pass, or until the owner changes a gate in writing.
+> **The launch is not cleared.** 13 of the 14 gates are blockers. One of those fails today (P6), one is expected to pass but hasn't been run again (P5), and one hasn't been done (P12), because it needs a **staging** server: a copy of production to practise on. `OIDC_ENABLED` stays off in production until they pass, or until the owner changes a gate in writing.
 
-Results are from 27 Dec 2026. The heavy checks run on GitHub (`.github/workflows/proof.yml`): on every pull request that changes the code they cover, every Wednesday, and by hand. The logs are public, so a scanner there says how many problems it has, never which.
+Results are from 27 Dec 2026; the rows of [spec 09](specs/09-rs256.md) and what [P5](#p5-conformance) says about RS256 are from 29 Dec 2026. The heavy checks run on GitHub (`.github/workflows/proof.yml`): on every pull request that changes the code they cover, every Wednesday, and by hand. The logs are public, so a scanner there says how many problems it has, never which.
 
 ## The gates
 
 | # | Gate | Result | How to run it again |
 |---|---|---|---|
-| P1 | One test per rule and per row of the specs | **Passed.** 31 rules have a test, and 51 deliberate breaks of the code were each caught by the test named for them. Rules 26 and 33 are about process. One row (03-6) needs staging | `node scripts/check-repo.js`, `node scripts/proof/breaks.js` |
+| P1 | One test per rule and per row of the specs | **Passed.** 31 rules have a test, and 57 deliberate breaks of the code were each caught by the test named for them. Rules 26 and 33 are about process. One row (03-6) needs staging | `node scripts/check-repo.js`, `node scripts/proof/breaks.js` |
 | P2 | Threat model | **Passed.** Every threat [below](#threat-model) has a control and a test, or is an accepted risk with a reason | `node scripts/check-repo.js` checks that the tests exist |
 | P3 | An independent client library | **Passed**, with `openid-client`, as an app with a server and as an app in the browser | `pnpm e2e oauth-server-app oauth-browser-app` |
 | P4 | Browser tests, with two tabs | **Passed:** all 208 tests on GitHub, in Chromium, Firefox, WebKit and a phone size. It found a [real fault](#what-the-proof-found) | `pnpm e2e`, or the `e2e` jobs, one for each browser setup |
-| P5 | The OpenID Foundation's conformance suite | **Failed.** See [below](#p5-conformance) | The `conformance` job |
+| P5 | The OpenID Foundation's conformance suite | **Expected to pass, not yet confirmed.** Its one disallowed failure (no RS256) is fixed: [below](#p5-conformance) | The `conformance` job |
 | P6 | Public checklists | **Failed.** RFC 9700 and RFC 10017 are answered in full. ASVS 10.4.2 is only partly met, and chapters 6 and 7, about ordinary sign-in, aren't met yet: [the lists](#checklists) | Read them again when the code or the standards change |
 | P7 | Races, 100 rounds each | **Passed:** no survivor and no deadlock, also with the bad order forced. It found one fault | `RACE_ROUNDS=100 pnpm test:only oidc-races oauth-app-locks connected-apps` |
 | P8 | Generated input, 10,000 cases each | **Passed:** no crash, no `500`, nothing wrongly accepted | `FUZZ_CASES=10000 pnpm test:only oidc-generated oauth-authorize-fuzz` |
@@ -38,19 +38,22 @@ Each was fixed with a test that failed first. Sign in with CKAuth is off in prod
 
 The suite runs against CKAuth inside a GitHub runner. CKAuth refuses any app without PKCE, and most of the suite's apps send none, so a small program between the two (`scripts/proof/conformance.js`) adds it, as an app's library would.
 
-| Plan | Result |
+The last recorded run was on 27 Dec 2026, before CKAuth could sign with **RS256** (an RSA signature):
+
+| Plan | Result on 27 Dec 2026 |
 |---|---|
-| **Config OP** (the settings document) | **Failed**, one check |
+| **Config OP** (the settings document) | **Failed**, one check: no RS256 |
 | **Basic OP** (the whole sign-in), 35 tests | 19 passed, 7 with a warning, 4 judged by looking at the page (each was right), 4 skipped as not offered, 1 failed |
 | Basic OP's first test, without PKCE added | Refused, as rule 3 intends |
 
-**The failures:**
+**Since 29 Dec 2026** ([spec 09](specs/09-rs256.md)) CKAuth signs ID tokens with RS256 by default, as [OpenID Connect Core, section 15.1](https://openid.net/specs/openid-connect-core-1_0.html#ServerMTI) asks of every provider. So **Config OP is now expected to pass**. Its known failure was removed from the list in `scripts/proof/conformance.js`, so the job turns red if it comes back.
 
-- **No RS256** (Config OP). [OpenID Connect Core, section 15.1](https://openid.net/specs/openid-connect-core-1_0.html#ServerMTI) asks every provider to be able to sign ID tokens with **RS256**, an older signature. CKAuth signs with **ES256** only ([decision G2](specs/README.md#the-four-big-decisions)). This is a real difference from the standard, not a mistake in the test. While it stays, CKAuth can't be certified and can't claim full conformance, and **an app whose library accepts only RS256 can't use it**.
+**Basic OP still doesn't pass, by choice.** Its two failures:
+
 - **A client secret in the body** (`client_secret_post`): refused on purpose ([decision G1](specs/README.md#the-four-big-decisions)).
 - **An app without PKCE:** refused on purpose (G1).
 
-G1 allows the last two only, so the gate fails until the owner either accepts the first as a third exception or has RS256 added. The job is green while exactly these fail, each tied to the check that fails, so that anything new turns it red. **A green job isn't a passed gate.**
+G1 allows these two. The job is green while exactly these fail, each tied to the check that fails, so that anything new turns it red. **A green job isn't a passed gate.** CKAuth isn't certified, and can't be while it refuses these.
 
 **The warnings:** the email is in the ID token as well as at `/oauth/userinfo` (two tests); the `claims` parameter is ignored, so a `name` asked for only there isn't given; a profile holds nothing but the name; no `acr` (how strong the sign-in was); a token sent in the body isn't read at `/oauth/userinfo`; and the access token of a code used twice works for the rest of its 10 minutes ([G3](specs/README.md#the-four-big-decisions)).
 
@@ -143,6 +146,21 @@ Each spec ends with a table of what must be true ("Pass or fail"). `03-6` is row
 | 06-13 | `second-factor-redis-down: row 13: of 200 different codes sent at once` |
 | 06-14 | `second-factor: rows 8 and 14: wrong, missing, short or malformed`<br>`totp: row 14: a missing, short or malformed key is one log line` |
 | 06-15 | `second-factor: rows 3 and 15: the same code twice at once` |
+| 09-1 | `oidc-rs256: row 1: an app on RS256 works with openid-client 5 and 6 on their default settings` |
+| 09-2 | `oidc-rs256: row 2: both set to accept only ES256, they work with an app on ES256` |
+| 09-3 | `admin-apps: row 3: an app's ID token algorithm is ES256 in a row without one, and RS256 registered without one` |
+| 09-4 | `oidc-rs256: row 4: an app on either algorithm gets an ES256 access token` |
+| 09-5 | `oidc-rs256: row 5: an access token in every claim and in its typ, but signed with the RSA key` |
+| 09-6 | `oidc-rs256: row 6: the key finder matches the kid and the algorithm together` |
+| 09-7 | `oidc-rs256: row 7: whichever algorithm the app is set to by then`<br>`oidc-rs256: row 7: the longest ID token CKAuth can make is still read` |
+| 09-8 | `oidc-keys: row 8: the RSA key missing, garbage, doubled, of the wrong size or exponent`<br>`oidc-keys: row 8: an RSA key with one bit wrong`<br>`oidc-keys: row 8: the ES256 key missing, or an RSA key there` |
+| 09-9 | `oidc-keys: row 9: an RSA public key listed as an extra is published`<br>`oidc-keys: row 9: a bad RSA entry refuses the whole list` |
+| 09-10 | `oidc-keys: row 10: changing the RSA key in four steps breaks no sign-in` |
+| 09-11 | `oidc-keys: row 11: prints an RSA key's public half ready to be listed` |
+| 09-12 | `admin-apps: row 12: registered with either algorithm and changed`<br>`admin-apps: row 12: a code from before the change is redeemed after it`<br>`admin-apps: row 12: another value is refused, and so is a change without sudo mode` |
+| 09-13 | `oidc-rs256: row 13: it lists exactly what an ID token can be signed with, RS256 first` |
+| 09-14 | `request-logger: row 14: at /oauth/authorize, /oauth/logout and sign-in, one warn line with the limit's name` |
+| 09-15 | `e2e/admin-apps: spec 09, row 15:` |
 
 ## Threat model
 
@@ -197,7 +215,7 @@ A **threat model** lists what an attacker could try before asking whether the co
 
 | Kind | Threat | What stops it | Test |
 |---|---|---|---|
-| S | A forged token, or one signed another way | Only ES256, only our published keys, never a key the token names | `oauth-userinfo: algorithm confusion: HS256 signed with the public key`<br>`oauth-userinfo: a key the token points at (jwk, jku) is never used` |
+| S | A forged token, or one signed another way | An access token is ES256 only, checked with one of our published keys for that key's own algorithm, never a key the token names | `oauth-userinfo: algorithm confusion: HS256 signed with the public key`<br>`oidc-rs256: row 5: an access token in every claim and in its typ, but signed with the RSA key`<br>`oidc-rs256: row 6: the key finder matches the kid and the algorithm together`<br>`oauth-userinfo: a key the token points at (jwk, jku) is never used` |
 | S | An ID token used as an access token | The type and audience are checked | `oauth-userinfo: the id token is refused` |
 | I | Two apps compare IDs to follow one person | A different `sub` per host | `oauth-token: one per user and sector` |
 | I | A token in an address ends up in logs | Refused in the address | `oauth-userinfo: a token in the query string is refused` |
@@ -233,7 +251,7 @@ A **threat model** lists what an attacker could try before asking whether the co
 | T | **GitHub is taken over**, and a changed CKAuth is deployed | Deploys come only from `main`; the deploy user has no `sudo`; the `production` environment asks for the owner's approval | **Accepted risk:** the same account approves. Two-step sign-in on GitHub is the control |
 | S | **The person's inbox is taken over**, and the password reset | The reset signs out every device and disconnects every app, and the owner is emailed. An admin's reset still needs the phone | `second-factor: row 10: a password reset keeps the second factor`<br>`password: a reset mails the account too`. **Accepted risk** for everyone else: email is the way back into an account, as on most sites |
 | S | **An app is hacked**, with its secret and tokens | It holds only what its people allowed. Switching it off ends everything at once | `admin-apps: nothing issued before works, also after switching on` |
-| S | **The signing key leaks** | Replace it; nothing signed with it is accepted afterwards. The drill on staging is gate P12 | `oidc-keys: a leaked key: once it's replaced and not listed` |
+| S | **A signing key leaks** (RS256 or ES256) | Replace it; CKAuth accepts nothing signed with it afterwards. Every app's owner is told, to fetch the key list again. The drill on staging is gate P12 | `oidc-keys: a leaked key: once it's replaced and not listed`<br>`oidc-keys: row 10: changing the RSA key in four steps breaks no sign-in` |
 | S | **Another program on the same device** poses as a mobile or desktop app | The person is asked every time, and told it's an app on this device | `oauth-authorize: consent again, and prompt=none gives consent_required` |
 | I | **A copied access token** works for its last minutes at an app's own server | 10 minutes of life. CKAuth's own `/oauth/userinfo` refuses it at once | **Accepted risk**, looked at again before the first outside app ([G3](specs/README.md#the-four-big-decisions)) |
 | D | **The whole server is flooded** | The limits above, and nothing in front of the server | **Accepted risk** for the Beta: one small server |

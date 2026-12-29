@@ -20,6 +20,8 @@ Replace the key that signs tokens without breaking a sign-in, and replace it fas
 | K6 | Load keys at start. If they're bad, log one clear error and answer `503` on the key list, `/oauth/token` and `/oauth/userinfo`. `/oauth/authorize` sends the app `temporarily_unavailable` ("not available right now") once the app and its address are checked, and a sign-in already waiting on CKAuth's pages gets `503` instead of a code, so nobody gets a code that can't be redeemed. **The rest of CKAuth keeps working** |
 | K7 | Ship a small command that reads a private key on standard input and prints only its public JWK |
 
+> **Replaced by [spec 09](09-rs256.md)** (29 Dec 2026): there is one private key per algorithm (ES256 and RS256), and both are accepted where K4 and K5, "It must not" and the last decision say ES256 only. The steps apply to one key at a time.
+
 ### The runbook (goes in DEPLOYMENT.md)
 
 | Step | Planned change, once a year | Leaked key |

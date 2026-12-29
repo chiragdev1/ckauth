@@ -756,6 +756,16 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 
 ---
 
+## 29 Dec 2026 · RS256 for ID tokens
+**In short:** Sign in with CKAuth can now sign ID tokens with RS256, which most libraries expect, as well as ES256. One migration (one column with a default) and one new setting, `OIDC_RSA_SIGNING_KEY`.
+
+- **Why:** many OpenID Connect libraries accept only RS256 unless told otherwise, and the standard asks every provider for it.
+- **A setting for each app** ([spec 09](docs/specs/09-rs256.md)): RS256 for a new app, ES256 for those registered before. Access tokens stay ES256.
+- **One private key per algorithm,** both needed. Without them Sign in with CKAuth answers `503` and the rest of CKAuth works. It's still off in production.
+- **The log names the rate limit that refused a request** (a new `limit` field, as a warning), including where the answer is a redirect and not a `429`.
+
+---
+
 ## Lessons
 Mistakes and the rules learned from them are kept topic by topic in [LEARNINGS.md](LEARNINGS.md).
 

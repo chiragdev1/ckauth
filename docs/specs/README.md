@@ -2,7 +2,7 @@
 
 One spec per feature, written and reviewed **before** any code. The design and the 33 security rules stay in [OIDC.md](../OIDC.md); a spec says how one piece must behave and how we'll know it does.
 
-**Status (27 Dec 2026):** designed and reviewed twice. Built: 01 to 07 (27 Dec 2026). Two of 07's gates fail and two wait for staging, so **the launch isn't cleared**: [the results](../OIDC-PROOF.md). Of 08, the parts that need no server are built: [the checklist](../OIDC-LAUNCH.md).
+**Status (27 Dec 2026):** designed and reviewed twice. Built: 01 to 07 (27 Dec 2026). Two of 07's gates fail and two wait for staging, so **the launch isn't cleared**: [the results](../OIDC-PROOF.md). Of 08, the parts that need no server are built: [the checklist](../OIDC-LAUNCH.md). 09 (RS256 ID tokens) was built on 29 Dec 2026.
 
 ## The order
 
@@ -16,6 +16,7 @@ One spec per feature, written and reviewed **before** any code. The design and t
 | 04 | [Registering apps](04-admin-apps.md) | The admin pages and their rules | 02, 06 | no |
 | 07 | [Proving it](07-proof.md) | 14 gates, 13 of them blockers | 01–06 | no |
 | 08 | [Launch](08-launch.md) | Checklist, steps, and how to go back | 07, staging, demo | no |
+| 09 | [RS256 for ID tokens](09-rs256.md) | An RSA key, and a per-app signing setting | 03, 04, 07 | **yes** |
 
 Staging and the demo app have their own plan, outside this repository.
 
@@ -63,8 +64,8 @@ Ask these of every spec, before building and again in review. Each comes from a 
 
 | # | Question | Decision | Change it |
 |---|---|---|---|
-| G1 | Conformance: CKAuth can't pass "Basic OP" while it requires PKCE from everyone and refuses `client_secret_post` | **Keep the rules.** Pass "Config OP" and explain each Basic OP failure. Certification isn't possible this way. **Open again (27 Dec 2026):** "Config OP" fails too, because it asks for RS256 (G2). Either accept that as a third exception, or add RS256 for ID tokens: [gate P5](../OIDC-PROOF.md#p5-conformance) | before spec 07 |
-| G2 | Signing against future quantum computers | **Launch with ES256.** Spec 03 makes adding a key easy. What changed: ML-DSA for tokens became a standard in May 2026 ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964)), so "wait for the standard" no longer holds; "wait until client libraries support it" does | before launch |
+| G1 | Conformance: CKAuth can't pass "Basic OP" while it requires PKCE from everyone and refuses `client_secret_post` | **Keep the rules.** Pass "Config OP" and explain each Basic OP failure. Certification isn't possible this way. **Open again (27 Dec 2026):** "Config OP" fails too, because it asks for RS256 (G2). Either accept that as a third exception, or add RS256 for ID tokens: [gate P5](../OIDC-PROOF.md#p5-conformance). **Closed (29 Dec 2026):** RS256 added ([spec 09](09-rs256.md)) | before spec 07 |
+| G2 | Signing against future quantum computers | **Launch with ES256.** Spec 03 makes adding a key easy. What changed: ML-DSA for tokens became a standard in May 2026 ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964)), so "wait for the standard" no longer holds; "wait until client libraries support it" does. Since 29 Dec 2026, ID tokens use RS256 by default, with ES256 as each app's other choice ([spec 09](09-rs256.md)) | before launch |
 | G3 | Access tokens: signed, or random strings looked up in the database | **Keep signed ones** and look again before anyone outside connects; afterwards a change breaks apps | before the first outside app |
 | G4 | When the Beta ends | **The proposed exit criteria:** every rule proved by a test, an outside security test with high findings fixed, 30 days without a severe incident, 99.5% uptime, 3 outside apps with 100 real sign-ins, one integration from the docs alone, the legal texts published, and at least 60 days | before launch |
 
