@@ -109,6 +109,8 @@ Plain definitions of the terms used across CKAuth's docs ([README](../README.md)
 
 **Token rotation.** Replacing the refresh token every time it's used. A stolen token stops working after one use.
 
+**Refresh token reuse detection.** Because of rotation, a replaced refresh token should never come back. If one does, two parties may hold the same sign-in, so CKAuth ends that session, records `session_reuse_detected` and tells the owner by email. The token replaced last is forgiven for one minute, so that two tabs waking together aren't mistaken for a theft.
+
 **Hash.** A one-way scramble of data: you can check a value against its hash, but you can't recover the value from it. CKAuth stores only hashes of passwords and tokens.
 
 **bcrypt.** A password-hashing function that is deliberately slow, so an attacker with a leaked hash can try far fewer guesses per second. `bcrypt` is the fast native version; `bcryptjs` is pure JavaScript and blocks the server while it runs.
@@ -130,6 +132,10 @@ Plain definitions of the terms used across CKAuth's docs ([README](../README.md)
 **Pre-account takeover.** An attacker signs up with someone else's email before the real owner does, and keeps access afterwards. CKAuth blocks it by asking for the sign-up password when the email is verified.
 
 **Rate limiting.** Capping how many requests one IP address, email or user can make in a time window. Over the limit, the answer is `429`.
+
+**Known browser (device cookie).** A cookie saying that this browser has signed in to the account before. Its only use is to count that browser's wrong passwords apart from everyone else's, so a stranger guessing at an account can't lock its owner out. It also carries a mark that changes when the password does, and counts only while that password is still the account's: after a change, a browser is new again until it signs in. It signs nobody in. OWASP calls this a device cookie.
+
+**HKDF (key derivation).** Making a new, separate secret key from one that already exists. CKAuth derives the key that signs the known-browser cookie from the refresh-token secret, so neither kind of token can pass as the other.
 
 **Credential stuffing.** An attack that tries email/password pairs leaked from *other* sites.
 

@@ -237,7 +237,9 @@ deploy/edge/                    # Shared Caddy proxy for every site on the VPS (
 3. **Sign in.** Only verified users can sign in. Signing in (or verifying) sets two `httpOnly` cookies:
    - `access_token`: short-lived, sent with every request.
    - `refresh_token`: longer-lived, used only to get a new access token.
-4. **Refresh.** When the access token expires, call `/auth/refresh`. Both tokens are replaced, and the old refresh token stops working.
+
+   A third cookie, `known_browser`, remembers that this browser has signed in to this account before. It isn't a session: it only gives that browser its own count of wrong passwords, so other people's guesses don't use it up.
+4. **Refresh.** When the access token expires, call `/auth/refresh`. Both tokens are replaced, and the old refresh token stops working. If an old one comes back later, someone else may be holding a copy, so its session ends and the owner is emailed (**reuse detection**).
 5. **Log out**, or reset or change the password, to end sessions:
    - Logging out ends the current session.
    - A password reset signs out every device.
@@ -270,6 +272,10 @@ The one list of known gaps; other docs link here. These are planned but not done
 - **A session in regular use never has to end.** Each renewal extends it, with no longest lifetime after which the password is asked again. The device list and "sign out other devices" are the way to end one.
 - **The API starts with a weak or missing cookie secret.** `ACCESS_TOKEN_SECRET_KEY` and `REFRESH_TOKEN_SECRET_KEY` aren't checked at start, for length or for being different from each other.
 - **The session cookies have no `__Host-` prefix**, which would stop other sites on the same parent domain from setting them. The Sign in with CKAuth cookie already has it.
+- **The limits on guessing still leave room for nuisance.** Counted from many network addresses, one account takes 20 wrong passwords in 15 minutes from browsers it doesn't know; after that, a browser that isn't known waits, and so it does behind an address someone else has used up. A browser that has signed in with the current password is counted apart: it has 5 wrong tries of its own, and all such browsers share 20, so someone who has that password, or a copied session, can still hold them up until it's changed. One inbox can get up to 12 password-reset emails an hour if they're asked for from several addresses ([the limits](docs/API.md#rate-limits)).
+- **An email change has no undo link.** The old address is told about it, but can't cancel it from that email.
+- **A copied session isn't always noticed.** It's found when a replaced refresh token comes back. If the owner stays away longer than a refresh token lives, nothing comes back. And no email is sent when the copy is used from the same network address with the same browser name; the activity log still records it.
+- **Forgot-password and resend-verification answer before they do anything,** so they say `200` even if the database then fails. The log line is what shows it. A restart at that moment can lose the email too.
 - **Browser end-to-end tests cover only sign-up, sign-in (with an admin's code) and Sign in with CKAuth (its dashboard card and the admin's Apps page included) so far**, and aren't in CI yet. The rest of the app (the rest of the dashboard, password reset, inviting and deleting as an admin) is covered by the API tests and by hand.
 - **Sign in with CKAuth isn't fully conformant with OpenID Connect.** It signs ID tokens with ES256 only, and the standard asks every provider for RS256 as well, so an app whose library accepts only RS256 can't use it. Two of the gates for its launch fail and two wait for a staging server: [docs/OIDC-PROOF.md](docs/OIDC-PROOF.md#the-gates).
 - **SEO and traffic:** the full list, with test IDs and the score, is in [docs/SEO-AUDIT.md](docs/SEO-AUDIT.md). The prerendered footer year is the build year until the browser re-renders it.
