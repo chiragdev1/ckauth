@@ -750,6 +750,7 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 **In short:** a round of stricter rules for passwords, sessions and the limits on guessing. One migration (one nullable column), no new settings.
 
 - **A reset or a change of password cancels what was waiting:** a change of email, and for a change of password, a reset link too.
+- **Everything a password allows checks it's still the password when it writes:** signing in, changing it, changing the email, deleting the account and an admin's confirmation.
 - **Refresh token reuse detection:** a replaced token that comes back ends its session, records an event and emails the owner. The one replaced in the last minute is still treated as two tabs racing.
 - **Sign-in counts wrong passwords per browser:** a signed cookie marks a browser that has signed in to the account before, and other people's guesses don't use up its tries. A browser counts as known only while the password it signed in with is still the account's.
 - **The two routes that send a link** (forgot-password, resend) answer first and work afterwards, and count per address as well as per email.
