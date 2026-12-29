@@ -199,7 +199,13 @@ describe('the workflows', () => {
   function runStep({env, dotenv, lastRun, prepare, standIns = {}, names = [GUARD], sshFails = false}) {
     const dir = mkdtempSync(join(tmpdir(), 'ckauth-step-'))
     const app = join(dir, 'app')
-    const read = path => existsSync(path) && statSync(path).isFile() ? readFileSync(path, 'utf8') : null
+    // null when there's no such file, or a folder in its place
+    const read = path => {
+      try { return readFileSync(path, 'utf8') } catch (error) {
+        if(['ENOENT', 'EISDIR', 'ENOTDIR'].includes(error.code)) return null
+        throw error
+      }
+    }
     const command = (name, body) => {
       writeFileSync(join(dir, 'bin', name), `#!/usr/bin/env bash\n${body}\n`)
       chmodSync(join(dir, 'bin', name), 0o755)
@@ -234,7 +240,7 @@ describe('the workflows', () => {
         status, output,
         sent: read(join(dir, 'sent')) ?? '',
         lastRun: read(written),
-        mode: existsSync(written) ? statSync(written).mode & 0o777 : null,
+        mode: (statSync(written, {throwIfNoEntry: false})?.mode ?? 0) & 0o777,
         leftover: existsSync(join(app, '.last-run.new')),
         atUpload: read(join(dir, 'at-upload')),
       }
