@@ -1,0 +1,35 @@
+name: Repo checks
+
+# the rules scripts/check-repo.js reads the whole repository for, and those checks' own tests. pnpm check:pr runs them too,
+# but only when someone remembers to. no path filter: they compare code, docs, workflows and server files with each other,
+# so any change can break one. nothing here deploys, reads a secret or installs a package
+on:
+  pull_request:
+  schedule:
+    # mondays 04:30 utc, 10:00 in india: some rules fail with time and no commit, like security.txt's expiry
+    - cron: '30 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repo-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # check-repo compares the branch with origin/main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # before check-repo: a rule whose own tests fail can't be trusted to pass or fail
+      - run: node --test scripts/checks/*.test.js
+      - run: node scripts/check-repo.js

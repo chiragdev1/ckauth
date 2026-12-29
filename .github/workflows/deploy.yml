@@ -56,9 +56,17 @@ jobs:
           ROLLBACK: ${{ inputs.rollback }}
           ATTEMPT: ${{ github.run_attempt }}
         run: |
-          # only these two lines are read: nothing else in the file leaves the server
-          live=$(ssh "$VPS" "grep -E '^(API|WEB)_TAG=' /opt/ckauth/.env")
+          # only the two tag lines are read from .env: nothing else in it leaves the server. then the last run's commit,
+          # with LAST_RUN= on every line so the file can't pass for LAST_RUN_ABSENT. a grep or sed that fails fails the step
+          live=$(ssh "$VPS" "grep -E '^(API|WEB)_TAG=' /opt/ckauth/.env && if [ -e /opt/ckauth/.last-run ] || [ -L /opt/ckauth/.last-run ]; then sed 's/^/LAST_RUN=/' /opt/ckauth/.last-run; else echo LAST_RUN_ABSENT; fi")
           printf '%s\n' "$live" | node scripts/deploy-direction.js
+
+      # before the upload, because a run that dies halfway has already changed files. nothing clears it, so after a failed
+      # deploy only this run or a later one goes on. renamed into place: never half written, whoever owned the old one
+      - name: Write down this run's commit
+        shell: bash
+        run: |
+          ssh "$VPS" "cd /opt/ckauth && umask 022 && rm -f .last-run.new && echo '$GITHUB_SHA' > .last-run.new && mv -f .last-run.new .last-run"
 
       - name: Upload stack files
         run: scp deploy/compose.yml deploy/ckauth.caddy deploy/deploy.sh deploy/backup.sh "$VPS:/opt/ckauth/"
