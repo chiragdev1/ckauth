@@ -19,6 +19,8 @@ const explained = [
   {rule: 'js/missing-token-validation', file: 'src/app/index.ts', count: 1, why: 'refuseCrossSite is the csrf guard: the cookies are SameSite=Lax, and a post from any other origin is refused (test/cross-site.test.ts)'},
   {rule: 'js/insufficient-password-hash', file: 'src/app/auth/utils/tokens.ts', count: 1, why: 'hashes 32 random bytes, never a password. passwords use bcrypt'},
   {rule: 'js/insufficient-password-hash', file: 'test/helpers.ts', count: 1, why: 'the same hash, in the tests'},
+  {rule: 'js/insufficient-password-hash', file: 'src/app/auth/utils/known-browser.ts', count: 1, why: 'an hmac, with a key only the server has, of the stored bcrypt hash, never of a password. it only tells whether the password has changed since'},
+  {rule: 'js/insufficient-password-hash', file: 'test/sign-in-limits.test.ts', count: 1, why: 'the same mark, in its tests'},
   {rule: 'js/disabling-certificate-validation', file: 'scripts/proof/conformance.js', count: 1, why: 'talks only to the conformance suite in the same runner, whose certificate is its own'},
   {rule: 'js/incomplete-multi-character-sanitization', file: 'scripts/docs-artifact/build.js', count: 1, why: 'makes search text from this repo\'s own docs; it guards nothing'},
   {rule: 'js/xss-through-dom', file: 'scripts/docs-artifact/template.html', count: 1, why: 'the links are from this repo\'s own docs, and the address always starts with the repo\'s'},

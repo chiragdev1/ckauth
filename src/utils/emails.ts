@@ -48,7 +48,7 @@ export const emails = {
       title: 'Reset your password',
       preheader: `Choose a new password for your ${appName()} account.`,
       greeting: `Hi ${firstName},`,
-      paragraphs: [`We received a request to reset the password for your ${appName()} account. Click the button below to choose a new password.`],
+      paragraphs: [`We received a request to reset the password for your ${appName()} account. Click the button below to choose a new password. Open it on the device you want to sign in on.`],
       button: {label: 'Reset password', url: resetUrl},
       note: `This link will expire in ${expiresInMinutes} minutes and can only be used once. If it expires, you can request a new one from the sign-in page.`,
       footnote: `Didn't request a password reset? You can safely ignore this email - your password won't change unless you open the link above and set a new one. ${appName()} will never ask for your password.`,
@@ -115,6 +115,22 @@ export const emails = {
       button: {label: 'Review your devices', url: devicesUrl},
       secondary: {text: `Can't sign in any more?`, label: 'Reset your password', url: resetUrl},
       footnote: `We send this when your account is signed in on a browser it isn't already signed in on.`,
+    }}
+  },
+
+  // after a replaced sign-in key came back and its session was ended. calm on purpose: a dropped connection looks the same
+  sessionReuse(firstName: string, device: string, ipAddress: string | null, resetUrl: string, when = new Date()): Email {
+    return {subject: 'We signed one of your devices out', content: {
+      icon: 'new-sign-in', tone: 'alert',
+      title: 'We signed one of your devices out',
+      preheader: `An old sign-in key for your ${appName()} account came back, so that device was signed out.`,
+      greeting: `Hi ${firstName},`,
+      paragraphs: [
+        `An old sign-in key for your ${appName()} account was used again (${when.toUTCString()}), so we signed that device out. It was last renewed on ${device}${ipAddress ? ` from the IP address ${ipAddress}` : ''}.`,
+        `This can mean the key was copied, or only that the connection dropped while the device was renewing it. If you see activity you don't recognise, reset your password now.`,
+      ],
+      button: {label: 'Reset your password', url: resetUrl},
+      footnote: `We send this when a sign-in key that was already replaced comes back from another browser or address.`,
     }}
   },
 

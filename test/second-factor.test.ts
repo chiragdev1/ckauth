@@ -167,10 +167,11 @@ describe('signing in with a second factor', () => {
 
   test('wrong passwords still stop at five', async () => {
     const admin = await createAdmin()
+    const client = new Client(baseUrl)
     for(let round = 0; round < 5; round++) {
-      assert.equal((await attempt(new Client(baseUrl), {...admin, password: 'not-the-password'})).status, 401)
+      assert.equal((await attempt(client, {...admin, password: 'not-the-password'})).status, 401)
     }
-    const sixth = await attempt(new Client(baseUrl), admin, await freshCode(admin))
+    const sixth = await attempt(client, admin, await freshCode(admin))
     assert.equal(sixth.status, 429)
     assert.equal(sixth.body.code, undefined)
   })

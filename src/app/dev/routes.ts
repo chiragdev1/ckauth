@@ -25,6 +25,7 @@ const samples: Record<string, () => Email> = {
   'invite': () => emails.invite('Ada', `${link('/reset-password')}&invite=1`, 72),
   'account-deleted': () => emails.accountDeleted('Ada', `${site}/privacy`, 'user'),
   'new-sign-in': () => emails.newSignIn('Ada', 'Chrome on Windows', '203.0.113.7', `${site}/dashboard#devices`, `${site}/forgot-password`),
+  'session-reuse': () => emails.sessionReuse('Ada', 'Chrome on Windows', '203.0.113.7', `${site}/forgot-password`),
   'password-changed': () => emails.passwordChanged('Ada', 'changed', `${site}/forgot-password`),
   'mfa-enrolled': () => emails.mfaEnrolled('Ada', false, `${site}/privacy`),
   'mfa-locked': () => emails.mfaLocked('Ada', 15, `${site}/forgot-password`),

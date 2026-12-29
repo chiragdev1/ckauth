@@ -61,6 +61,8 @@ describe('describeError', () => {
 
   test('429, 5xx and a network failure each get their own plain message', () => {
     assert.match(describeError(new ApiRequestError(429, 'Too many requests')).formError ?? '', /Too many attempts/)
+    const useNewest = 'Too many requests. Use the newest email we sent, or try again later'
+    assert.equal(describeError(new ApiRequestError(429, useNewest)).formError, useNewest)
     assert.match(describeError(new ApiRequestError(502, 'Bad gateway')).formError ?? '', /on our side/)
     assert.match(describeError(new TypeError('fetch failed')).formError ?? '', /Can't reach CKAuth/)
   })

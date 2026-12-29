@@ -1,6 +1,6 @@
 import crypto from 'crypto'
 import type { Request, Response } from 'express'
-import { and, desc, eq, lt, notInArray, or } from 'drizzle-orm'
+import { and, desc, eq, gt, isNotNull, lt, ne, notInArray, or } from 'drizzle-orm'
 
 import { db } from '../../../db/index.js'
 import { sessionsTable, userTotpTable } from '../../../db/schema.js'
@@ -79,17 +79,47 @@ export function setSessionCookies(res: Response, tokens: {accessToken: string, r
   res.cookie('refresh_token', tokens.refreshToken, {...cookieOptions, expires: getTokenExpiry(tokens.refreshToken)})
 }
 
+// the session a browser's refresh cookie belongs to, as a condition: by the token's hash, or by the session id signed
+// into it. another tab may have renewed the session a moment ago, and the hash alone would then match nothing
+export function sessionOfCookie(refreshToken: string) {
+  const sid = sessionOfRefreshToken(refreshToken)?.sid
+  const byHash = eq(sessionsTable.refreshTokenHash, hashToken(refreshToken))
+  return sid ? or(byHash, eq(sessionsTable.id, sid))! : byHash
+}
+
+// a request that sends the token replaced last, this soon after, lost a race with another tab or retried: not a copy
+const REUSE_GRACE_MS = 60 * 1000
+
+// a refresh token that is ours and unexpired, but no longer its session's current one, was replaced by a renewal. when it
+// comes back, two parties may hold the same sign-in, and there's no telling which is the owner: the session ends.
+// the exceptions are the token replaced last, for a minute, and a session renewed before that hash was kept.
+// one delete carrying the whole rule: of many requests arriving together only one finds the row, and a renewal at the same
+// moment is waited for and then seen. null when there was nothing to end
+export async function endReusedSession(executor: Executor, refreshToken: string) {
+  const token = sessionOfRefreshToken(refreshToken)
+  if(!token) {
+    return null
+  }
+  const presented = hashToken(refreshToken)
+  const [ended] = await executor.delete(sessionsTable).where(and(
+    eq(sessionsTable.id, token.sid),
+    eq(sessionsTable.userId, token.userId),
+    gt(sessionsTable.expiresAt, new Date()),
+    ne(sessionsTable.refreshTokenHash, presented),
+    isNotNull(sessionsTable.previousRefreshTokenHash),
+    or(ne(sessionsTable.previousRefreshTokenHash, presented), lt(sessionsTable.lastUsedAt, new Date(Date.now() - REUSE_GRACE_MS))),
+  )).returning({userId: sessionsTable.userId, userAgent: sessionsTable.userAgent, ipAddress: sessionsTable.ipAddress})
+  return ended ?? null
+}
+
 // signs this browser out: its session row goes, then its cookies. the access token carries the session id, so it stops
 // working at once, and sudo mode (stored on the session) ends with it. found by the refresh token, so it works after the
-// access token has expired, and only someone holding one of this session's own tokens can end it. by its hash, or by the
-// session id signed into it: another tab may have renewed the session a moment ago, and a sign-out that then matched
-// nothing would report success and leave the session alive. this is the one thing a replaced token can still do
+// access token has expired, and only someone holding one of this session's own tokens can end it. a replaced token can
+// too: a sign-out that matched nothing would report success and leave the session alive
 export async function endBrowserSession(req: Request, res: Response) {
   const refreshToken: unknown = req.cookies?.refresh_token
   if(typeof refreshToken === 'string' && refreshToken !== '') {
-    const sid = sessionOfRefreshToken(refreshToken)
-    const byHash = eq(sessionsTable.refreshTokenHash, hashToken(refreshToken))
-    await db.delete(sessionsTable).where(sid ? or(byHash, eq(sessionsTable.id, sid)) : byHash)
+    await db.delete(sessionsTable).where(sessionOfCookie(refreshToken))
   }
   // cleared even with no session row, so a browser holding a dead cookie is fixed too
   clearSessionCookies(res)

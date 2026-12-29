@@ -8,7 +8,7 @@ import { db } from '../../db/index.js';
 import { oauthClientsTable, oauthConsentsTable, sessionsTable, usersTable } from '../../db/schema.js';
 import { and, asc, desc, eq, gt, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
 import { generateAccessToken, generateRefreshToken, getTokenExpiry, verifyRefreshToken } from './utils/jwt-token.js';
-import { clearSessionCookies, describeClient, endBrowserSession, setSessionCookies, startSession } from './utils/sessions.js';
+import { clearSessionCookies, describeClient, endBrowserSession, endReusedSession, type Executor, sessionOfCookie, setSessionCookies, startSession } from './utils/sessions.js';
 import { createTempToken, hashToken } from './utils/tokens.js';
 import { safeUserColumns } from './utils/user-columns.js';
 import { ApiError } from '../../utils/api-error.js';
@@ -16,13 +16,15 @@ import { ApiResponse } from '../../utils/api-response.js';
 import { parseOrThrow } from '../../utils/validate.js';
 import { auditActions, getFrontendUrl, PASSWORD_HASH_ROUNDS, userRolesEnum } from './utils/constants.js';
 import { recordEvent } from './utils/audit.js';
-import { checkCode, withFactor } from './utils/second-factor.js';
+import { checkCode, PasswordReplaced, withFactor } from './utils/second-factor.js';
+import { isMarkOf, readBrowserCookie, rememberBrowser } from './utils/known-browser.js';
 import { placeOfApp } from '../oauth/app-addresses.js';
 import { disconnectApp, revokeAllApps } from '../oauth/revoke.js';
 import { isOidcEnabled } from '../oidc/enabled.js';
-import { sendAccountDeletedMail, sendAccountExistsMail, sendConfirmEmailChangeMail, sendEmailChangedMail, sendPasswordChangedMail, sendEmailChangeRequestedMail, sendEmailTakenMail, sendNewSignInMail, sendEmailVerificationMail, sendResetPasswordMail, sendWelcomeMail } from '../../utils/mail.js';
+import { sendAccountDeletedMail, sendAccountExistsMail, sendConfirmEmailChangeMail, sendEmailChangedMail, sendPasswordChangedMail, sendEmailChangeRequestedMail, sendEmailTakenMail, sendNewSignInMail, sendEmailVerificationMail, sendResetPasswordMail, sendSessionReuseMail, sendWelcomeMail } from '../../utils/mail.js';
 import { deleteImage, uploadImage } from '../../utils/imagekit.js';
 import { describeDevice } from '../../utils/device.js';
+import { inBackground } from '../../utils/background.js';
 
 // hash of a random value nobody knows, made once at startup; compared against when an email has no account
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(32).toString('hex'), PASSWORD_HASH_ROUNDS)
@@ -43,6 +45,42 @@ const RESEND_COOLDOWN_MS = 60 * 1000
 
 function verificationUrl(token: string) {
   return `${getFrontendUrl()}/verify-email?token=${token}`
+}
+
+// ends the session a replaced refresh token belongs to, if it is one (sessions.ts), and records it in the same transaction
+async function endIfReused(tx: Executor, req: Request, refreshToken: string) {
+  const ended = await endReusedSession(tx, refreshToken)
+  if(!ended) {
+    return null
+  }
+  // the same browser at the same address is most likely a renewal whose answer never arrived, not someone else
+  const client = describeClient(req)
+  const sameBrowser = client.userAgent === ended.userAgent && client.ipAddress !== null && client.ipAddress === ended.ipAddress
+  await recordEvent(tx, req, {action: auditActions.SESSION_REUSE_DETECTED, actorId: null, targetId: ended.userId, details: {sameBrowser}})
+  const [owner] = await tx.select({email: usersTable.email, firstName: usersTable.firstName}).from(usersTable).where(eq(usersTable.id, ended.userId))
+  return {...ended, ...owner!, sameBrowser}
+}
+
+// after the commit. nothing is sent for the same browser; the session ended and the event is recorded either way
+function tellOfReuse(req: Request, reuse: Awaited<ReturnType<typeof endIfReused>>) {
+  if(!reuse || reuse.sameBrowser) {
+    return
+  }
+  sendSessionReuseMail(reuse.email, reuse.firstName, describeDevice(reuse.userAgent), reuse.ipAddress, `${getFrontendUrl()}/forgot-password`).catch((error) => {
+    req.log.error({err: error, mail: 'session-reuse', userId: reuse.userId}, 'mail failed')
+  })
+}
+
+// the session this browser already had makes way for the one being started, instead of staying in the device list. its
+// cookie may hold a token renewed a moment ago, or one replaced long ago, which counts as reuse like anywhere else
+async function replaceBrowserSession(tx: Executor, req: Request) {
+  const previous: unknown = req.cookies?.refresh_token
+  if(typeof previous !== 'string' || previous === '') {
+    return null
+  }
+  const reuse = await endIfReused(tx, req, previous)
+  await tx.delete(sessionsTable).where(sessionOfCookie(previous))
+  return reuse
 }
 
 type ProfileChanges = {firstName?: string, lastName?: string | null, age?: number | null}
@@ -158,13 +196,19 @@ export class AuthController {
       await bcrypt.compare(password, DUMMY_PASSWORD_HASH)
       throw ApiError.unauthorized('Invalid email or password')
     }
+    // the hash compared with, which every write below that needs the right password matches on
+    const comparedHash = userInDb.password
 
-    const isPasswordValid = await bcrypt.compare(password, userInDb.password)
+    const isPasswordValid = await bcrypt.compare(password, comparedHash)
 
-    // only for a real account: an unknown email has nobody to show it to, and storing it would keep a guessed address
+    // only for a real account: an unknown email has nobody to show it to, and storing it would keep a guessed address.
+    // not waited for, so a wrong password takes as long for an account as for an address without one
+    const refusePassword = () => {
+      inBackground(req.log, {task: 'sign_in_failed event', userId: userInDb.id}, () => recordEvent(db, req, {action: auditActions.SIGN_IN_FAILED, targetId: userInDb.id}))
+      return ApiError.unauthorized('Invalid email or password')
+    }
     if(!isPasswordValid) {
-      await recordEvent(db, req, {action: auditActions.SIGN_IN_FAILED, targetId: userInDb.id})
-      throw ApiError.unauthorized('Invalid email or password')
+      throw refusePassword()
     }
 
     // no session until the email is verified, so nobody can get into an account before the inbox owner has claimed it
@@ -177,6 +221,9 @@ export class AuthController {
       const [linkRenewed] = await db.update(usersTable).set({emailVerificationToken: hashedEmailVerificationToken, emailVerificationTokenExpiry})
       .where(and(
         eq(usersTable.id, userInDb.id),
+        // a reset in the meantime changed the password and verified the account, which then needs no link
+        eq(usersTable.password, comparedHash),
+        eq(usersTable.emailVerified, false),
         or(isNull(usersTable.emailVerificationTokenExpiry), lt(usersTable.emailVerificationTokenExpiry, new Date()))
       ))
       .returning({id: usersTable.id})
@@ -206,17 +253,26 @@ export class AuthController {
 
     // a new session for this device; sessions on other devices carry on. a browser that already holds a session (signing
     // in again for an app's prompt=login, or switching account) has it replaced, not kept beside the new one: only after
-    // the password was right, so a wrong one leaves the old session as it was. found by its token's hash, as logout does
-    const previousRefreshToken: unknown = req.cookies?.refresh_token
-    const tokens = await withFactor(checkedCode, userInDb.id, async (tx, mfaVerifiedAt) => {
-      if(typeof previousRefreshToken === 'string') {
-        await tx.delete(sessionsTable).where(eq(sessionsTable.refreshTokenHash, hashToken(previousRefreshToken)))
+    // the password was right, so a wrong one leaves the old session as it was
+    let signedIn
+    try {
+      signedIn = await withFactor(checkedCode, {id: userInDb.id, password: comparedHash}, async (tx, mfaVerifiedAt) => {
+        const reuse = await replaceBrowserSession(tx, req)
+        const tokens = await startSession(tx, userInDb.id, req, mfaVerifiedAt)
+        await recordEvent(tx, req, {action: auditActions.SIGN_IN, actorId: userInDb.id, targetId: userInDb.id, details: {newDevice: !knownBrowser}})
+        return {tokens, reuse}
+      })
+    } catch(error) {
+      if(!(error instanceof PasswordReplaced)) {
+        throw error
       }
-      const started = await startSession(tx, userInDb.id, req, mfaVerifiedAt)
-      await recordEvent(tx, req, {action: auditActions.SIGN_IN, actorId: userInDb.id, targetId: userInDb.id, details: {newDevice: !knownBrowser}})
-      return started
-    })
-    setSessionCookies(res, tokens)
+      // the password changed while it was being checked, so the one typed is wrong, and counts towards the limits as one
+      res.locals.passwordAccepted = false
+      throw refusePassword()
+    }
+    setSessionCookies(res, signedIn.tokens)
+    rememberBrowser(res, userInDb.email, comparedHash)
+    tellOfReuse(req, signedIn.reuse)
 
     if(!knownBrowser) {
       sendNewSignInMail(userInDb.email, userInDb.firstName, describeDevice(client.userAgent), client.ipAddress, `${getFrontendUrl()}/dashboard#devices`, `${getFrontendUrl()}/forgot-password`).catch((error) => {
@@ -267,12 +323,16 @@ export class AuthController {
       }
 
       await recordEvent(tx, req, {action: auditActions.EMAIL_VERIFIED, actorId: updateRes.id, targetId: updateRes.id})
+      const reuse = await replaceBrowserSession(tx, req)
       // no code was asked for, so no mark. an account can't have a second factor yet: manage-users wants a verified email first
-      return {id: updateRes.id, tokens: await startSession(tx, updateRes.id, req, null)}
+      return {id: updateRes.id, reuse, tokens: await startSession(tx, updateRes.id, req, null)}
     })
 
     // cookies only once the transaction committed, so a lost race never hands out a session
     setSessionCookies(res, verified.tokens)
+    // the hash compared above: a sign-up that replaced it would have replaced the token too
+    rememberBrowser(res, userInDb.email, userInDb.password!)
+    tellOfReuse(req, verified.reuse)
 
     // send welcome mail now that signup is complete; a mail failure shouldn't fail verification
     sendWelcomeMail(userInDb.email, userInDb.firstName).catch((error) => {
@@ -402,14 +462,14 @@ export class AuthController {
     const hashedRefreshToken = hashToken(refreshToken)
 
     // the session and its user in one read
-    const [found] = await db.select({session: sessionsTable, emailVerified: usersTable.emailVerified})
+    const [found] = await db.select({session: sessionsTable, emailVerified: usersTable.emailVerified, email: usersTable.email, password: usersTable.password})
       .from(sessionsTable)
       .innerJoin(usersTable, eq(usersTable.id, sessionsTable.userId))
       .where(eq(sessionsTable.refreshTokenHash, hashedRefreshToken))
 
     // the token's user must also be the session's, so a valid token can't be paired with another user's session row
     if(!found || found.session.userId !== userId || found.session.expiresAt < new Date()) {
-      throw await this.refreshRefusal(res, userId, sid)
+      throw await this.refreshRefusal(req, res, refreshToken, userId, sid)
     }
 
     // sessions from before sign in required a verified email can't be renewed
@@ -424,6 +484,7 @@ export class AuthController {
     // matching on the old hash means two refreshes racing with the same token can't both win
     const [result] = await db.update(sessionsTable).set({
       refreshTokenHash: hashToken(newRefreshToken),
+      previousRefreshTokenHash: hashedRefreshToken,
       expiresAt: getTokenExpiry(newRefreshToken),
       lastUsedAt: new Date(),
       ...describeClient(req),
@@ -432,10 +493,16 @@ export class AuthController {
     .returning({id: sessionsTable.id})
 
     if(!result) {
-      throw await this.refreshRefusal(res, userId, sid)
+      throw await this.refreshRefusal(req, res, refreshToken, userId, sid)
     }
 
     setSessionCookies(res, {accessToken: newAccessToken, refreshToken: newRefreshToken})
+    // for someone signed in since before this cookie existed, or whose email or password has changed since it was set
+    const cookie = readBrowserCookie(req, found.email)
+    // a session only ever starts for an account that has a password
+    if(!cookie || !isMarkOf(cookie.passwordMark, found.password!)) {
+      rememberBrowser(res, found.email, found.password!)
+    }
 
     return ApiResponse.ok(res, 'Refresh token validated successfully', {id: userId})
   }
@@ -453,10 +520,14 @@ export class AuthController {
   }
 
   // two tabs waking up together send the same token, and only one can win. the other must not be told the session ended:
-  // it lives, and the winner's cookies are on their way to this browser. a session that is really gone takes its dead
-  // cookies with it here, so the page never has to call logout, which could end a session another tab just started
-  private async refreshRefusal(res: Response, userId: string, sid: unknown) {
-    if(typeof sid === 'string') {
+  // it lives, and the winner's cookies are on their way to this browser. a token replaced longer ago than that is reuse,
+  // which ends the session (sessions.ts). a session that is gone takes its dead cookies with it here, so the page never
+  // has to call logout, which could end a session another tab just started
+  private async refreshRefusal(req: Request, res: Response, refreshToken: string, userId: string, sid: unknown) {
+    const reuse = await db.transaction((tx) => endIfReused(tx, req, refreshToken))
+    if(reuse) {
+      tellOfReuse(req, reuse)
+    } else if(typeof sid === 'string') {
       const [live] = await db.select({id: sessionsTable.id}).from(sessionsTable)
         .where(and(eq(sessionsTable.id, sid), eq(sessionsTable.userId, userId), gt(sessionsTable.expiresAt, new Date())))
       if(live) {
@@ -470,32 +541,24 @@ export class AuthController {
   public async handleForgotPassword(req: Request, res: Response) {
     const {email} = await parseOrThrow(forgotPasswordPayloadModel, req.body)
 
-    const [userInDb] = await db.select().from(usersTable).where(eq(usersTable.email, email))
+    // the same response whether or not the user exists, so this endpoint can't be used to check which emails are
+    // registered, and sent before the database is asked, so it takes the same time too
+    ApiResponse.ok(res, 'If an account with this email exists, a reset password email has been sent')
 
-    // same response whether or not the user exists, so this endpoint can't be used to check which emails are registered
-    const genericMessage = 'If an account with this email exists, a reset password email has been sent'
+    inBackground(req.log, {task: 'forgot-password'}, async () => {
+      const {token, hashedToken} = createTempToken()
 
-    if(!userInDb) {
-      return ApiResponse.ok(res, genericMessage)
-    }
+      // one statement, and the mail goes to the address it returns: the account's address at the moment the link is saved
+      const [user] = await db.update(usersTable).set({resetPasswordToken: hashedToken, resetPasswordTokenExpiry: new Date(Date.now() + RESET_LINK_MS)})
+        .where(eq(usersTable.email, email))
+        .returning({id: usersTable.id, email: usersTable.email, firstName: usersTable.firstName})
 
-    const {token: resetPasswordToken, hashedToken: hashedResetPasswordToken} = createTempToken()
-    const resetPasswordTokenExpiry = new Date(Date.now() + RESET_LINK_MS)
-
-    const [result] = await db.update(usersTable).set({resetPasswordToken: hashedResetPasswordToken, resetPasswordTokenExpiry}).where(eq(usersTable.id, userInDb.id)).returning({id: usersTable.id})
-
-    if(!result) {
-      throw ApiError.internal('Could not save reset password token in db')
-    }
-
-    const resetUrl = `${getFrontendUrl()}/reset-password?token=${resetPasswordToken}`
-
-    // send the reset password email without awaiting it, so a mail failure or the extra delay doesn't reveal that the user exists
-    sendResetPasswordMail(userInDb.email, userInDb.firstName, resetUrl).catch((error) => {
-      req.log.error({err: error, mail: 'reset-password', userId: userInDb.id}, 'mail failed')
+      if(user) {
+        await sendResetPasswordMail(user.email, user.firstName, `${getFrontendUrl()}/reset-password?token=${token}`).catch((error) => {
+          req.log.error({err: error, mail: 'reset-password', userId: user.id}, 'mail failed')
+        })
+      }
     })
-
-    return ApiResponse.ok(res, genericMessage)
   }
 
   public async handleResetPassword(req: Request, res: Response) {
@@ -515,7 +578,8 @@ export class AuthController {
     const hashedNewPassword = await bcrypt.hash(newPassword, PASSWORD_HASH_ROUNDS)
 
     // if valid, update the password, remove the reset token fields, and end every session, so every device is signed out,
-    // and every app's access (docs/OIDC.md, rule 18).
+    // and every app's access (docs/OIDC.md, rule 18). a change of email still waiting is cancelled too: after a new
+    // password nothing asked for earlier stays pending.
     // the link was opened from the inbox, which proves the email just as verification does, so it also verifies the account:
     // that is how an invited user (no password yet, see admin invites) finishes setting up. any pending verification link is
     // cancelled with it, and admin sudo mode ends with the sessions it was stored on. matching on the token means two uses of
@@ -528,7 +592,10 @@ export class AuthController {
         emailVerified: true,
         emailVerificationToken: null,
         emailVerificationTokenExpiry: null,
-      }).where(and(eq(usersTable.id, userInDb.id), eq(usersTable.resetPasswordToken, hashedToken))).returning({id: usersTable.id})
+        pendingEmail: null,
+        emailChangeToken: null,
+        emailChangeTokenExpiry: null,
+      }).where(and(eq(usersTable.id, userInDb.id), eq(usersTable.resetPasswordToken, hashedToken))).returning({id: usersTable.id, email: usersTable.email})
 
       if(updated) {
         // sessions before apps: the order matters (see revokeAllApps)
@@ -536,7 +603,7 @@ export class AuthController {
         const appsDisconnected = await revokeAllApps(tx, req, updated.id, 'password_reset')
         // an invited user setting their first password shows up here too, as firstPassword
         await recordEvent(tx, req, {action: auditActions.PASSWORD_RESET, actorId: updated.id, targetId: updated.id, details: {firstPassword: !userInDb.password}})
-        return {id: updated.id, appsDisconnected}
+        return {id: updated.id, email: updated.email, appsDisconnected}
       }
       return undefined
     })
@@ -553,6 +620,9 @@ export class AuthController {
       })
     }
 
+    // the link proved the inbox, so this browser is one the owner's sign-in shouldn't be held back in
+    rememberBrowser(res, result.email, hashedNewPassword)
+
     return ApiResponse.ok(res, 'Password reset successfully', {id: result.id, appsDisconnected: result.appsDisconnected})
   }
 
@@ -567,7 +637,8 @@ export class AuthController {
       throw ApiError.unauthorized('User not found')
     }
 
-    const isPasswordValid = await bcrypt.compare(currentPassword, userInDb.password)
+    const comparedHash = userInDb.password
+    const isPasswordValid = await bcrypt.compare(currentPassword, comparedHash)
 
     if(!isPasswordValid) {
       throw ApiError.badRequest('Current password is incorrect')
@@ -576,15 +647,24 @@ export class AuthController {
     const hashedNewPassword = await bcrypt.hash(newPassword, PASSWORD_HASH_ROUNDS)
 
     // end every session, then start a fresh one here, so other devices are signed out while this one stays signed in.
-    // every app the person allowed is cut off too, and asks again (docs/OIDC.md, rule 18).
+    // every app the person allowed is cut off too, and asks again (docs/OIDC.md, rule 18). a change of email or a reset
+    // link still waiting is cancelled: after a new password nothing asked for earlier stays pending.
     // a fresh session also ends sudo mode, since the password it confirmed has changed. the second factor hasn't changed, so
     // its mark moves over, or an admin would be shut out of /admin
     const result = await db.transaction(async (tx) => {
-      const [updated] = await tx.update(usersTable).set({password: hashedNewPassword}).where(eq(usersTable.id, userInDb.id)).returning({id: usersTable.id})
+      const [updated] = await tx.update(usersTable).set({
+        password: hashedNewPassword,
+        pendingEmail: null,
+        emailChangeToken: null,
+        emailChangeTokenExpiry: null,
+        resetPasswordToken: null,
+        resetPasswordTokenExpiry: null,
+      }).where(and(eq(usersTable.id, userInDb.id), eq(usersTable.password, comparedHash))).returning({id: usersTable.id, email: usersTable.email})
 
-      // the account was deleted from another device while the password was being checked
+      // the password was reset or changed, or the account deleted, while the typed one was being checked: each of those
+      // has already ended this session
       if(!updated) {
-        throw ApiError.unauthorized('User not found')
+        throw ApiError.unauthorized('Session has ended')
       }
 
       // sessions before apps: the order matters (see revokeAllApps)
@@ -592,10 +672,12 @@ export class AuthController {
       const mfaVerifiedAt = ended.find(({id}) => id === req.sessionId)?.mfaVerifiedAt ?? null
       const appsDisconnected = await revokeAllApps(tx, req, updated.id, 'password_changed')
       await recordEvent(tx, req, {action: auditActions.PASSWORD_CHANGED, actorId: updated.id, targetId: updated.id})
-      return {id: updated.id, appsDisconnected, tokens: await startSession(tx, updated.id, req, mfaVerifiedAt)}
+      return {id: updated.id, email: updated.email, appsDisconnected, tokens: await startSession(tx, updated.id, req, mfaVerifiedAt)}
     })
 
     setSessionCookies(res, result.tokens)
+    // its cookie was made with the old password, and this browser has just set the new one
+    rememberBrowser(res, result.email, hashedNewPassword)
 
     // after the commit, never inside it: a mail is a network call, and a failed one must not undo the change
     sendPasswordChangedMail(userInDb.email, userInDb.firstName, 'changed', `${getFrontendUrl()}/forgot-password`, result.appsDisconnected).catch((error) => {
@@ -734,7 +816,8 @@ export class AuthController {
     }
 
     // 400, not 401: the session is fine, and a 401 would make the frontend try a refresh
-    const isPasswordValid = await bcrypt.compare(password, userInDb.password)
+    const comparedHash = userInDb.password
+    const isPasswordValid = await bcrypt.compare(password, comparedHash)
 
     if(!isPasswordValid) {
       throw ApiError.badRequest('Password is incorrect')
@@ -745,7 +828,7 @@ export class AuthController {
     // the email is kept on the event, since the account it belonged to is gone (see the privacy policy's retention)
     const deletedUser = await db.transaction(async (tx) => {
       const [deleted] = await tx.delete(usersTable)
-        .where(and(eq(usersTable.id, userId), ne(usersTable.role, userRolesEnum.ADMIN)))
+        .where(and(eq(usersTable.id, userId), ne(usersTable.role, userRolesEnum.ADMIN), eq(usersTable.password, comparedHash)))
         .returning({id: usersTable.id, email: usersTable.email, firstName: usersTable.firstName, avatarFileId: usersTable.avatarFileId})
       if(deleted) {
         await recordEvent(tx, req, {action: auditActions.ACCOUNT_DELETED, actorId: deleted.id, targetId: deleted.id, details: {email: deleted.email}})
@@ -754,7 +837,12 @@ export class AuthController {
     })
 
     if(!deletedUser) {
-      throw ApiError.forbidden('Admin accounts can only be deleted on the server')
+      // promoted, or the password changed (or the account deleted), since it was read: only the first is a matter of role
+      const [current] = await db.select({role: usersTable.role}).from(usersTable).where(eq(usersTable.id, userId))
+      if(current?.role === userRolesEnum.ADMIN) {
+        throw ApiError.forbidden('Admin accounts can only be deleted on the server')
+      }
+      throw ApiError.unauthorized('Session has ended')
     }
 
     // the sessions went with the row (on delete cascade); the cookies go too
@@ -787,55 +875,60 @@ export class AuthController {
     }
 
     // 400, not 401: the session is fine, and a 401 would make the frontend try a refresh
-    const isPasswordValid = await bcrypt.compare(password, userInDb.password)
+    const comparedHash = userInDb.password
+    const isPasswordValid = await bcrypt.compare(password, comparedHash)
 
     if(!isPasswordValid) {
       throw ApiError.badRequest('Password is incorrect')
-    }
-
-    if(newEmail === userInDb.email) {
-      throw ApiError.badRequest('That is already your email')
     }
 
     // the same answer whether or not the new address has an account, so this can't be used to check who's registered;
     // an address that's taken gets a notice instead of a link, and the unique constraint is checked again on confirm
     const genericMessage = `Check ${newEmail} for a link to confirm it`
 
-    const [taken] = await db.select({id: usersTable.id}).from(usersTable).where(eq(usersTable.email, newEmail))
+    const {token, hashedToken} = createTempToken()
+    const change = await db.transaction(async (tx) => {
+      // the row is locked, matching the compared hash, before the address is looked up, so a refusal reads the same for a
+      // taken address and a free one
+      const [locked] = await tx.select({email: usersTable.email, firstName: usersTable.firstName}).from(usersTable)
+        .where(and(eq(usersTable.id, userId), eq(usersTable.password, comparedHash))).for('update')
+      if(!locked) {
+        throw ApiError.unauthorized('Session has ended')
+      }
 
-    if(taken) {
-      // recorded the same as a request that goes ahead, so the log can't be read as a list of who has an account.
+      if(newEmail === locked.email) {
+        throw ApiError.badRequest('That is already your email')
+      }
+
+      const [taken] = await tx.select({id: usersTable.id}).from(usersTable).where(eq(usersTable.email, newEmail))
+
+      // a new request replaces any earlier one, so only the latest link works
+      if(!taken) {
+        await tx.update(usersTable).set({
+          pendingEmail: newEmail,
+          emailChangeToken: hashedToken,
+          emailChangeTokenExpiry: new Date(Date.now() + EMAIL_CHANGE_LINK_MS),
+        }).where(eq(usersTable.id, userId))
+      }
+      // recorded the same for a taken address, so the log can't be read as a list of who has an account.
       // no address in details: a taken one belongs to someone else, and email_changed records the move once it's confirmed
-      await recordEvent(db, req, {action: auditActions.EMAIL_CHANGE_REQUESTED, actorId: userId, targetId: userId})
+      await recordEvent(tx, req, {action: auditActions.EMAIL_CHANGE_REQUESTED, actorId: userId, targetId: userId})
+
+      return {...locked, taken: Boolean(taken)}
+    })
+
+    if(change.taken) {
       sendEmailTakenMail(newEmail).catch((error) => {
         req.log.error({err: error, mail: 'email-taken', userId}, 'mail failed')
       })
       return ApiResponse.ok(res, genericMessage)
     }
 
-    // a new request replaces any earlier one, so only the latest link works
-    const {token, hashedToken} = createTempToken()
-    const saved = await db.transaction(async (tx) => {
-      const [updated] = await tx.update(usersTable).set({
-        pendingEmail: newEmail,
-        emailChangeToken: hashedToken,
-        emailChangeTokenExpiry: new Date(Date.now() + EMAIL_CHANGE_LINK_MS),
-      }).where(eq(usersTable.id, userId)).returning({id: usersTable.id})
-      if(updated) {
-        await recordEvent(tx, req, {action: auditActions.EMAIL_CHANGE_REQUESTED, actorId: userId, targetId: userId})
-      }
-      return updated
-    })
-
-    if(!saved) {
-      throw ApiError.internal('Could not save email change in db')
-    }
-
-    sendConfirmEmailChangeMail(newEmail, userInDb.firstName, `${getFrontendUrl()}/confirm-email?token=${token}`, EMAIL_CHANGE_LINK_MS / 60_000).catch((error) => {
+    sendConfirmEmailChangeMail(newEmail, change.firstName, `${getFrontendUrl()}/confirm-email?token=${token}`, EMAIL_CHANGE_LINK_MS / 60_000).catch((error) => {
       req.log.error({err: error, mail: 'confirm-email-change', userId}, 'mail failed')
     })
     // the current address hears about it at once, before anything can change
-    sendEmailChangeRequestedMail(userInDb.email, userInDb.firstName, newEmail, `${getFrontendUrl()}/forgot-password`).catch((error) => {
+    sendEmailChangeRequestedMail(change.email, change.firstName, newEmail, `${getFrontendUrl()}/forgot-password`).catch((error) => {
       req.log.error({err: error, mail: 'email-change-requested', userId}, 'mail failed')
     })
 
@@ -882,7 +975,9 @@ export class AuthController {
       })
     } catch (error) {
       if((error as {cause?: {code?: string}})?.cause?.code === '23505') {
-        await db.update(usersTable).set({pendingEmail: null, emailChangeToken: null, emailChangeTokenExpiry: null}).where(eq(usersTable.id, userInDb.id))
+        await db.update(usersTable).set({pendingEmail: null, emailChangeToken: null, emailChangeTokenExpiry: null})
+          // only the change this link was for: a newer one asked for in the meantime stays
+          .where(and(eq(usersTable.id, userInDb.id), eq(usersTable.emailChangeToken, hashedToken)))
         throw ApiError.conflict('That email now belongs to another account, so it could not be used')
       }
       throw error
@@ -902,9 +997,14 @@ export class AuthController {
   public async handleResendVerification(req: Request, res: Response) {
     const {email} = await parseOrThrow(resendVerificationPayloadModel, req.body)
 
-    // same response for no account, a verified one and an unverified one, so this can't be used to check who signed up
-    const genericMessage = 'If this email is waiting to be confirmed, a new link has been sent'
+    // the same response for no account, a verified one and an unverified one, so this can't be used to check who signed
+    // up, and sent before the database is asked, so it takes the same time too
+    ApiResponse.ok(res, 'If this email is waiting to be confirmed, a new link has been sent')
 
+    inBackground(req.log, {task: 'resend-verification'}, () => this.renewVerificationLink(req, email))
+  }
+
+  private async renewVerificationLink(req: Request, email: string) {
     const {token: emailVerificationToken, hashedToken: hashedEmailVerificationToken} = createTempToken()
     const emailVerificationTokenExpiry = new Date(Date.now() + VERIFICATION_LINK_MS)
 
@@ -924,15 +1024,13 @@ export class AuthController {
       isNotNull(usersTable.password),
       canReplaceLink,
     ))
-    .returning({id: usersTable.id})
+    .returning({id: usersTable.id, email: usersTable.email})
 
     if(linkRenewed) {
-      sendEmailVerificationMail(email, verificationUrl(emailVerificationToken)).catch((error) => {
+      await sendEmailVerificationMail(linkRenewed.email, verificationUrl(emailVerificationToken)).catch((error) => {
         req.log.error({err: error, mail: 'verification', userId: linkRenewed.id}, 'mail failed')
       })
     }
-
-    return ApiResponse.ok(res, genericMessage)
   }
 
 }

@@ -64,15 +64,16 @@ describe('POST /auth/sign-in', () => {
     assert.equal((await new Client(baseUrl).post('/auth/sign-in', {})).status, 400)
   })
 
-  test('five failed attempts lock the email, even for the right password', async () => {
+  test('five failed attempts from one address lock it out of that account, even with the right password', async () => {
     const user = await createUser()
+    const client = new Client(baseUrl)
 
     for(let attempt = 0; attempt < 5; attempt++) {
-      const response = await new Client(baseUrl).post('/auth/sign-in', {email: user.email, password: 'wrong-password'})
+      const response = await client.post('/auth/sign-in', {email: user.email, password: 'wrong-password'})
       assert.equal(response.status, 401)
     }
 
-    const locked = await new Client(baseUrl).post('/auth/sign-in', {email: user.email, password: user.password})
+    const locked = await client.post('/auth/sign-in', {email: user.email, password: user.password})
     assert.equal(locked.status, 429)
   })
 })

@@ -124,6 +124,7 @@ export const activityActions = {
   profile_updated: 'Profile edited',
   avatar_changed: 'Photo changed',
   sessions_revoked: 'Devices signed out',
+  session_reuse_detected: 'Old sign-in key reused',
   account_deleted: 'Deleted own account',
   admin_reauth: 'Admin password and code confirmed',
   admin_reauth_failed: 'Wrong admin password',

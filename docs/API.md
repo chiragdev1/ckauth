@@ -78,6 +78,8 @@ Sessions use two **`httpOnly` cookies** that the API sets on sign-in and on emai
 | `access_token` | Proves who the user is on every request | Short (`ACCESS_TOKEN_EXPIRY`, e.g. 15 min) |
 | `refresh_token` | Gets a new access token when the old one expires | Longer (`REFRESH_TOKEN_EXPIRY`, e.g. 1 day) |
 
+A third cookie, `known_browser` (`__Host-known_browser` in production), says that this browser has been signed in to an account before. It is **not** a session and signs nobody in: all it does is pick which [rate limit](#rate-limits) counts a sign-in, so that someone guessing passwords elsewhere can't lock the owner out. It holds a random ID, a keyed hash of the email address (not the address) and a mark that changes when the password does (never the password), is `httpOnly`, lasts 180 days and is kept when you sign out. It counts only while the password it was set for is still the account's. It is set by a successful sign-in, a verified email, a password reset or change, and by a refresh that finds none for the account's address and current password. After an email or password change it stops counting until it is set again.
+
 What this means for a browser client:
 
 - Send cookies with every request: `fetch(url, { credentials: 'include' })`, or `axios` with `withCredentials: true`.
@@ -125,13 +127,17 @@ Every response from a limited endpoint carries the standard `RateLimit-Policy` a
 | Endpoint | Limit | Counted per |
 |---|---|---|
 | `POST /auth/sign-in` | 100 per 15 min | IP address |
-| `POST /auth/sign-in` | 5 **failed** attempts per 15 min | Email address. Successful sign-ins don't count; any failure does (`401` wrong password, `403` unverified). |
+| `POST /auth/sign-in` | 5 **failed** attempts per 15 min | Known browser, or email address and IP address. Successful sign-ins don't count; any failure does (`401` wrong password, `403` unverified). |
+| `POST /auth/sign-in` | 20 **failed** attempts per 15 min | Email address, browsers that are new to the account, all together. |
+| `POST /auth/sign-in` | 20 **failed** attempts per 15 min | Email address, known browsers of the account, all together. |
 | `POST /auth/sign-up` | 10 per hour | IP address |
-| `POST /auth/sign-up` | 5 per hour | Email address. Stops one inbox being flooded from many IPs. |
+| `POST /auth/sign-up` | 5 per hour | Email address and IP address. Sign-up's emails also have a 15-minute cooldown each. |
 | `POST /auth/resend-verification` | 10 per hour | IP address |
-| `POST /auth/resend-verification` | 3 per hour | Email address |
+| `POST /auth/resend-verification` | 3 per hour | Email address and IP address. Every request counts, except one refused by the count below. |
+| `POST /auth/resend-verification` | 3 per 15 min | Email address. Stops one inbox being flooded from many IPs. |
 | `POST /auth/forgot-password` | 10 per hour | IP address |
-| `POST /auth/forgot-password` | 3 per hour | Email address |
+| `POST /auth/forgot-password` | 3 per hour | Email address and IP address. Every request counts, except one refused by the count below. |
+| `POST /auth/forgot-password` | 3 per 15 min | Email address. Stops one inbox being flooded from many IPs. |
 | `POST /auth/verify-email/:token` | 20 per 15 min | IP address |
 | `POST /auth/reset-password/:token` | 20 per 15 min | IP address |
 | `POST /auth/refresh` | 60 per minute | IP address |
@@ -157,7 +163,9 @@ Every response from a limited endpoint carries the standard `RateLimit-Policy` a
 | `GET /oauth/userinfo` and `POST /oauth/userinfo` | 1200 per 15 min, shared | App and IP address (the app is the `client_id` inside the access token, once its signature has been checked). Every call counts; a token CKAuth didn't sign never reaches the counter. Over it the answer is `429` with `{"error": "temporarily_unavailable"}`. |
 
 - **The per-email limits apply whether or not the account exists,** with the same `429`, so they can't be used to find out who's registered.
-- **While an email is limited, even the right password gets `429`.** Show "too many attempts, try again later" rather than "wrong password".
+- **While a sign-in is limited, even the right password gets `429`.** Show "too many attempts, try again later" rather than "wrong password".
+- **A stranger's wrong guesses don't lock the owner out.** Each address has its own count for an email, and a browser that has signed in to the account before (a *known browser*, see [Authentication](#authentication)) is counted apart from all the others. An owner on a new browser who is held up anyway can reset the password by email: the reset makes that browser known. A request refused by one of the two counts over several browsers doesn't use up the browser's own five. A browser is known only while the password it signed in with is still the account's, so after a change or a reset the owner's other devices count as new ones until they sign in again. All known browsers share one count of 20.
+- **`forgot-password` and `resend-verification` answer `429` with their own message** when a count for the email refuses (per email, or per email and IP address): `Too many requests. Use the newest email we sent, or try again later`. A link has normally just been sent and still works. The count per email lasts 15 minutes, the one per email and IP address an hour.
 - IPv6 addresses are grouped by `/56` subnet, because one user usually controls a whole block of them.
 
 ---
@@ -231,7 +239,7 @@ Verifies the user's email. `:token` comes from the `?token=` in the verification
 { "success": true, "message": "Email verified successfully", "data": { "id": "7a95b874-5c81-4cf8-8c88-33f6015c7aa5" } }
 ```
 
-**The user is now signed in:** the response sets the `access_token` and `refresh_token` cookies, exactly like [Sign in](#post-authsign-in), so send them straight to the app. Any session started before verifying is ended. A welcome email is sent.
+**The user is now signed in:** the response sets the `access_token` and `refresh_token` cookies (and `known_browser`), exactly like [Sign in](#post-authsign-in), so send them straight to the app. If this browser already held a session, on this account or another, it is replaced, as at sign-in. A welcome email is sent.
 
 **Errors**
 
@@ -257,7 +265,7 @@ Signs the user in and sets the session cookies.
 | `password` | string | Required, at least 6 characters |
 | `code` | string | Optional: the six digits an admin's authenticator app shows. Spaces are ignored. Leave it out until the API asks for it; for an account without a second factor it is ignored |
 
-**Response: `200`** (sets the `access_token` and `refresh_token` cookies)
+**Response: `200`** (sets the `access_token`, `refresh_token` and `known_browser` cookies)
 
 ```json
 { "success": true, "message": "User signed in successfully", "data": { "id": "7a95b874-…" } }
@@ -275,11 +283,13 @@ Signs the user in and sets the session cookies.
 | `429` | `Too many wrong codes. Try again in 15 minutes. …`, with `"code": "MFA_LOCKED"` and `Retry-After` | Five wrong codes in a row. No code is accepted until then, not even a right one. |
 | `503` | `"code": "MFA_UNAVAILABLE"` | The server can't check codes, because its `TOTP_ENCRYPTION_KEY` is missing or isn't the one the second factor was saved with. Nothing is used up. Accounts without a second factor aren't affected. |
 
-> **The second factor of an admin.** Admins sign in with a password and a six-digit code ([TOTP](GLOSSARY.md#sign-in-and-security), RFC 6238: a new one every 30 seconds, and one step early or late is accepted). It is set up only on the server ([DEPLOYMENT.md](DEPLOYMENT.md#the-second-factor-of-an-admin)): no endpoint sets up, shows or removes one. A wrong password gets the same `401` whether or not the account has one. Tries are counted per account in the database, so they are limited even when Redis is down, and sign-in and [`POST /admin/reauth`](#post-adminreauth) share the count. The code answers above don't use up the 5 failed attempts per email address.
+> **The second factor of an admin.** Admins sign in with a password and a six-digit code ([TOTP](GLOSSARY.md#sign-in-and-security), RFC 6238: a new one every 30 seconds, and one step early or late is accepted). It is set up only on the server ([DEPLOYMENT.md](DEPLOYMENT.md#the-second-factor-of-an-admin)): no endpoint sets up, shows or removes one. A wrong password gets the same `401` whether or not the account has one. Tries are counted per account in the database, so they are limited even when Redis is down, and sign-in and [`POST /admin/reauth`](#post-adminreauth) share the count. The code answers above don't use up any of the [counts of failed attempts](#rate-limits).
 
 > **New-device email.** When the browser signing in has no other live session on this account (judged by its user agent), the owner is emailed "New sign-in to your account", naming the browser and IP with a link to the device list. Signing in again on the same browser sends nothing. The user agent is a hint, not proof: a different device that sends the same one is treated as known, so no email goes out (see [known limitations](../README.md#known-limitations)).
 
-> **Signing in again on a signed-in browser** (an app asked for a fresh sign-in, or switching account) replaces that browser's session: the session its `refresh_token` cookie names is deleted in the same transaction that starts the new one, so the device list never shows the same browser twice. Only a right password does this; a wrong one leaves the old session working.
+> **Signing in again on a signed-in browser** (an app asked for a fresh sign-in, or switching account) replaces that browser's session: the session its `refresh_token` cookie names is deleted in the same transaction that starts the new one, so the device list never shows the same browser twice. Only a right password does this; a wrong one leaves the old session working. If that cookie holds a token replaced long ago, it is also treated as [reuse](#post-authrefresh): recorded, and the owner of that session is told.
+
+> **A password changed at the same moment** wins. If it is reset or changed while the one typed is being checked, the sign-in answers `401` as for any wrong password, and no session is started.
 
 ---
 
@@ -300,10 +310,12 @@ Gets a new access token using the `refresh_token` cookie. **Both cookies are rep
 | Status | Message |
 |---|---|
 | `401` | `Refresh token not provided` (with `"code": "NO_SESSION"`: this browser was never signed in) / `Invalid or expired refresh token` / `Invalid refresh token payload` (the session existed but has ended: say "you've been signed out"). Both cookies are cleared; send the user to sign in. |
-| `401` | `This session was just renewed, please try again`, with `"code": "SESSION_RENEWED"`: another tab sent the same refresh token a moment earlier and won. The session is alive and no cookie is touched. Wait a moment for the other tab's cookies, then call this again. |
+| `401` | `This session was just renewed, please try again`, with `"code": "SESSION_RENEWED"`: another tab sent the same refresh token less than a minute ago and won. The session is alive and no cookie is touched. Wait a moment for the other tab's cookies, then call this again. |
 | `403` | `Please verify your email before signing in` |
 
 > Never call [log out](#post-authlogout) because a refresh failed: another tab may have just renewed the session, and it would end.
+
+> **A replaced token that comes back ends the session.** This is called *reuse detection*. Each refresh token works once. If one that was already replaced is sent again, two parties may hold the same sign-in (a copied cookie, or a browser that never received the new one), and there is no telling which is the owner. So the session is ended: the answer is `401` `Invalid or expired refresh token` with no `code`, and both cookies are cleared. The only exception is the token replaced last, for one minute (`SESSION_RENEWED` above). A `session_reuse_detected` event is recorded, and the owner is emailed "We signed one of your devices out", unless the request came from the same browser and IP address as the session's last refresh. Other devices stay signed in.
 
 > Only this device's session is renewed; other devices are untouched. The session's "last active" time, browser and IP address are updated.
 
@@ -414,6 +426,7 @@ Any other field (`email`, `role`, …) is refused with `400`, so a profile edit 
 | `400` | `Invalid input fields: …` / `Password is incorrect` (a `400`, not a `401`, so a client doesn't try to refresh) |
 | `403` | `Admin accounts can only be deleted on the server` (see [Admin endpoints](#admin-endpoints)) |
 | `429` | 5 wrong passwords in 15 minutes |
+| `401` | `Session has ended`: also when the password was reset or changed elsewhere while this request was being checked. Nothing is deleted. |
 | `401` / `403` | Same as [`GET /auth/me`](#get-authme) |
 
 ---
@@ -443,6 +456,7 @@ Any other field (`email`, `role`, …) is refused with `400`, so a profile edit 
 |---|---|
 | `400` | `Invalid input fields: …` / `Password is incorrect` / `That is already your email` |
 | `429` | 5 requests in an hour |
+| `401` | `Session has ended`: also when the password was reset or changed elsewhere while this request was being checked. Nothing is sent or changed. |
 | `401` / `403` | Same as [`GET /auth/me`](#get-authme) |
 
 ---
@@ -662,6 +676,8 @@ Sends a new verification link to an account that signed up but hasn't confirmed 
 
 > The response is the same for an unconfirmed account, a confirmed one and no account at all, so it can't reveal who has signed up. Only an unconfirmed sign-up gets a mail. Invited users don't: they finish with the link in their invite.
 
+> **The answer comes first.** It is sent before the account is looked up, so it takes the same time for every address. The link is made and mailed straight afterwards, and a failure there is logged on the server, not returned.
+
 > **60-second cooldown.** If the last link was sent less than a minute ago, nothing is sent (with the same response), and that link keeps working. After that, a new link replaces the old one even if it hasn't expired. A link cancelled by a wrong password can be replaced straight away. Show a countdown on the button rather than letting it be pressed again at once.
 
 **Errors:** `400` for invalid input, `429` (see [Rate limits](#rate-limits)).
@@ -684,9 +700,9 @@ Sends a password reset email. The link is valid for 15 minutes.
 { "success": true, "message": "If an account with this email exists, a reset password email has been sent", "data": null }
 ```
 
-> The response is the same whether or not the account exists.
+> The response is the same whether or not the account exists, and it is sent before the account is looked up, so it takes the same time too. The link is made and mailed straight afterwards.
 
-**Errors:** `400` for invalid input.
+**Errors:** `400` for invalid input, `429` (see [Rate limits](#rate-limits)).
 
 ---
 
@@ -707,6 +723,8 @@ Sets a new password. `:token` comes from the `?token=` in the reset link. Afterw
 ```
 
 > **Every device is signed out, and every app is disconnected.** The user has to sign in again with the new password, and allow each app they use through Sign in with CKAuth again. `appsDisconnected` says how many there were.
+
+> **A waiting change of email is cancelled,** so its link stops working. The response also sets the `known_browser` cookie, so the browser that opened the link is remembered for the new password and can sign in even while [the counts for that email](#rate-limits) are full.
 
 > **It also verifies the email.** The link was opened from the inbox, which proves the address just as the verification link does. This is how an [invited user](#post-adminusers) finishes setting up: the invite is a reset link for an account that has no password yet.
 
@@ -730,19 +748,20 @@ Sets a new password. `:token` comes from the `?token=` in the reset link. Afterw
 | `currentPassword` | string | Required |
 | `newPassword` | string | Required, 6–72 characters, different from `currentPassword` |
 
-**Response: `200`** (sets new cookies)
+**Response: `200`** (sets new cookies, and `known_browser` for the new password)
 
 ```json
 { "success": true, "message": "Password changed successfully", "data": { "id": "7a95b874-…", "appsDisconnected": 0 } }
 ```
 
-> **Other devices are signed out**, and this one stays signed in. **Every app is disconnected** (`appsDisconnected` says how many): each one asks for permission again at the next sign-in.
+> **Other devices are signed out**, and this one stays signed in. **Every app is disconnected** (`appsDisconnected` says how many): each one asks for permission again at the next sign-in. A waiting change of email and an unused password reset link are cancelled.
 
 **Errors**
 
 | Status | Message |
 |---|---|
 | `400` | `Invalid input fields: …` / `Current password is incorrect` |
+| `401` | `Session has ended`: also when the password was reset or changed elsewhere while this request was being checked. Nothing is changed. |
 | `401` / `403` | Same as [`GET /auth/me`](#get-authme) |
 
 ---
@@ -1271,6 +1290,7 @@ The log is **append-only**: the database refuses to edit any event, and refuses 
 | `profile_updated` | `PATCH /auth/me` that changed a stored value | the user → themselves | `firstName`, `lastName`, `age`: `true` for each field whose value changed; never the values |
 | `avatar_changed` | a photo is uploaded, or removed (removing one that's already gone records nothing) | the user → themselves | `removed`: `true` for a removal |
 | `sessions_revoked` | `DELETE /auth/sessions/:id`, or `DELETE /auth/sessions` that signed at least one device out | the user → themselves | `count`: devices signed out; `current`: whether it was this device |
+| `session_reuse_detected` | a refresh token that was already replaced came back, and its session was ended (see [refresh](#post-authrefresh)) | none → the user | `sameBrowser`: whether it came from the same browser and IP address as the session's last refresh |
 | `account_deleted` | `DELETE /auth/me` | the user → themselves | `email`, kept since the account is gone |
 | `admin_reauth` / `admin_reauth_failed` | `POST /admin/reauth`: password and code right / password wrong | the admin → themselves | |
 | `mfa_enrolled` | `manage-users mfa` on the server set up or replaced a second factor | none → the admin | `replaced`: whether there was one before; `sessionsEnded`: devices signed out |
