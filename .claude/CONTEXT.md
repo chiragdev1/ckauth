@@ -453,7 +453,7 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
 **CI** `.github/workflows/`: `api.yml` / `web.yml` (path filters at line 5) → reusable `deploy.yml` →
 `deploy/deploy.sh` on the VPS. `proof.yml` (pull requests touching the code, Wednesdays, by hand; no secrets, no deploy) →
 `scripts/proof/`: `breaks.js` + `break-list.js` (each rule taken out: its test must fail; the `find` texts must match the code),
-`log-search.js`, `stryker.config.js` + `mutation-score.js` + `survivors.js` (a surviving change is killed or explained; `STRICT` files),
+`log-search.js`, `stryker.config.js` + `mutation-score.js` + `survivors.js` (a surviving change is killed or explained; `STRICT` files; on a pull request only when `mutation-needed.js` says so; a new file in `src/app/oauth/` goes into a part of `proof.yml`'s matrix),
 `codeql.js` (counts the SARIF files the analyze step writes, not GitHub's alert list; the job turns diff-informed analysis
 off, or a pull request is judged on its changed lines only), `zap.js`, `site.js` (the built app behind the real Caddy files), `conformance.js`. Big counts by env: `RACE_ROUNDS`, `FUZZ_CASES`,
 `TEST_LOG_LEVEL`. Its `e2e` jobs are the only CI run of the browser suite, one per Playwright project (text report only on

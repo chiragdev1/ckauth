@@ -762,6 +762,7 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 
 - **The server remembers the last run:** each deploy writes its commit to `/opt/ckauth/.last-run` just before it copies files, and a run that doesn't contain that commit is refused ([how it decides](docs/specs/08-launch.md#the-runs-commit-is-written-down)). Before, only the live versions were compared, and after a rollback or a failed deploy those are older than the files on the server.
 - **Only runs on `main` deploy,** and re-running a rollback is always refused.
+- **Mutation tests on a pull request** now run only when it touches the OAuth or OIDC code, their tests or the mutation setup. The weekly run is always complete.
 - **A new workflow, `repo.yml`,** runs `check-repo.js` and its tests on every pull request and every Monday.
 
 ---
