@@ -198,7 +198,7 @@ describe(`${CASES} generated values each (FUZZ_SEED=${seed})`, () => {
       fc.constantFrom(other!, `${header}.${payload}.`, `${header}.${payload}`, `${genuine}.x`, 'x'.repeat(5000)),
     )
     let accepted = 0
-    await holds(fc.asyncProperty(fc.oneof(around(genuine!), forged), async (hint) => {
+    await holds(fc.asyncProperty(fc.oneof(around(genuine!), fc.constant(genuine!), forged), async (hint) => {
       const found = await readIdTokenHint(hint)
       // the last character of a signature has bits nobody reads, so a few spellings of the same token are the same token
       const sameToken = hint.startsWith(`${header}.${payload}.`) && Buffer.from(hint.split('.')[2]!, 'base64url').equals(Buffer.from(signature, 'base64url')) && hint.split('.').length === 3
@@ -216,7 +216,8 @@ describe(`${CASES} generated values each (FUZZ_SEED=${seed})`, () => {
   })
 
   test('origins: only the registered one may read an answer', async () => {
-    const origins = fc.oneof(around(ORIGIN), fc.webUrl(), fc.constantFrom('null', '*', 'http://notes.example', 'https://notes.example.', 'https://notes.example:443', 'https://NOTES.example', 'https://notes.example.evil.test', 'https://evil.test?https://notes.example', 'https://shop.example'))
+    // the right one on its own as well: inside around() alone it came up so rarely that a run could fail by chance
+    const origins = fc.oneof(around(ORIGIN), fc.constant(ORIGIN), fc.webUrl(), fc.constantFrom('null', '*', 'http://notes.example', 'https://notes.example.', 'https://notes.example:443', 'https://NOTES.example', 'https://notes.example.evil.test', 'https://evil.test?https://notes.example', 'https://shop.example'))
       // what http lets a header hold; it also trims the ends, so what arrives is the trimmed text
       .filter((value) => /^[\x21-\x7e\x80-\xff](?:[\x20-\x7e\x80-\xff]*[\x21-\x7e\x80-\xff])?$/.test(value))
     let accepted = 0
