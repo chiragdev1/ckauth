@@ -15,13 +15,13 @@ const reasons = (...changed) => mutationReasons(changed, config.tap.testFiles)
 
 describe('mutationReasons', () => {
   test('the code it changes, the tests it runs, what they share and its setup all count', () => {
-    for(const file of ['src/app/oauth/grant.ts', 'src/app/oidc/keys.ts', 'test/oidc.test.ts', 'test/connected-apps.test.ts', 'test/helpers.ts', 'test/env.ts', 'scripts/proof/survivors.js', 'scripts/proof/stryker.config.js', '.github/workflows/proof.yml']) {
+    for(const file of ['src/app/oauth/grant.ts', 'src/app/oidc/keys.ts', 'test/oidc.test.ts', 'test/connected-apps.test.ts', 'test/helpers.ts', 'test/env.ts', 'scripts/proof/survivors.js', 'scripts/proof/stryker.config.js', '.github/workflows/proof.yml', 'package.json', 'pnpm-lock.yaml']) {
       assert.deepEqual(reasons('README.md', file), [file])
     }
   })
 
   test('the rest does not', () => {
-    assert.deepEqual(reasons('src/app/auth/routes.ts', 'test/sign-in-limits.test.ts', 'frontend/src/app.tsx', 'deploy/deploy.sh', '.github/workflows/deploy.yml', 'scripts/proof/zap.js', 'docs/src/app/oauth/x.md'), [])
+    assert.deepEqual(reasons('src/app/auth/routes.ts', 'test/sign-in-limits.test.ts', 'frontend/src/app.tsx', 'frontend/package.json', 'deploy/deploy.sh', '.github/workflows/deploy.yml', 'scripts/proof/zap.js', 'docs/src/app/oauth/x.md'), [])
   })
 })
 
@@ -47,8 +47,8 @@ describe('the job', () => {
   function run(event) {
     const output = join(repo, '.git/output')
     writeFileSync(output, '')
-    const {status, stderr} = spawnSync(process.execPath, [join(root, 'scripts/proof/mutation-needed.js')], {cwd: repo, encoding: 'utf8', timeout: 20_000, env: {PATH: process.env.PATH, EVENT: event, GITHUB_OUTPUT: output}})
-    return {status, stderr, output: readFileSync(output, 'utf8')}
+    const {status, stdout, stderr} = spawnSync(process.execPath, [join(root, 'scripts/proof/mutation-needed.js')], {cwd: repo, encoding: 'utf8', timeout: 20_000, env: {PATH: process.env.PATH, EVENT: event, GITHUB_OUTPUT: output}})
+    return {status, stdout, stderr, output: readFileSync(output, 'utf8')}
   }
 
   test('with nothing to compare with it fails, and says nothing', () => {
@@ -73,6 +73,13 @@ describe('the job', () => {
     assert.equal(run('pull_request').output, 'run=true\n')
     commit({'src/app/moved.ts': 'the same text before and after, so git could call it a rename'}, ['src/app/oauth/moved.ts'])
     assert.equal(run('pull_request').output, 'run=true\n')
+  })
+
+  test('a line break in a file name cannot start a line of the log', () => {
+    commit({'src/app/oauth/a\n::error::b.ts': 'x'})
+    const {output, stdout} = run('pull_request')
+    assert.equal(output, 'run=true\n')
+    assert.doesNotMatch(stdout, /^::/m)
   })
 })
 

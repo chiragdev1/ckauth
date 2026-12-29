@@ -14,6 +14,7 @@ if(process.env.EVENT === 'pull_request') {
   if(changed.length === 0) throw new Error('the pull request changes no file, so the comparison went wrong')
   const reasons = mutationReasons(changed, config.tap.testFiles)
   run = reasons.length > 0
-  console.log(run ? `mutation tests run, because of:\n${reasons.join('\n')}` : `mutation tests are skipped: none of the ${changed.length} changed files is one they look at. the weekly run has them all`)
+  // quoted: a line break in a file's name could otherwise start a command for github's log
+  console.log(run ? `mutation tests run, because of:\n${reasons.map(file => JSON.stringify(file)).join('\n')}` : `mutation tests are skipped: none of the ${changed.length} changed files is one they look at. the weekly run has them all`)
 }
 appendFileSync(process.env.GITHUB_OUTPUT, `run=${run}\n`)

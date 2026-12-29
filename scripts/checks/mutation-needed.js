@@ -3,6 +3,9 @@
 // complete. used by scripts/proof/mutation-needed.js
 const SETUP = [
   '.github/workflows/proof.yml',
+  // stryker's own version, and the libraries the code relies on
+  'package.json',
+  'pnpm-lock.yaml',
   'scripts/checks/mutation-needed.js',
   'scripts/checks/proof-answers.js',
   'scripts/proof/mutation-needed.js',
