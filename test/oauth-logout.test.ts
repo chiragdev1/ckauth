@@ -214,7 +214,7 @@ describe('/oauth/logout: which app, and where it may return to', () => {
   test('row 3: a hint ckauth did not sign as an id token proves nothing', async () => {
     const clientId = await registerApp()
     const {kid} = (await getSigningKeys()).ES256
-    const [publicJwk] = await getPublishedJwks()
+    const publicJwk = (await getPublishedJwks()).find(({alg}) => alg === 'ES256')
     const foreign = await jose.generateKeyPair('ES256')
     const good = await hintFor(clientId)
     const [, payload = '', signature = ''] = good.split('.')

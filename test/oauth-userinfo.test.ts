@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto'
+import { createHash, createPublicKey, randomBytes } from 'node:crypto'
 import { beforeEach, describe, test } from 'node:test'
 import { and, eq, sql } from 'drizzle-orm'
 import * as jose from 'jose'
@@ -220,8 +220,8 @@ describe('only an access token ckauth signed for itself passes (rule 14)', () =>
     const now = Math.floor(Date.now() / 1000)
     const claims = {iss: ISSUER, sub: grant.subject, aud: ISSUER, client_id: grant.clientId, gid: grant.grantId, scope: 'openid', iat: now, exp: now + 600, jti: crypto.randomUUID()}
     // the public key in every form a confused verifier might use as an hmac secret
-    const publicPem = generateKeyPairSync('ec', {namedCurve: 'P-256'}).publicKey.export({type: 'spki', format: 'pem'}) as string
-    for(const secret of [JSON.stringify((await getPublishedJwks())[0]), publicPem]) {
+    const publicPem = createPublicKey(process.env.OIDC_SIGNING_KEY!.replace(/\\n/g, '\n')).export({type: 'spki', format: 'pem'}) as string
+    for(const secret of [JSON.stringify((await getPublishedJwks()).find(({alg}) => alg === 'ES256')), publicPem]) {
       const hs = await new jose.SignJWT(claims).setProtectedHeader({alg: 'HS256', kid: signing.kid, typ: 'at+jwt'}).sign(new TextEncoder().encode(secret))
       assertRefused(await userinfo(hs), 401, 'invalid_token')
     }

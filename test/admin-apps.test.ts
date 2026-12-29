@@ -744,6 +744,9 @@ describe('being seen', () => {
     const path = `/admin/apps/${app.clientId}`
     const patch = (change: Record<string, unknown>) => browser.patch(path, {version: app.version, ...change})
     app = await told(patch({name: 'Corner Shop'}), null)
+    // how its id tokens are signed gives an app nothing more (spec 09, A4)
+    app = await told(patch({idTokenAlg: 'ES256'}), null)
+    assert.equal(app.idTokenAlg, 'ES256')
     app = await told(patch({scopes: ['openid']}), null)
     app = await told(patch({scopes: ['openid', 'email']}), /new address or permission[\s\S]*Added: email/)
     app = await told(patch({redirectUris: [CALLBACK, 'https://shop.example/two']}), /Added: https:\/\/shop\.example\/two/)
@@ -831,6 +834,18 @@ describe('spec 09: which algorithm signs an app\'s ID tokens', () => {
     }
     const families = new Set((await db.select().from(oauthRefreshTokensTable)).map(({familyId}) => familyId))
     assert.deepEqual([...families], [stored!.familyId])
+  })
+
+  test('row 12: a code from before the change is redeemed after it, for an ID token signed the new way', async () => {
+    const {browser} = await sudoAdmin()
+    const {app, use} = await register(browser)
+    const visitor = await person()
+    await connect(visitor.browser, use)
+    const code = await unusedCode(visitor.browser, use)
+    ok(await browser.patch(`/admin/apps/${app.clientId}`, {version: app.version, idTokenAlg: 'ES256'}))
+    const answer = await token(use, code)
+    assert.equal(answer.status, 200, JSON.stringify(answer.body))
+    assert.equal(algOf(answer.body.id_token), 'ES256')
   })
 
   test('row 12: another value is refused, and so is a change without sudo mode', async () => {

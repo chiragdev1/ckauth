@@ -867,7 +867,7 @@ describe('row 10: prompt=none with an id_token_hint answers for that person only
   test('a hint that isn\'t a valid id token for this app: login_required', async () => {
     const {clientId, browser, raviSub} = await twoPeople()
     const sameSector = await registerApp({name: 'Sister'})
-    const [jwk] = await getPublishedJwks()
+    const jwk = (await getPublishedJwks()).find(({alg}) => alg === 'ES256')
     const good = await hintFor(clientId, raviSub)
     const hints = {
       'another app\'s, with the same sub': await hintFor(sameSector, raviSub),

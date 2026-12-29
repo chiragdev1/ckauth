@@ -95,7 +95,12 @@ async function readPrivateKey(pem: string, alg: IdTokenAlg): Promise<{privateKey
     }
     // extractable so the public half can be worked out from it; the private half is never exported or sent anywhere
     const privateKey = await jose.importPKCS8(pem.replace(/\\n/g, '\n').trim(), alg, {extractable: true})
-    return {privateKey, published: await publishedKey(privateKey, alg)}
+    const published = await publishedKey(privateKey, alg)
+    // a mistyped rsa key can still import, then sign what its own public half refuses, so each key has to sign once here
+    // rather than fail in every app after a code is spent
+    const signature = await new jose.CompactSign(new TextEncoder().encode('ckauth')).setProtectedHeader({alg}).sign(privateKey)
+    await jose.compactVerify(signature, published.verifyKey, {algorithms: [alg]})
+    return {privateKey, published}
   } catch {
     throw new Error(`not ${privateKeyKinds[alg]}`)
   }

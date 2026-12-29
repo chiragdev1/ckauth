@@ -81,7 +81,7 @@ async function allowedVisitor(app: App) {
   return signIn(baseUrl, user)
 }
 
-type Answer = {id_token?: string | undefined, access_token: string, refresh_token?: string | undefined}
+type Answer = {id_token?: string | undefined, refresh_token?: string | undefined}
 type Library = {signIn: (browser: Client) => Promise<Answer>, refresh: (token: string) => Promise<Answer>}
 
 // onlyAccept: the algorithm the app is set to accept. left out, the library's own default

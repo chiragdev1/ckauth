@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto'
+import { createHash, createPrivateKey, generateKeyPairSync, randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, test } from 'node:test'
 import dotenv from 'dotenv'
 import * as jose from 'jose'
@@ -53,6 +53,16 @@ async function newRsaKey(modulusLength = 2048, publicExponent = 65537) {
   const parts: Record<string, string> = {d: d!, p: p!, q: q!, dp: dp!, dq: dq!, qi: qi!}
   const privateKey = await jose.importPKCS8(pem, 'RS256')
   return {pem, privateKey, jwk, parts, secrets: [...Object.values(parts), bodyOf(pem)]}
+}
+
+// one bit of the modulus wrong, as a slip in copying leaves it: it still reads as a key of the right size and exponent
+function withOneBitWrong(key: {pem: string, secrets: string[]}) {
+  const der = createPrivateKey(key.pem).export({type: 'pkcs8', format: 'der'})
+  der[100]! ^= 1
+  // its own first and last line around the changed bytes
+  const [first, ...rest] = key.pem.trim().split('\n')
+  const pem = [first, ...der.toString('base64').match(/.{1,64}/g)!, rest.at(-1), ''].join('\n')
+  return {pem, secrets: [...key.secrets, bodyOf(pem)]}
 }
 
 const envKey = process.env.OIDC_SIGNING_KEY
@@ -360,6 +370,14 @@ describe('spec 09: the RSA key, and both settings', () => {
     }
   })
 
+  test('row 8: an RSA key with one bit wrong imports, but can\'t sign for its own public half: unusable, never quoted', async () => {
+    const [signing, rsa] = [await newKey(), await newRsaKey()]
+    const wrongBit = withOneBitWrong(rsa)
+    // jose takes it as it is, so only trying it out can tell
+    await jose.importPKCS8(wrongBit.pem, 'RS256')
+    await assertUnavailable(() => restartWith(signing.pem, undefined, wrongBit.pem), /^OIDC_RSA_SIGNING_KEY is not one RSA private key/, [signing, wrongBit])
+  })
+
   test('row 8: the ES256 key missing, or an RSA key there, beside a good RSA key: logged once, never quoted', async () => {
     const rsa = await newRsaKey()
     await assertUnavailable(() => restartWith(undefined, undefined, rsa.pem), /^OIDC_SIGNING_KEY is not set$/, [rsa])
@@ -497,6 +515,16 @@ describe('a server whose keys are unusable', () => {
     assert.equal(location!.href, `${ISSUER}/authorize/error?error=invalid_redirect_uri`)
   })
 
+  test('only the RSA key missing: /oauth/authorize tells the app so too, though the app is on ES256', async () => {
+    const {clientId, browser} = await signedInShop()
+    restartWith(envKey, undefined, '')
+    const {status, location} = await browser.navigate(authorizePath(clientId, {prompt: 'none'}))
+    assert.equal(status, 302)
+    assert.equal(`${location!.origin}${location!.pathname}`, REDIRECT_URI)
+    assert.deepEqual(Object.fromEntries(location!.searchParams), {error: 'temporarily_unavailable', error_description: UNAVAILABLE, state: 'the-state', iss: ISSUER})
+    assert.equal((await db.select().from(oauthCodesTable)).length, 0)
+  })
+
   test('a sign-in already waiting gets no code and stays usable; cancelling still works', async () => {
     const clientId = await registerApp()
     const user = await createUser()
@@ -584,7 +612,7 @@ describe('the oidc-public-key command', () => {
       restartWith(signing.pem, `[${stdout.trim()}]`)
       assert.deepEqual((await getJwks()).body.keys, [rsaJwk, signing.jwk, key.jwk])
     }
-    for(const unfit of [await newRsaKey(1024), await newRsaKey(2048, 3)]) {
+    for(const unfit of [await newRsaKey(1024), await newRsaKey(2048, 3), withOneBitWrong(key)]) {
       const {code, stdout, stderr} = await run(unfit.pem)
       assert.equal(code, 1)
       assert.equal(stdout, '')
