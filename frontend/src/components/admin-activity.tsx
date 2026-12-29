@@ -72,6 +72,7 @@ function describeAction(event: ActivityEvent): Described {
     case 'sign_in': return { tone: 'neutral', Icon: LogIn, actor, verb: event.details?.newDevice ? 'signed in on a new device' : 'signed in', target: null }
     case 'sign_in_failed': return { tone: 'warn', Icon: ShieldAlert, actor: null, verb: 'Wrong password at sign-in for', target }
     case 'email_verified': return { tone: 'good', Icon: MailCheck, actor, verb: 'verified their email', target: null }
+    case 'session_reuse_detected': return { tone: 'warn', Icon: ShieldAlert, actor: null, verb: 'An old sign-in key came back, so a device was signed out for', target, extra: event.details?.sameBrowser ? ' (same browser and address)' : '' }
     case 'password_changed': return { tone: 'neutral', Icon: KeyRound, actor, verb: 'changed their password', target: null }
     case 'password_reset': return { tone: 'neutral', Icon: KeyRound, actor, verb: event.details?.firstPassword ? 'set their password from an invite' : 'reset their password by email', target: null }
     // an email change is how an account takeover locks the owner out, so it stands out
