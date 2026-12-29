@@ -3,34 +3,34 @@
 Measured every week from **GitHub Actions runner (US)** against https://ckauth.chiragdev.com, by `scripts/perf/measure.js` on `main`.
 Each number is the median of 7 cold page loads in Chromium (no cache, new connections). Lower is better.
 
-**Latest run:** 21 Dec 2026 · compared with 14 Dec 2026
+**Latest run:** 29 Dec 2026 · compared with 21 Dec 2026
 
 ## Latest run against the previous one
 
 | Where | Metric | Previous run | Latest run | Change |
 |---|---|--:|--:|---|
-| Desktop · home page | Time to first byte | 746 ms | 589 ms | ⚪ −21% |
-| Desktop · home page | Largest contentful paint | 1,144 ms | 952 ms | ⚪ −17% |
-| Desktop · home page | Page fully loaded | 2,023 ms | 1,572 ms | ⚪ −22% |
-| Desktop · home page | Layout shift | 0.090 | 0.069 | ⚪ −23% |
-| Desktop · home page | Downloaded | 296 KB | 297 KB | ⚪ +0% |
-| Desktop · sign-in page | Time to first byte | 734 ms | 586 ms | ⚪ −20% |
-| Desktop · sign-in page | Largest contentful paint | 2,132 ms | 1,752 ms | ⚪ −18% |
-| Desktop · sign-in page | Page fully loaded | 1,961 ms | 1,400 ms | 🟢 **−29%** faster |
-| Desktop · sign-in page | Layout shift | 0.001 | 0.000 | ⚪ −100% |
-| Desktop · sign-in page | Downloaded | 206 KB | 207 KB | ⚪ +0% |
-| Phone on slow 4G · home page | Time to first byte | 733 ms | 587 ms | ⚪ −20% |
-| Phone on slow 4G · home page | Largest contentful paint | 1,252 ms | 1,104 ms | ⚪ −12% |
-| Phone on slow 4G · home page | Page fully loaded | 2,726 ms | 2,506 ms | ⚪ −8% |
+| Desktop · home page | Time to first byte | 589 ms | 717 ms | ⚪ +22% |
+| Desktop · home page | Largest contentful paint | 952 ms | 1,124 ms | ⚪ +18% |
+| Desktop · home page | Page fully loaded | 1,572 ms | 1,914 ms | ⚪ +22% |
+| Desktop · home page | Layout shift | 0.069 | 0.090 | 🔴 **+30%** jumpier |
+| Desktop · home page | Downloaded | 297 KB | 297 KB | ⚪ +0% |
+| Desktop · sign-in page | Time to first byte | 586 ms | 711 ms | ⚪ +21% |
+| Desktop · sign-in page | Largest contentful paint | 1,752 ms | 2,064 ms | ⚪ +18% |
+| Desktop · sign-in page | Page fully loaded | 1,400 ms | 1,710 ms | ⚪ +22% |
+| Desktop · sign-in page | Layout shift | 0.000 | 0.000 | ⚪ ±0% |
+| Desktop · sign-in page | Downloaded | 207 KB | 208 KB | ⚪ +1% |
+| Phone on slow 4G · home page | Time to first byte | 587 ms | 716 ms | ⚪ +22% |
+| Phone on slow 4G · home page | Largest contentful paint | 1,104 ms | 1,296 ms | ⚪ +17% |
+| Phone on slow 4G · home page | Page fully loaded | 2,506 ms | 2,716 ms | ⚪ +8% |
 | Phone on slow 4G · home page | Layout shift | 0.001 | 0.001 | ⚪ ±0% |
-| Phone on slow 4G · home page | Downloaded | 296 KB | 297 KB | ⚪ +0% |
-| Phone on slow 4G · sign-in page | Time to first byte | 740 ms | 591 ms | ⚪ −20% |
-| Phone on slow 4G · sign-in page | Largest contentful paint | 3,224 ms | 3,032 ms | ⚪ −6% |
-| Phone on slow 4G · sign-in page | Page fully loaded | 2,285 ms | 2,093 ms | ⚪ −8% |
+| Phone on slow 4G · home page | Downloaded | 297 KB | 297 KB | ⚪ +0% |
+| Phone on slow 4G · sign-in page | Time to first byte | 591 ms | 723 ms | ⚪ +22% |
+| Phone on slow 4G · sign-in page | Largest contentful paint | 3,032 ms | 3,312 ms | ⚪ +9% |
+| Phone on slow 4G · sign-in page | Page fully loaded | 2,093 ms | 2,312 ms | ⚪ +10% |
 | Phone on slow 4G · sign-in page | Layout shift | 0.000 | 0.000 | ⚪ ±0% |
-| Phone on slow 4G · sign-in page | Downloaded | 206 KB | 207 KB | ⚪ +0% |
-| API (`GET /api/`) | Round trip, typical | 244 ms | 233 ms | ⚪ −5% |
-| API (`GET /api/`) | Round trip, slowest 5% | 245 ms | 234 ms | ⚪ −4% |
+| Phone on slow 4G · sign-in page | Downloaded | 207 KB | 208 KB | ⚪ +1% |
+| API (`GET /api/`) | Round trip, typical | 233 ms | 240 ms | ⚪ +3% |
+| API (`GET /api/`) | Round trip, slowest 5% | 234 ms | 241 ms | ⚪ +3% |
 
 🟢 faster · 🔴 slower · ⚪ within normal noise (under 25%, or only a few ms)
 
@@ -39,41 +39,41 @@ Each number is the median of 7 cold page loads in Chromium (no cache, new connec
 ```mermaid
 xychart-beta
   title "Home page, desktop: time to first byte (ms)"
-  x-axis ["9 Nov", "16 Nov", "23 Nov", "30 Nov", "7 Dec", "14 Dec", "21 Dec"]
+  x-axis ["9 Nov", "16 Nov", "23 Nov", "30 Nov", "7 Dec", "14 Dec", "21 Dec", "29 Dec"]
   y-axis "ms" 0 --> 896
-  line [730, 629, 594, 675, 708, 746, 589]
+  line [730, 629, 594, 675, 708, 746, 589, 717]
 ```
 
 ```mermaid
 xychart-beta
   title "Home page, desktop: largest contentful paint (ms)"
-  x-axis ["9 Nov", "16 Nov", "23 Nov", "30 Nov", "7 Dec", "14 Dec", "21 Dec"]
+  x-axis ["9 Nov", "16 Nov", "23 Nov", "30 Nov", "7 Dec", "14 Dec", "21 Dec", "29 Dec"]
   y-axis "ms" 0 --> 1383
-  line [1152, 992, 956, 1052, 1108, 1144, 952]
+  line [1152, 992, 956, 1052, 1108, 1144, 952, 1124]
 ```
 
 ```mermaid
 xychart-beta
   title "Home page, phone on slow 4G: largest contentful paint (ms)"
-  x-axis ["9 Nov", "16 Nov", "23 Nov", "30 Nov", "7 Dec", "14 Dec", "21 Dec"]
+  x-axis ["9 Nov", "16 Nov", "23 Nov", "30 Nov", "7 Dec", "14 Dec", "21 Dec", "29 Dec"]
   y-axis "ms" 0 --> 1570
-  line [1308, 1132, 1104, 1168, 1240, 1252, 1104]
+  line [1308, 1132, 1104, 1168, 1240, 1252, 1104, 1296]
 ```
 
 ```mermaid
 xychart-beta
   title "Sign-in page, phone on slow 4G: largest contentful paint (ms)"
-  x-axis ["9 Nov", "16 Nov", "23 Nov", "30 Nov", "7 Dec", "14 Dec", "21 Dec"]
-  y-axis "ms" 0 --> 3917
-  line [3264, 3088, 2968, 3024, 3204, 3224, 3032]
+  x-axis ["9 Nov", "16 Nov", "23 Nov", "30 Nov", "7 Dec", "14 Dec", "21 Dec", "29 Dec"]
+  y-axis "ms" 0 --> 3975
+  line [3264, 3088, 2968, 3024, 3204, 3224, 3032, 3312]
 ```
 
 ```mermaid
 xychart-beta
   title "API round trip, typical (ms)"
-  x-axis ["9 Nov", "16 Nov", "23 Nov", "30 Nov", "7 Dec", "14 Dec", "21 Dec"]
+  x-axis ["9 Nov", "16 Nov", "23 Nov", "30 Nov", "7 Dec", "14 Dec", "21 Dec", "29 Dec"]
   y-axis "ms" 0 --> 293
-  line [242, 210, 236, 212, 232, 244, 233]
+  line [242, 210, 236, 212, 232, 244, 233, 240]
 ```
 
 ## What the metrics mean
@@ -90,6 +90,7 @@ xychart-beta
 
 | Date | Desktop TTFB | Desktop LCP | Phone LCP | Phone sign-in LCP | Home KB | API typical |
 |---|--:|--:|--:|--:|--:|--:|
+| 29 Dec 2026 | 717 ms | 1,124 ms | 1,296 ms | 3,312 ms | 297 KB | 240 ms |
 | 21 Dec 2026 | 589 ms | 952 ms | 1,104 ms | 3,032 ms | 297 KB | 233 ms |
 | 14 Dec 2026 | 746 ms | 1,144 ms | 1,252 ms | 3,224 ms | 296 KB | 244 ms |
 | 7 Dec 2026 | 708 ms | 1,108 ms | 1,240 ms | 3,204 ms | 296 KB | 232 ms |
