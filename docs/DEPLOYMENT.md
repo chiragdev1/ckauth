@@ -352,7 +352,7 @@ ls -l .env api.env | grep -v -- '-rw-rw---- .* deploy'   # lists any file that i
 |---|---|
 | `DOMAIN` | `ckauth.chiragdev.com` |
 
-**7e. Optional, recommended: approve each deploy.** Tick **Required reviewers** and add yourself. Every deploy then waits for you to click **Approve** in the Actions tab. Also set **Deployment branches and tags** to **Selected branches** with `main` only: the deploy job refuses other branches itself, but a branch can change its own copy of the workflow, and can't change this setting.
+**7e. Optional, recommended: approve each deploy.** Tick **Required reviewers** and add yourself. Every deploy then waits for you to click **Approve** in the Actions tab. Also set **Deployment branches and tags** to **Selected branches and tags** with `main` only: the deploy job refuses other branches itself, but a branch can change its own copy of the workflow, and can't change this setting.
 
 **✅ Check:** the `production` environment shows 4 secrets and 1 variable. 💻 laptop:
 
@@ -528,7 +528,7 @@ This skips the build and deploys the existing image for that SHA. Only that one 
 - **Re-running the run you rolled back from** puts the bad version back. So does any newer run with an empty tag, or a push that deploys this service, until the bad commit is fixed or reverted on `main`: later commits still contain it. Do that first.
 - **Re-running a run from before these checks were added** (the first on 27 Dec 2026, `.last-run` after 29 Dec 2026), because a re-run uses that run's own old workflow file.
 
-**After cancelling a deploy halfway**, look at the server before starting the next one (🖥️ `pgrep -af deploy.sh` prints nothing once it's over): the script may still be running there, and would finish over the newer deploy.
+**After cancelling a deploy halfway**, look at the server before starting the next one (🖥️ it's over once `pgrep -af deploy.sh` prints nothing and `docker ps` shows no `migrate` container): the script or a migration may still be running there, and would finish over the newer deploy.
 
 > ⚠️ **Rollbacks don't undo database migrations.** An older API has to work with the newer database. That's why migrations must stay backwards-compatible ([see below](#database-changes-migrations)).
 
