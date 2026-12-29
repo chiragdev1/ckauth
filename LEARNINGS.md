@@ -19,7 +19,15 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
   → Removed.
   **Rule:** never log passwords, tokens, secrets or full request bodies on auth routes.
 
+- **A password that was just compared may not be the current one.** Comparing is slow on purpose, and the account can change meanwhile.
+  → Each write it allows names the compared hash (`where password = …`); a sign-in holds the person's row `FOR SHARE` until its session is saved.
+  **Rule:** treat "the password matched" as something to check again at the write. `FOR KEY SHARE` isn't enough to hold it: it lets an ordinary column be updated. And when a password changes, cancel everything that was waiting on the old one.
+
 ## Tokens & sessions
+
+- **A replaced token coming back means two holders.** Rotation alone can't tell which one is the owner.
+  → The session keeps the hash it replaced last, and an older one ends the session. The previous one gets a minute, for two tabs renewing together.
+  **Rule:** make rotation say something when it's broken. End with one conditional `DELETE`, so ten at once record it once, and apply the same check wherever a new session replaces an old cookie.
 
 - **Refresh tokens stored as plain text** (`95f7b62`). A database leak would have handed out working sessions.
   → Stored as SHA-256 hashes (`5c4c505`).
@@ -61,6 +69,12 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
   → Always `201 "check your email"`; the real owner learns the difference by email (`83025f2`).
 
   **Rule:** every auth endpoint answers the same way whether or not the account exists: same status, same body, similar response time. Explain differences by email, where only the inbox owner can read them.
+- **"Similar response time" is easiest to keep by not waiting.** Work done only for a real account takes time that can be measured.
+  → Forgot-password and resend answer first, then look up, write and mail; a wrong password's event isn't awaited.
+  **Rule:** put account-dependent work after the answer, give it one helper that logs failures and that tests can wait for (`settled()`), and test it by locking the table: the answer must still arrive.
+- **A limit keyed by the account alone is shared with strangers.** Anyone who knows the address can use it up.
+  → Sign-in counts per known browser or per address first, then per account, and a refusal by the wider count uses up nothing of the narrower one.
+  **Rule:** for every rate limit, ask who else can spend it, and what the owner does then.
 
 ## Email verification
 
@@ -189,6 +203,15 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 
 ## Testing
 
+- **A test for a full disk filled the memory.** It linked a file to `/dev/full`. With the rule deliberately broken, the next step read that device, which never ends, and the laptop ran out of memory.
+  → A folder in the file's place makes the write fail just as well. The stand-in copies at most 1,000 bytes, and each step has a time limit.
+  **Rule:** before breaking a rule on purpose, ask what the test does then. Never use an endless device in a test, and run the breaks under a memory limit.
+- **"Nothing was sent" passed before anything had run.** Once work moved after the response, a check that no mail went out looked too early to see one.
+  → The test client waits for background work before it returns.
+  **Rule:** an assertion that something didn't happen must first wait for everything that could make it happen. Prove it by making it happen once.
+- **"Ten at once" didn't catch a read-then-delete.** The requests arrived far enough apart to pass.
+  → A test holds the row until all of them have reached it.
+  **Rule:** a race test that has never failed with the protection removed proves nothing: force the order.
 - **A new check flagged good input.** The rule against naming local-only docs fired on the new, legitimate `ROADMAP.md` because "ignored" was judged from what git already tracked.
   → "Committable" now means tracked, or new and not ignored.
   **Rule:** run a new check against good new input as well as bad, not only to see it fail.

@@ -15,9 +15,20 @@ export function liveTags(text) {
   }))
 }
 
+// the commit of the last run that started to change the server: null only when the server says there's no file, and
+// undefined when what it says isn't one value. the file's own lines all arrive behind LAST_RUN=, so none can say absent
+export function lastRunIn(text) {
+  const found = text.split('\n').filter(line => line.startsWith('LAST_RUN'))
+  if(found.length !== 1) return undefined
+  if(found[0] === 'LAST_RUN_ABSENT') return null
+  return found[0].startsWith('LAST_RUN=') ? found[0].slice('LAST_RUN='.length) : undefined
+}
+
 // why the deploy must stop, or null to go on. git.known(commit) says whether git has it, and git.contains(newer, older)
 // whether newer is older itself or a later commit that includes it. both throw when git fails
-export function refusal({service, sha, tag, rollback, attempt, live}, git) {
+export function refusal({service, sha, tag, ref, rollback, attempt, live, lastRun}, git) {
+  // another branch would write down a commit main may never contain, and every later deploy would be refused
+  if(ref !== 'refs/heads/main') return "this run isn't on main"
   if(!Object.hasOwn(SERVICES, service)) return 'the service to deploy is neither api nor web'
   const commit = value => COMMIT.test(value ?? '') && git.known(value)
   if(!commit(sha)) return "this run's commit isn't one git knows"
@@ -37,10 +48,17 @@ export function refusal({service, sha, tag, rollback, attempt, live}, git) {
     if(!git.contains(sha, value)) return `the stack files would go back: the live ${name} is ${short(value)}, which this run's commit ${short(sha)} doesn't contain`
   }
 
+  // the live tags don't say whose files are on the server: a rollback leaves an older tag under newer files, and a failed
+  // deploy leaves the old tag under some of its own. only null is "no file", and what the file says is never repeated
+  if(lastRun !== null) {
+    if(!commit(lastRun)) return "/opt/ckauth/.last-run on the server isn't one line with the full sha of a commit git knows"
+    if(!git.contains(sha, lastRun)) return `the server's files would go back: this run's commit ${short(sha)} doesn't contain the last run's, in /opt/ckauth/.last-run`
+  }
+
   // a re-run keeps the tag that was typed the first time, so only a first attempt is someone deciding now
   const deliberate = rollback && attempt === '1'
-  if(running[service] && !deliberate && !git.contains(tag, running[service])) {
-    return `the ${service} would go back: ${short(running[service])} is live, and ${short(tag)} doesn't contain it`
+  if(tag !== sha && !deliberate) {
+    return `the ${service} would go back, or may: the image ${short(tag)} isn't this run's commit ${short(sha)}, and this isn't a rollback typed by hand on its first attempt`
   }
   return null
 }

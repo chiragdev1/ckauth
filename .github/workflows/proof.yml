@@ -131,24 +131,47 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node scripts/proof/log-search.js
 
+  # the mutation tests are the longest wait, so a pull request runs them only when it touches what they look at
+  mutation-needed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # the pull request merged into its base, and the base
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+        run: node scripts/proof/mutation-needed.js
+
   # the code changed in thousands of small ways, one at a time: a change no test notices is a rule nobody checks (P9)
   mutate:
+    needs: mutation-needed
+    if: needs.mutation-needed.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
+        # under src/app, shared out so that each part takes about as long (measured 29 Dec 2026)
         part:
-          - { name: token, files: token-controller }
-          - { name: requests, files: "requests-controller,grant" }
-          - { name: authorize, files: "controller,form-post,redirect-uri,subjects" }
-          - { name: params, files: "authorize-params,models,routes" }
-          - { name: clients, files: "client-auth,app-addresses" }
-          - { name: tokens, files: "issue-tokens,token-errors,prune,id-token-hint" }
-          - { name: bearer, files: "bearer,userinfo-controller,cors" }
-          - { name: revoke, files: "revoke,revoke-controller,app-changes" }
-          - { name: browser, files: "browser,logout-controller" }
-          - { name: oidc, files: oidc }
+          - { name: addresses, files: "oauth/app-addresses" }
+          - { name: params, files: "oauth/authorize-params,oauth/issue-tokens" }
+          - { name: errors, files: "oauth/token-errors,oauth/prune" }
+          - { name: authorize, files: "oauth/controller,oauth/form-post" }
+          - { name: token, files: "oauth/token-controller,oauth/models" }
+          - { name: requests, files: "oauth/requests-controller,oauth/grant" }
+          - { name: bearer, files: "oauth/bearer,oauth/cors,oauth/redirect-uri" }
+          - { name: clients, files: "oauth/client-auth,oauth/routes,oauth/userinfo-controller,oauth/subjects" }
+          - { name: browser, files: "oauth/browser,oauth/logout-controller,oauth/revoke-controller" }
+          - { name: keys, files: "oidc/*,oauth/revoke,oauth/app-changes,oauth/id-token-hint" }
     services: *postgres
     steps:
       - uses: actions/checkout@v7
@@ -167,11 +190,7 @@ jobs:
           FILES: ${{ matrix.part.files }}
           NODE_TEST_CONTEXT: stryker
         run: |
-          if [ "$FILES" = oidc ]; then
-            export MUTATE='src/app/oidc/*.ts'
-          else
-            export MUTATE="src/app/oauth/${FILES//,/.ts,src/app/oauth/}.ts"
-          fi
+          export MUTATE="src/app/${FILES//,/.ts,src/app/}.ts"
           set -o pipefail
           pnpm exec stryker run scripts/proof/stryker.config.js | tail -40
       - uses: actions/upload-artifact@v7

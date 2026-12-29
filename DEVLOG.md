@@ -750,9 +750,20 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 **In short:** a round of stricter rules for passwords, sessions and the limits on guessing. One migration (one nullable column), no new settings.
 
 - **A reset or a change of password cancels what was waiting:** a change of email, and for a change of password, a reset link too.
+- **Everything a password allows checks it's still the password when it writes:** signing in, changing it, changing the email, deleting the account and an admin's confirmation.
 - **Refresh token reuse detection:** a replaced token that comes back ends its session, records an event and emails the owner. The one replaced in the last minute is still treated as two tabs racing.
 - **Sign-in counts wrong passwords per browser:** a signed cookie marks a browser that has signed in to the account before, and other people's guesses don't use up its tries. A browser counts as known only while the password it signed in with is still the account's.
 - **The two routes that send a link** (forgot-password, resend) answer first and work afterwards, and count per address as well as per email.
+
+---
+
+## 29 Dec 2026 · Deploys that can't go back, part two
+**In short:** the deploy job no longer accepts an older run after a rollback or a failed deploy, and the repo checks run on every pull request. No migration, no new settings, no server step.
+
+- **The server remembers the last run:** each deploy writes its commit to `/opt/ckauth/.last-run` just before it copies files, and a run that doesn't contain that commit is refused ([how it decides](docs/specs/08-launch.md#the-runs-commit-is-written-down)). Before, only the live versions were compared, and after a rollback or a failed deploy those are older than the files on the server.
+- **Only runs on `main` deploy,** and re-running a rollback is always refused.
+- **Mutation tests on a pull request** now run only when it touches the OAuth or OIDC code, their tests or the mutation setup. The weekly run is always complete.
+- **A new workflow, `repo.yml`,** runs `check-repo.js` and its tests on every pull request and every Monday.
 
 ---
 

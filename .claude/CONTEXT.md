@@ -437,11 +437,12 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
   `scripts/checks/backup.test.js`.
 - `security.txt` (RFC 9116): `scripts/checks/security-txt.js`, called from `check-repo.js`; `security-txt.test.js`. Fails when
   `frontend/public/.well-known/security.txt` misses a field, expires within 30 days or is over a year out. `frontend/Caddyfile`
-  serves it as `text/plain`. No workflow runs `check-repo.js`, so the expiry is noticed only by `pnpm check:pr`.
+  serves it as `text/plain`. `repo.yml`'s Monday run notices the expiry (GitHub stops it after 60 quiet days).
 - Deploys can't go backwards (spec 08, B11): `deploy.yml`'s "Refuse to go backwards" step, before the upload, runs
   `scripts/deploy-direction.js` (rules in `scripts/checks/deploy-direction.js`, tests beside it, which also run the step as
-  written). `api.yml` and `web.yml` pass `rollback`. It compares against the server's `API_TAG`/`WEB_TAG`, not the stack
-  files, so a failed deploy that already uploaded newer files isn't seen.
+  written). `api.yml` and `web.yml` pass `rollback`. The run must be on `main` and contain the server's `API_TAG`, `WEB_TAG`
+  and `/opt/ckauth/.last-run` (the last run's commit, written by the step before the upload; `LAST_RUN_ABSENT` when there is none);
+  an image other than the run's own needs a deliberate rollback.
 - After a restore: `deploy/after-restore-oidc.sql` and `-no-events.sql` (run by hand as the owner; they leave the transaction
   open and only read `audit_events`), run from the files by `test/after-restore.test.ts`. A new table that holds something a
   person can withdraw or an admin can switch off goes into both.
@@ -453,11 +454,12 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
 **CI** `.github/workflows/`: `api.yml` / `web.yml` (path filters at line 5) → reusable `deploy.yml` →
 `deploy/deploy.sh` on the VPS. `proof.yml` (pull requests touching the code, Wednesdays, by hand; no secrets, no deploy) →
 `scripts/proof/`: `breaks.js` + `break-list.js` (each rule taken out: its test must fail; the `find` texts must match the code),
-`log-search.js`, `stryker.config.js` + `mutation-score.js` + `survivors.js` (a surviving change is killed or explained; `STRICT` files),
+`log-search.js`, `stryker.config.js` + `mutation-score.js` + `survivors.js` (a surviving change is killed or explained; `STRICT` files; on a pull request only when `mutation-needed.js` says so; a new file in `src/app/oauth/` goes into a part of `proof.yml`'s matrix),
 `codeql.js` (counts the SARIF files the analyze step writes, not GitHub's alert list; the job turns diff-informed analysis
 off, or a pull request is judged on its changed lines only), `zap.js`, `site.js` (the built app behind the real Caddy files), `conformance.js`. Big counts by env: `RACE_ROUNDS`, `FUZZ_CASES`,
 `TEST_LOG_LEVEL`. Its `e2e` jobs are the only CI run of the browser suite, one per Playwright project (text report only on
-failure, never traces). `perf.yml` weekly → `scripts/perf/`.
+failure, never traces). `perf.yml` weekly → `scripts/perf/`. `repo.yml` (every pull request, Mondays, by hand) →
+`scripts/checks/*.test.js`, then `check-repo.js`; no install, so a check may use only node's own modules.
 
 ## 8. Docs map
 
@@ -486,6 +488,8 @@ failure, never traces). `perf.yml` weekly → `scripts/perf/`.
 - **Work after the answer** (`src/utils/background.ts`): forgot-password, resend and a wrong password's event run after the response. A test
   must wait for `settled()` before asserting that something was (or wasn't) written or mailed; `Client.request` and `resetDatabase` already do.
   Awaiting a `Client` request while the test holds a lock that the background work needs will hang: start it, then await after the transaction.
+- **A password compared is not a password still current:** every write the right password allows must be conditional on the compared hash
+  (`where password = …`, or `withFactor`).
 - **An admin's codes** (spec 06): a wrong code is `403 MFA_INVALID`, and the frontend tells the many `403`s apart by `code`, never by text. `sign-in`'s
   failures-only limiters skip answers sent after the password was accepted (`res.locals.passwordAccepted`). A new way to start a session must decide
   its `mfaVerifiedAt`; `startSession` refuses an account with a second factor when it's null.
