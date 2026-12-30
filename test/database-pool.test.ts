@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { sql } from 'drizzle-orm'
 import pg from 'pg'
 
-import { db } from '../src/db/index.js'
+import { createDatabase, db } from '../src/db/index.js'
 import { logger } from '../src/utils/logger.js'
 import { Client, startApp } from './helpers.js'
 
@@ -78,6 +78,22 @@ describe('the database pool', () => {
     // the dead connection isn't handed out again: the pool takes the most recently released one first
     await db.execute(sql`select 1`)
     await db.execute(sql`select 1`)
+  })
+
+  // a statement stuck behind a lock, or just running away, would otherwise hold its connection for good
+  test('the api\'s statements are stopped after 30 seconds, on connections in utc', async () => {
+    const setting = async (name: string) => (await db.execute<{value: string}>(sql`select current_setting(${name}) as value`)).rows[0]!.value
+    assert.equal(await setting('statement_timeout'), '30s')
+    assert.equal(await setting('lock_timeout'), '0')
+    assert.equal(await setting('TimeZone'), 'UTC')
+  })
+
+  // the same pool with a short limit, so the test doesn't take 30 seconds
+  test('a statement over the limit fails, and the pool carries on', async () => {
+    const short = createDatabase({max: 1, statement_timeout: 200})
+    await assert.rejects(short.execute(sql`select pg_sleep(5)`), (error: {cause?: {code?: string}}) => error.cause?.code === '57014')
+    assert.equal((await short.execute(sql`select 1 as one`)).rows.length, 1)
+    await short.$client.end()
   })
 
   // a database that stops answering (paused, or packets dropped) would otherwise make each request wait for a connection

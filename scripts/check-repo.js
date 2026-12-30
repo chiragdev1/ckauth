@@ -1,7 +1,7 @@
 // repo-wide pre-PR rules that no compiler checks: secrets, the security rules in CLAUDE.md, files that must change together.
 // run by scripts/check-pr.js; compares the branch with origin/main (main if there's no remote). exits 1 on any failure; warnings don't fail
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { checkBetaBadge } from './checks/beta-badge.js'
@@ -13,6 +13,7 @@ import { checkUnlimitedRoutes } from './checks/unlimited-routes.js'
 import { checkSpecs } from './checks/specs.js'
 import { checkSecurityTxt } from './checks/security-txt.js'
 import { checkSessionLength } from './checks/session-length.js'
+import { checkLogMessages } from './checks/log-messages.js'
 import { breaks } from './proof/break-list.js'
 
 const failures = []
@@ -187,6 +188,11 @@ failures.push(...checkSessionLength({
   policy: readFileSync('frontend/src/pages/legal.tsx', 'utf8'),
   signIn: readFileSync('frontend/src/pages/sign-in.tsx', 'utf8'),
 }))
+
+// every log message is one the alerts can read, and each they do read is still logged (checks/log-messages.js). read from
+// the folder, so a file not committed yet counts too
+const logSources = readdirSync('src', { recursive: true }).filter(file => file.endsWith('.ts')).map(file => `src/${file}`)
+failures.push(...checkLogMessages(Object.fromEntries(logSources.map(file => [file, readFileSync(file, 'utf8')]))))
 
 // the web Caddyfile's @app list must match the routes in app.tsx, or a route gets a 404 (or a noindex goes missing)
 // /dev/… pages are development only (frontend/scripts/check-dist.js fails a build that ships one), so caddy never serves them

@@ -380,7 +380,7 @@ Each **deploy** job:
 3. API only: starts Postgres and applies database migrations. On the first deploy this creates all the tables.
 4. Starts the new container and waits until its health check passes.
 5. Records the version in `.env`.
-6. Validates and reloads the edge proxy.
+6. Checks the new site file inside the running edge proxy (`caddy validate`, which reads a configuration without using it), publishes it only if it passes, and reloads the proxy. A file that fails never replaces the live one; if the reload fails, the old file is put back.
 7. Requests the site from outside, as a final check.
 
 **✅ Check:** both runs are green. 🖥️ VPS:
@@ -823,6 +823,8 @@ The Board's deadlines come from the [DPDP Rules](GLOSSARY.md#growth-and-legal), 
 
 Locally: edit `src/db/schema.ts` → `pnpm db:generate` → review the SQL in `drizzle/` → `pnpm db:migrate` → commit the migration folder along with the code. The API deploy applies it automatically, **before** the new API starts. If it fails, the old API keeps running.
 
+A migration that changes a table needs a **lock** (a claim on it that others must wait for). `migrate` waits at most 5 seconds for one (the **lock timeout**), then stops with `55P03`, Postgres's error code for it: nothing was changed, and it is safe to run again. Its statements have no time limit of their own; the API's are stopped after 30 seconds (the **statement timeout**). The log shows the failed SQL and the code, not Postgres's own message, which can quote a row's value, and the Actions log is public.
+
 Rules that keep rollbacks safe:
 
 - **Add before you use.** Ship a new column (nullable or with a default) in one release, and start relying on it in the next.
@@ -899,6 +901,8 @@ Locally it's the same script: `pnpm build`, then `pnpm admin role you@example.co
 ### Performance measurements
 
 A weekly GitHub workflow (`.github/workflows/perf.yml`, Mondays 03:30 UTC, or run it by hand from the Actions tab) loads the live home page and `/sign-in` in Chromium on a desktop profile and a phone on slow 4G, and times 20 `GET /api/` calls. It only reads: no sign-ins, no email. Nothing needs setting up on the VPS or in secrets.
+
+Its last step checks the live **certificate** (what proves the site is `ckauth.chiragdev.com`, for HTTPS): `scripts/check-live-certificate.js` fails when it can't be verified, when the site doesn't answer after 3 tries, or when less than a quarter of its lifetime is left. Caddy renews with a third left, so that means renewal has stopped working. A failed run reaches you as GitHub's email. It runs even if the measurement failed, and the measurements are saved even if it fails. When certificates last only 45 days (2028), run the check daily: a weekly one would leave little time.
 
 Results go to an **orphan branch** (one with no shared history) called `perf-data`, created by the first run: `results.jsonl` holds one line per run, and `README.md` is the report with trend charts, which GitHub shows when you open the branch. Keeping them off `main` means the weekly commits never trigger a deploy. The same report appears in the run's summary.
 
@@ -1264,10 +1268,13 @@ cd /opt/edge && docker compose up -d --force-recreate caddy
 | `Configure SSH` / `Upload` → `Permission denied (publickey)` | `VPS_SSH_KEY` is wrong or incomplete, or the public key isn't in `/home/deploy/.ssh/authorized_keys` | Redo [VPS-ACCESS Part 3](VPS-ACCESS.md#part-3-github-actions--vps); paste the **whole** private key |
 | `Host key verification failed` | `VPS_KNOWN_HOSTS` is wrong, or the VPS was reinstalled | Run `ssh-keyscan` again and update the secret |
 | `docker login` → `denied` | The images belong to another account, or the job lacks `packages: read` | Image names must be `ghcr.io/chiragdev1/…` |
-| `migrate` fails | A migration's SQL failed; the old API is still serving | Read the error in the log, fix the migration, push again |
+| `migrate` fails with `55P03` | A lock it needed wasn't free within 5 seconds; nothing was changed, and the old API is still serving | Run the workflow again. If it keeps happening, something is holding the table: look for a long-running query or an open `psql` transaction |
+| `migrate` fails otherwise | A migration's SQL failed; the old API is still serving | The log has the failed SQL and Postgres's error code (**SQLSTATE**). For the reason in words, run that SQL against a copy of the data. Fix the migration, push again |
 | `--wait` → `container … is unhealthy` | The new version doesn't start | 🖥️ `docker compose logs api`; usually a missing setting in `api.env`. Roll back if needed |
 | `network edge … could not be found` | The edge proxy isn't running | 🖥️ `cd /opt/edge && docker compose up -d` |
-| `caddy validate` fails | A syntax error in `deploy/ckauth.caddy` | Fix it and push; the proxy kept its old, working config |
+| `caddy validate` fails | A mistake in `deploy/ckauth.caddy` (or in another project's file in `/opt/edge/sites`, which is checked along with it) | Fix it and push; the live site file was never replaced |
+| `the site file was not published: the one before is back` | The proxy's reload failed, or the deploy was cut off while publishing | Nothing to undo. Read the error above the line, then run the workflow again |
+| `COULD NOT PUT THE OLD SITE FILE BACK` or `COULD NOT REMOVE THE NEW SITE FILE` | The deploy failed and so did its own undo (a full disk, or folder rights) | 🖥️ VPS: do what the line says (it names the files), then `cd /opt/edge && docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile` |
 | The `Rate limits` step fails | The new API is live but isn't counting requests | Look for `rate limit not counted` or `redis error` in `docker compose logs api`; `docker compose ps redis` |
 | Smoke test fails, everything else passed | The `DOMAIN` variable is missing or wrong in the `production` environment; or, for the API, `/api/health` answers `503` because the new API can't reach its database (check `DATABASE_URL` in `api.env` and `docker compose logs api`) | Step 7d |
 | The deploy job never starts | Required reviewers are on | Approve it in the run |
@@ -1281,6 +1288,10 @@ cd /opt/edge && docker compose up -d --force-recreate caddy
 | Symptom | Fix |
 |---|---|
 | `api` keeps restarting | `docker compose logs api`. Usually a missing `EMAIL_FROM`/`RESEND_API_KEY` or a wrong `POSTGRES_PASSWORD` |
+| `api crashed` in the logs | An error nothing caught. The line holds the error; the API exits and Docker starts it again. Fix the cause the line names |
+| `redis not answering` | Redis is down or frozen (checked every 30 seconds). `docker compose ps redis`, then `docker compose restart redis` |
+| `rate limits counted in memory` at start | `REDIS_URL` isn't set, so the limits are forgotten at every restart. `deploy/compose.yml` sets it: check the copy in `/opt/ckauth` |
+| The **Performance** workflow's certificate step fails | Caddy isn't renewing the certificate, or the site is down. 🖥️ `cd /opt/edge && docker compose logs caddy`, and check that the DNS record and ports 80 and 443 still reach the server |
 | Disk full | `docker system df`, then `docker image prune -a` (removes images no container uses). Check `du -sh /opt/ckauth/backups` |
 | Locked out of SSH | 🌐 hPanel → VPS → **Browser terminal**, which always works. See [VPS-ACCESS troubleshooting](VPS-ACCESS.md#troubleshooting) |
 
@@ -1306,7 +1317,7 @@ cd /opt/edge && docker compose up -d --force-recreate caddy
 | `.github/workflows/deploy.yml` | The deploy job both pipelines share |
 | `scripts/deploy-direction.js` | Run by that job before it copies anything: [a deploy can't go backwards](#rolling-back) |
 | `.github/workflows/repo.yml` | The repo checks (`scripts/check-repo.js`) and their own tests, on every pull request and on Mondays |
-| `.github/workflows/perf.yml` | Weekly speed measurement of the live site (see "Performance measurements") |
+| `.github/workflows/perf.yml` | Weekly speed measurement of the live site, and its certificate check (see "Performance measurements") |
 
 ### Files on the VPS
 

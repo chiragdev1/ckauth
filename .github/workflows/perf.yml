@@ -3,6 +3,7 @@ name: Performance
 # measures the live site once a week from a github runner (scripts/perf/measure.js) and keeps every result on the
 # perf-data branch: results.jsonl (one line per run) and README.md, the report with charts, which github shows when
 # you open the branch. read-only against production: page loads and GET /api/, no sign-ins, no mail
+# the last step checks the site's certificate (scripts/check-live-certificate.js)
 on:
   schedule:
     # mondays 03:30 utc, 09:00 in india. schedules only run from the default branch, and github pauses them after
@@ -57,3 +58,9 @@ jobs:
           git add results.jsonl README.md
           git commit -m "perf: weekly measurement, $(date -u +%F)"
           git push origin perf-data
+
+      # last, and run whatever the steps above did: a red result never costs a measurement, and a failed measurement
+      # never hides it. fails when caddy has stopped renewing; github emails the owner about a failed run
+      - name: Check the certificate
+        if: ${{ !cancelled() }}
+        run: node scripts/check-live-certificate.js https://ckauth.chiragdev.com

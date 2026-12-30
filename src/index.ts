@@ -1,9 +1,13 @@
+// first: it loads .env and catches whatever the imports below throw
+import "./utils/crash.js";
 import http from "node:http"
-import "dotenv/config"
 import { createExpressApplication } from "./app/index.js";
 import { logger } from "./utils/logger.js";
 import { pruneAuditEvents } from "./app/auth/utils/audit.js";
 import { pruneExpiredOauthGrants, pruneExpiredOauthRequests } from "./app/oauth/prune.js";
+import { clearExpiredEmailChanges, pruneExpiredSessions } from "./app/auth/utils/prune.js";
+import { watchRedis } from "./app/middlewares/rate-limit.js";
+import { runEvery } from "./utils/schedule.js";
 
 async function main() {
   try {
@@ -19,27 +23,32 @@ async function main() {
       logger.info({port: PORT, env: process.env.NODE_ENV}, 'server started')
     })
 
-    // no cron needed: the api is always running. unref, so the timer alone never keeps the process alive
-    const prune = () => pruneAuditEvents()
+    watchRedis()
+
+    // every prune first runs a minute after start, then on its own interval (utils/schedule.ts)
+    const hour = 60 * 60 * 1000
+    runEvery(24 * hour, () => pruneAuditEvents()
       .then((deleted) => logger.info({deleted}, 'old audit events pruned'))
-      .catch((error) => logger.error({err: error}, 'audit event pruning failed'))
-    prune()
-    setInterval(prune, 24 * 60 * 60 * 1000).unref()
+      .catch((error) => logger.error({err: error}, 'audit event pruning failed')))
 
     // abandoned sign in with ckauth requests, hourly: each lives 10 minutes, and the per-ip limit lets one address
     // leave at most 400 an hour. runs whether or not OIDC_ENABLED is on, since the table exists either way
-    const pruneOauthRequests = () => pruneExpiredOauthRequests()
+    runEvery(hour, () => pruneExpiredOauthRequests()
       .then((deleted) => logger.info({deleted}, 'expired oauth requests pruned'))
-      .catch((error) => logger.error({err: error}, 'oauth request pruning failed'))
-    pruneOauthRequests()
-    setInterval(pruneOauthRequests, 60 * 60 * 1000).unref()
+      .catch((error) => logger.error({err: error}, 'oauth request pruning failed')))
 
     // codes a day past their expiry and refresh tokens past their idle expiry, hourly beside the requests
-    const pruneOauthGrants = () => pruneExpiredOauthGrants()
-      .then((deleted) => logger.info(deleted, 'expired oauth grants pruned'))
-      .catch((error) => logger.error({err: error}, 'oauth grant pruning failed'))
-    pruneOauthGrants()
-    setInterval(pruneOauthGrants, 60 * 60 * 1000).unref()
+    runEvery(hour, () => pruneExpiredOauthGrants()
+      .then((deleted) => logger.info({...deleted}, 'expired oauth grants pruned'))
+      .catch((error) => logger.error({err: error}, 'oauth grant pruning failed')))
+
+    // what the privacy policy promises to delete within the hour: expired sessions and unconfirmed email changes
+    runEvery(hour, () => pruneExpiredSessions()
+      .then((deleted) => logger.info({deleted}, 'expired sessions pruned'))
+      .catch((error) => logger.error({err: error}, 'session pruning failed')))
+    runEvery(hour, () => clearExpiredEmailChanges()
+      .then((cleared) => logger.info({cleared}, 'expired email changes cleared'))
+      .catch((error) => logger.error({err: error}, 'email change clearing failed')))
   } catch (error) {
     logger.fatal({err: error}, 'could not start the http server')
     process.exit(1)

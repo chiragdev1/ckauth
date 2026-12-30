@@ -1,10 +1,12 @@
 import "dotenv/config"
 import { sql } from "drizzle-orm"
 import { migrate } from "drizzle-orm/node-postgres/migrator"
-import { db } from "./index.js"
+import { createMigrationDatabase } from "./index.js"
 
 // runs in production as a one-off container before the api starts, so the image doesn't need drizzle-kit.
 // it connects as the owner (ckauth); the api itself connects as ckauth_api (drizzle/20261107081824_api_database_role)
+const db = createMigrationDatabase()
+
 async function main() {
   try {
     await migrate(db, { migrationsFolder: "./drizzle" })
@@ -13,7 +15,7 @@ async function main() {
     await db.execute(sql`select ensure_api_role()`)
     await setApiRolePassword()
   } catch (error) {
-    console.error(`Migration failed, ${error}`)
+    console.error(`Migration failed, ${describeFailure(error)}`)
     process.exitCode = 1
   } finally {
     await db.$client.end()
@@ -41,6 +43,19 @@ async function setApiRolePassword() {
     throw new Error(`could not set ckauth_api's login (${errorCode(error)})`)
   }
   console.log("ckauth_api login set")
+}
+
+// why it failed, for the deploy's log, which is public: the message without drizzle's values (as utils/logger.ts cuts
+// them) and the code. never postgres's own message, which quotes a row's value when a cast or a check fails on one
+function describeFailure(error: unknown) {
+  const said = String(error).split("\nparams: ")[0]
+  const code = errorCode(error)
+  if(code === "no code") {
+    return said
+  }
+  // 55P03: lock_timeout. the migrations run in one transaction, so nothing was changed
+  const advice = code === "55P03" ? "\nA lock wasn't free within 5 s. It is safe to run again." : ""
+  return `${said} (${code})${advice}`
 }
 
 // the short code postgres or node gives an error, e.g. 42501 or ECONNRESET; drizzle keeps the original error in cause

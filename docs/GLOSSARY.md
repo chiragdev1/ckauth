@@ -297,6 +297,10 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 
 **Transaction.** A group of database changes that succeed or fail together.
 
+**Lock, and timeouts.** A **lock** is a claim on a row or table that makes others wait until the holder is done. A **statement timeout** stops a query that runs too long (30 seconds for CKAuth's API), and a **lock timeout** stops one that waits too long for a lock (5 seconds for migrations).
+
+**SQLSTATE.** Postgres's five-character code for what went wrong, such as `55P03` (the lock wasn't free). It names the kind of error without quoting any data.
+
 **Role.** A database account. Each role has its own password and its own rights on each table. CKAuth uses two: `ckauth` owns the database (migrations, backups), and `ckauth_api` is what the API connects as, with only the rights it needs. Giving each part only the rights it needs is called **least privilege**.
 
 **Trigger.** A function the database runs by itself before or after a change to a table. CKAuth uses triggers to make the activity log **append-only**: new events can be added, but existing ones can't be edited, and can be deleted only by the scheduled pruning.
