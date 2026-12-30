@@ -240,7 +240,7 @@ deploy/edge/                    # Shared Caddy proxy for every site on the VPS (
    - `refresh_token`: longer-lived, used only to get a new access token.
 
    A third cookie, `known_browser`, remembers that this browser has signed in to this account before. It isn't a session: it only gives that browser its own count of wrong passwords, so other people's guesses don't use it up.
-4. **Refresh.** When the access token expires, call `/auth/refresh`. Both tokens are replaced, and the old refresh token stops working. If an old one comes back later, someone else may be holding a copy, so its session ends and the owner is emailed, unless it came from the same browser and address (**reuse detection**).
+4. **Refresh.** When the access token expires, call `/auth/refresh`. Both tokens are replaced, and the old refresh token stops working. If an old one comes back later, someone else may be holding a copy, so its session ends (**reuse detection**). The owner is emailed too, unless it came from the same browser and address.
 5. **Log out**, or reset or change the password, to end sessions:
    - Logging out ends the current session.
    - A password reset signs out every device.

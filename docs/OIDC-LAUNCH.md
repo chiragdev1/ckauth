@@ -59,7 +59,7 @@ Add a section after **Other services** (`id: 'third-parties'`), with `id: 'sign-
 
 ### The date
 
-Set `UPDATED` to the day the change goes live. Both pages use it.
+Set `PRIVACY_UPDATED` and `TERMS_UPDATED` to the day the change goes live: both pages change.
 
 ## Alerts
 

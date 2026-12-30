@@ -297,7 +297,7 @@ Migrations: `drizzle/<timestamp>_<name>/migration.sql` (+ snapshot.json), 22 so 
 - `home.tsx` [386]: `Hero` 69, `SignInPreview` 110, `Ticker` 139, `Features` 174, `Steps` 203, `Business` 235,
   `Developers` 260, `Pricing` 281, `Faq` 325, `FinalCall` 367. All words: `home-copy.ts`; writing rules:
   `frontend/content/landing-page.md`.
-- `legal.tsx` [365]: `UPDATED` date at line 10 (bump on any policy change); Privacy sections 54–203 (what we collect 64,
+- `legal.tsx` [365]: `PRIVACY_UPDATED`/`TERMS_UPDATED` date at line 10 (bump on any policy change); Privacy sections 54–203 (what we collect 64,
   cookies 101, sharing 127, retention 147); Terms 230+.
 
 **lib/**: `api.ts` (`ApiRequestError` with `.code`, `User` type 21, `onSessionEnded`, `api`), `auth.tsx`
@@ -333,7 +333,7 @@ The files that must move together. Each list is in the order you'd edit them.
 **New user column / profile field**: `schema.ts` → `pnpm db:generate` → review SQL → `pnpm db:migrate` →
 `user-columns.ts` (if clients may see it) → `models.ts` (`updateProfilePayloadModel`) → `handleUpdateProfile` →
 `frontend/src/lib/api.ts` `User` type → `lib/validation.ts` → `dashboard.tsx` `EditProfileForm` / `ProfileCard` →
-`legal.tsx` "What we collect" + `UPDATED` → `docs/API.md` (`GET/PATCH /auth/me`) → `test/account.test.ts`.
+`legal.tsx` "What we collect" + `PRIVACY_UPDATED` → `docs/API.md` (`GET/PATCH /auth/me`) → `test/account.test.ts`.
 
 **New email**: `src/utils/emails.ts` (content) → `email-layout.ts` `EmailIcon` if a new icon → icon SVG in
 `frontend/email-icons/` + `frontend/scripts/email-icons.mjs` → PNG in `frontend/public/email/` → `sendXMail` in
