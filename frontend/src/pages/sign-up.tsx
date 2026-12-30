@@ -68,9 +68,10 @@ export function SignUp() {
           {form.pending ? 'Creating your account…' : 'Create account'}
         </Button>
         {/* a line, not a checkbox: the terms only bind if sign-up says so, and a required tick costs sign-ups.
+            the same goes for being 18: the form doesn't ask for an age, so the api can't check one.
             new tabs, so reading the terms doesn't throw away what's been typed */}
         <p className="text-center text-xs leading-relaxed text-muted-foreground">
-          By creating an account, you agree to our{' '}
+          By creating an account, you confirm you're at least 18 and agree to our{' '}
           <Link to="/terms" target="_blank" className="font-medium text-primary hover:underline">Terms of Service<span className="sr-only"> (opens in a new tab)</span></Link> and{' '}
           <Link to="/privacy" target="_blank" className="font-medium text-primary hover:underline">Privacy Policy<span className="sr-only"> (opens in a new tab)</span></Link>.
         </p>

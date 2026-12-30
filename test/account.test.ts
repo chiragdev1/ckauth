@@ -52,6 +52,20 @@ describe('PATCH /auth/me', () => {
   })
 })
 
+describe('an account saved with an age under 18, before the rule', () => {
+  test('still works, can remove the age, and can\'t save another one under 18', async () => {
+    const user = await createUser()
+    await db.update(usersTable).set({age: 16}).where(eq(usersTable.id, user.id))
+    const client = await signIn(baseUrl, user)
+
+    assert.equal((await client.get('/auth/me')).body.data.age, 16)
+    assert.equal((await client.patch('/auth/me', {firstName: 'Grace'})).status, 200)
+    assert.equal((await client.patch('/auth/me', {age: 17})).status, 400)
+    assert.equal((await client.get('/auth/me')).body.data.age, 16)
+    assert.equal((await client.patch('/auth/me', {age: null})).body.data.age, null)
+  })
+})
+
 describe('DELETE /auth/avatar', () => {
   test('clears the avatar, and removing it again is still a success', async () => {
     const user = await createUser()

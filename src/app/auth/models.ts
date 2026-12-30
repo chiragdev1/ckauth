@@ -14,7 +14,11 @@ export const emailModel = z
 // max lengths match the varchar(45) columns in the users table
 export const firstNameModel = z.string().trim().min(2).max(45)
 export const lastNameModel = z.string().trim().max(45).nullable().optional()
+// what the users table may already hold, checked on every request (reqUserModel): the 18 below must never move here, or an
+// account saved before that rule would get a 500 on every request
 const ageModel = z.number().int().positive()
+// what a person may send: the terms ask for 18. only a stated age can be checked, so sign-up also says it in words
+const newAgeModel = ageModel.min(18, 'You must be at least 18')
 
 // a password that already exists only needs to be present, so older passwords that predate the current rules still work;
 // 72 is bcrypt's limit, past which it ignores the rest
@@ -27,7 +31,7 @@ const linkTokenModel = z.string().min(1).max(100)
 export const signupPayloadModel = z.object({
   firstName: firstNameModel,
   lastName: lastNameModel,
-  age: ageModel.optional(),
+  age: newAgeModel.optional(),
   email: emailModel,
   password: newPasswordModel,
   // the ?ref= the visitor arrived with; an unknown one becomes null instead of failing the sign-up
@@ -90,7 +94,7 @@ export const resendVerificationPayloadModel = z.object({
 export const updateProfilePayloadModel = z.object({
   firstName: firstNameModel.optional(),
   lastName: lastNameModel,
-  age: ageModel.nullable().optional(),
+  age: newAgeModel.nullable().optional(),
 }).strict().refine(data => Object.keys(data).length > 0, {
   message: 'Send at least one field to change'
 })

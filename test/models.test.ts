@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
-import { changePasswordPayloadModel, emailModel, signupPayloadModel } from '../src/app/auth/models.js'
+import { changePasswordPayloadModel, emailModel, reqUserModel, signupPayloadModel, updateProfilePayloadModel } from '../src/app/auth/models.js'
 import { inviteUserPayloadModel, listUsersQueryModel } from '../src/app/admin/models.js'
 import { availableUserRoles, userRolesEnum } from '../src/app/auth/utils/constants.js'
 
@@ -23,6 +23,31 @@ describe('signupPayloadModel', () => {
     assert.equal(signupPayloadModel.safeParse({...base, password: '12345'}).success, false)
     assert.equal(signupPayloadModel.safeParse({...base, password: 'a'.repeat(72)}).success, true)
     assert.equal(signupPayloadModel.safeParse({...base, password: 'a'.repeat(73)}).success, false)
+  })
+})
+
+describe('age', () => {
+  const signup = (age?: unknown) => signupPayloadModel.safeParse({firstName: 'Ada', email: 'ada@example.com', password: 'secret123', age})
+  const edit = (age: unknown) => updateProfilePayloadModel.safeParse({age})
+
+  test('a new age must be 18 or more, at sign-up and in a profile edit', () => {
+    for(const parse of [signup, edit]) {
+      assert.equal(parse(18).success, true)
+      for(const age of [17, 0, -20, 18.5, '18']) {
+        assert.equal(parse(age).success, false, String(age))
+      }
+      assert.equal(parse(17).error?.issues[0]?.message, 'You must be at least 18')
+    }
+  })
+
+  test('it can be left out at sign-up, and removed from a profile', () => {
+    assert.equal(signup().success, true)
+    assert.equal(edit(null).success, true)
+  })
+
+  test('a stored age under 18 is still read', () => {
+    const stored = {id: '3f0c2f0e-6d5b-4c1c-9a53-0d6f0a1b2c3d', firstName: 'Ada', lastName: null, email: 'ada@example.com', emailVerified: true, role: 'user', avatarUrl: null, createdAt: new Date()}
+    assert.equal(reqUserModel.safeParse({...stored, age: 17}).success, true)
   })
 })
 

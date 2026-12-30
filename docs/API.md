@@ -197,7 +197,7 @@ Creates an account and sends a verification email.
 |---|---|---|
 | `firstName` | string | Required, 2–45 characters |
 | `lastName` | string \| null | Optional, up to 45 characters |
-| `age` | integer | Optional, positive |
+| `age` | integer | Optional, 18 or more |
 | `email` | string | Required, valid email. Spaces are trimmed and it's stored in lowercase. |
 | `password` | string | Required, 6–72 characters |
 | `ref` | any | Optional. The `?ref=` tag of the link the visitor arrived through (see [Count a visit](#post-metricsvisit)). A known tag is stored on a new account as its sign-up source; anything else is ignored and never fails the sign-up. A repeat sign-up keeps the first account's source. |
@@ -384,7 +384,7 @@ Ends this device's session and clears both cookies. Other devices stay signed in
 |---|---|---|
 | `firstName` | string | 2–45 characters |
 | `lastName` | string \| null | Up to 45 characters. `null` or `""` removes it. |
-| `age` | integer \| null | Positive. `null` removes it. |
+| `age` | integer \| null | 18 or more. `null` removes it. |
 
 Any other field (`email`, `role`, …) is refused with `400`, so a profile edit can't change who the user is or what they can do.
 

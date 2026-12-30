@@ -818,6 +818,15 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 
 ---
 
+## 30 Dec 2026 · An age must be 18 or more
+**In short:** the Terms ask for 18, and now the API does too. No migration, no new settings, no server step.
+
+- **The API refuses an age under 18** at sign-up and in a profile edit. The age stays optional, and our own form doesn't ask for it.
+- **The sign-up page says it in words:** creating an account confirms you're at least 18. The API can't know an age nobody gives.
+- **Ages already saved are still read.** The stored user is checked on every request, so the new rule there would have locked an old account out.
+
+---
+
 ## Lessons
 Mistakes and the rules learned from them are kept topic by topic in [LEARNINGS.md](LEARNINGS.md).
 
