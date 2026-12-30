@@ -412,7 +412,7 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 ## Process
 
 - **The policy said a day, the server said a week.** The Privacy Policy, the sign-in page and the examples in the docs gave a session about a day. Production's setting was 7 days from the start. The home page also said every email link expires after 15 minutes, which stopped being true when longer links were added.
-  → The words now match the code, and `check-repo.js` compares the stated session length with production's setting (`scripts/checks/session-length.js`).
+  → The words now match the code, and `check-repo.js` compares the stated session length with the settings file production's is copied from (`scripts/checks/session-length.js`).
   **Rule:** a number the site promises needs one source and a check that compares the two. "Change them together" in a comment isn't a check.
 
 - **The same validation block was pasted into 16 handlers**, along with three copies of the "safe user fields" select and five of the token hash. The frontend parses that validation message to place field errors, and the field list decides what a client may see, so one copy drifting would have broken forms or leaked a column.

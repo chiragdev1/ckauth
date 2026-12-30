@@ -26,12 +26,13 @@ test('one place that differs fails, and is named', () => {
 
 test('a reworded or repeated sentence fails instead of being skipped', () => {
   assert.match(check({signIn: "haven't used it for a day"}).join(), /found it 0 times/)
+  assert.match(check({policy: files.policy.replace('lasts 7 days', 'lasts a week')}).join(), /refresh_token cookie: .*found it 0 times/)
   assert.match(check({signIn: files.signIn + files.signIn}).join(), /found it 2 times/)
 })
 
-test('a setting that is missing, commented out or not in days fails', () => {
-  for(const env of ['', '# REFRESH_TOKEN_EXPIRY=7d', 'REFRESH_TOKEN_EXPIRY=168h', 'REFRESH_TOKEN_EXPIRY=604800']) {
-    assert.match(check({env}).join(), /must be whole days/)
+test('a setting that is missing, commented out, set twice or not in days fails', () => {
+  for(const env of ['', '# REFRESH_TOKEN_EXPIRY=7d', 'REFRESH_TOKEN_EXPIRY=168h', 'REFRESH_TOKEN_EXPIRY=604800', 'REFRESH_TOKEN_EXPIRY=7d\nREFRESH_TOKEN_EXPIRY=1d']) {
+    assert.match(check({env}).join(), /must be set once, in whole days/)
   }
 })
 

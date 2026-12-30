@@ -1,5 +1,5 @@
-// the privacy policy and the sign-in page say how long a session lasts; production's setting decides it
-// (REFRESH_TOKEN_EXPIRY in deploy/api.env.sample). they disagreed for weeks: a day in the text, 7 days on the server.
+// the privacy policy and the sign-in page say how long a session lasts; REFRESH_TOKEN_EXPIRY decides it.
+// this compares them with deploy/api.env.sample, the file the server's own settings are copied from, which it can't read. they disagreed for weeks: a day in the text, 7 days on the server.
 // called by check-repo.js
 
 const PLACES = [
@@ -10,8 +10,10 @@ const PLACES = [
 
 // each argument is a file's text
 export function checkSessionLength({env, policy, signIn}) {
-  const days = env.match(/^REFRESH_TOKEN_EXPIRY=(\d+)d$/m)?.[1]
-  if(!days) return ['deploy/api.env.sample: REFRESH_TOKEN_EXPIRY must be whole days, such as 7d, so the privacy policy can state it']
+  // every line that sets it: docker uses the last of two
+  const settings = [...env.matchAll(/^REFRESH_TOKEN_EXPIRY=(.*)$/gm)].map(match => match[1])
+  const days = settings.length === 1 ? settings[0].match(/^(\d+)d$/)?.[1] : undefined
+  if(!days) return ['deploy/api.env.sample: REFRESH_TOKEN_EXPIRY must be set once, in whole days, such as 7d, so the privacy policy can state it']
 
   const texts = {policy, signIn}
   return PLACES.flatMap(([text, place, pattern]) => {
