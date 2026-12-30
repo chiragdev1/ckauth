@@ -73,6 +73,13 @@ describe('POST /auth/sign-up', () => {
     assert.match(response.body.message, /firstName: .*email: .*password: /)
   })
 
+  test('an age under 18 is refused, and no account is made', async () => {
+    const result = await new Client(baseUrl).post('/auth/sign-up', {firstName: 'Ada', email: 'young@example.com', password: 'secret123', age: 17})
+    assert.equal(result.status, 400)
+    assert.equal(result.body.message, 'Invalid input fields: age: You must be at least 18')
+    assert.equal(await findUser('young@example.com'), undefined)
+  })
+
   test('the link in the mail carries the raw token, which the frontend page posts back', async () => {
     await new Client(baseUrl).post('/auth/sign-up', {firstName: 'Ada', email: 'link@ckauth.test', password: 'secret123'})
     const mail = lastMailTo('link@ckauth.test')
