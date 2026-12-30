@@ -1,5 +1,6 @@
 // the privacy policy and the sign-in page say how long a session lasts; REFRESH_TOKEN_EXPIRY decides it.
-// this compares them with deploy/api.env.sample, the file the server's own settings are copied from, which it can't read. they disagreed for weeks: a day in the text, 7 days on the server.
+// this compares them with deploy/api.env.sample, which the server's own settings are copied from and which is all it can
+// read. they disagreed for weeks: a day in the text, 7 days on the server.
 // called by check-repo.js
 
 const PLACES = [
