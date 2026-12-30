@@ -810,6 +810,14 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 
 ---
 
+## 30 Dec 2026 · A clearer message when a deploy's last database step fails
+**In short:** the step that gives the API its database login now has its own error message. No migration, no new settings, no server step.
+
+- **`migrate.ts` names the step and the error's short code** (such as `42501`, Postgres's code for "not allowed") and stops with exit code 1, so the old API keeps serving.
+- **The script has its own tests** (`test/migrate.test.ts`), which run it as a deploy does and make each part of that step fail.
+
+---
+
 ## Lessons
 Mistakes and the rules learned from them are kept topic by topic in [LEARNINGS.md](LEARNINGS.md).
 
