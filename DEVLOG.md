@@ -788,6 +788,17 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 
 ---
 
+## 30 Dec 2026 · A code to change an admin's email or password
+**In short:** an account with a second factor (today, every admin) confirms a change of its email or password with a code from the authenticator app, as well as the password. Ordinary people see no change. No migration, no new settings, no server step.
+
+- **The same code rules everywhere:** each code works once, and sign-in, sudo mode and these two changes share the five tries, counted in Postgres before a code is looked at.
+- **A refused change costs nothing:** the code is used up in the same transaction (a group of writes that succeed or fail together) as the change it allows.
+- **The dashboard asks only when the API does.** The code box appears in the form that's already open, keeps what was typed, and takes the focus.
+- **Setting up a second factor cancels a change of email that is waiting,** as a new password already did.
+- **The email about five wrong codes** speaks of codes, not of signing in.
+
+---
+
 ## Lessons
 Mistakes and the rules learned from them are kept topic by topic in [LEARNINGS.md](LEARNINGS.md).
 

@@ -8,11 +8,12 @@ import { logger } from '../../../utils/logger.js'
 import { sendMfaLockedMail } from '../../../utils/mail.js'
 import { recordEvent } from './audit.js'
 import { auditActions, getFrontendUrl, MFA_LOCK_MS } from './constants.js'
-import type { Executor } from './sessions.js'
+import { hasSecondFactor, type Executor } from './sessions.js'
 import { matchingStep } from './totp.js'
 import { openTotpSecret } from './totp-secret.js'
 
-// the second factor of an admin (docs/specs/06-admin-mfa.md). asked for in two places, sign-in and sudo mode, in two halves:
+// the second factor of an admin (docs/specs/06-admin-mfa.md). asked for at sign-in, in sudo mode and to change the email or
+// password, in two halves:
 //   checkCode      is this code right? every try is counted first, on its own, so guesses sent together can't share one
 //   withFactor     uses the code up in the same transaction as whatever it allows, so a code works once
 // locks are always taken in the same order, the person's row, then user_totp, then sessions, as enrolling and deleting the
@@ -31,7 +32,7 @@ const codeRefused = () => new ApiError(403, 'That code is wrong or was already u
 
 // call it only once the password is known to be right: its answers reveal that the account has a second factor.
 // null when it has none, so ordinary people pass straight through
-export async function checkCode(req: Request, res: Response, user: User, code: string | undefined, where: 'sign_in' | 'sudo'): Promise<CheckedCode | null> {
+export async function checkCode(req: Request, res: Response, user: User, code: string | undefined, where: 'sign_in' | 'sudo' | 'email_change' | 'password_change'): Promise<CheckedCode | null> {
   const [factor] = await db.select({sealed: userTotpTable.secret}).from(userTotpTable).where(eq(userTotpTable.userId, user.id))
   if(!factor) {
     return null
@@ -52,7 +53,8 @@ export async function checkCode(req: Request, res: Response, user: User, code: s
   const step = matchingStep(secret, code)
   if(step === null) {
     const locked = triesTaken === MAX_TOTP_ATTEMPTS
-    const actorId = where === 'sudo' ? user.id : null
+    // everywhere but sign-in the request came from the account's own session
+    const actorId = where === 'sign_in' ? null : user.id
     await recordEvent(db, req, {action: auditActions.MFA_FAILED, actorId, targetId: user.id, details: {where}})
     if(!locked) {
       throw codeRefused()
@@ -104,19 +106,24 @@ export class PasswordReplaced extends Error {}
 
 // runs work in a transaction that also uses the code up, so both happen or neither does. mfaVerifiedAt is what the session
 // it starts or changes must carry; null for an account without a second factor.
-// password is the hash the typed one was just compared with: work happens only while it is still the account's password
-export async function withFactor<T>(checked: CheckedCode | null, {id: userId, password}: {id: string, password: string}, work: (tx: Executor, mfaVerifiedAt: Date | null) => Promise<T>): Promise<T> {
+// password is the hash the typed one was just compared with: work happens only while it is still the account's password.
+// lock is how strongly the person's row is held: 'no key update' for work that changes that row itself
+export async function withFactor<T>(checked: CheckedCode | null, {id: userId, password, lock = 'share'}: {id: string, password: string, lock?: 'share' | 'no key update'}, work: (tx: Executor, mfaVerifiedAt: Date | null) => Promise<T>): Promise<T> {
   try {
     return await db.transaction(async (tx) => {
-      // share, not key share: a change of password must wait for this transaction, so it ends the session started here, or
-      // this one must wait for it, and find another hash. taken at this strength at once and never raised later, which
-      // two sign-ins doing it together would deadlock on. before anything is used up or written
+      // at least share, not key share: a change of password must wait for this transaction, so it ends the session started
+      // here, or this one must wait for it, and find another hash. taken at the strength the work needs at once and never
+      // raised later, which two requests doing it together would deadlock on. before anything is used up or written
       const [unchanged] = await tx.select({id: usersTable.id}).from(usersTable)
-        .where(and(eq(usersTable.id, userId), eq(usersTable.password, password))).for('share')
+        .where(and(eq(usersTable.id, userId), eq(usersTable.password, password))).for(lock)
       if(!unchanged) {
         throw new PasswordReplaced()
       }
       if(!checked) {
+        // set up since checkCode looked: nothing goes ahead without the code. after the lock, which waits for enrolling
+        if(await hasSecondFactor(tx, userId)) {
+          throw codeRequired()
+        }
         return await work(tx, null)
       }
       // forward only: of two requests with one code, the second finds its step already used

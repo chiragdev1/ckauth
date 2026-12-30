@@ -6,10 +6,10 @@ import { eq } from 'drizzle-orm'
 import { base32, stepAt, totpCode } from '../src/app/auth/utils/totp.js'
 import { openTotpSecret } from '../src/app/auth/utils/totp-secret.js'
 import { db } from '../src/db/index.js'
-import { auditEventsTable, userTotpTable } from '../src/db/schema.js'
+import { auditEventsTable, userTotpTable, usersTable } from '../src/db/schema.js'
 import { emails } from '../src/utils/emails.js'
 import { renderEmailText } from '../src/utils/email-layout.js'
-import { Client, createAdmin, createUser, findUser, freshCode, resetDatabase, sessionsOf, signIn, startApp } from './helpers.js'
+import { Client, createAdmin, createUser, findUser, freshCode, lastMailTo, resetDatabase, sessionsOf, signIn, startApp, tokenFrom } from './helpers.js'
 
 // the server's own command, run as its own process with a keyboard made of a pipe (docs/specs/06-admin-mfa.md, M1, M10, M11)
 
@@ -96,6 +96,35 @@ describe('manage-users mfa', () => {
     const old = await new Client(baseUrl).post('/auth/sign-in', {email: admin.email, password: admin.password, code: await freshCode(admin)})
     assert.equal(old.body.code, 'MFA_INVALID')
     await signIn(baseUrl, {...admin, secret: secretIn(output)})
+  })
+
+  test('cancels a change of email that is waiting', async () => {
+    const admin = await createUser({role: 'admin'})
+    const browser = await signIn(baseUrl, admin)
+    assert.equal((await browser.post('/auth/change-email', {newEmail: 'moved@ckauth.test', password: admin.password})).status, 200)
+    const link = tokenFrom(lastMailTo('moved@ckauth.test'))
+
+    const {exitCode, output} = await manageUsers(['mfa', admin.email], {answer: (seen) => codeNow(seen)})
+    assert.equal(exitCode, 0, output)
+
+    assert.equal((await new Client(baseUrl).post(`/auth/confirm-email/${link}`)).status, 404)
+    const stored = await findUser(admin.email)
+    assert.deepEqual([stored?.pendingEmail, stored?.emailChangeToken, stored?.emailChangeTokenExpiry], [null, null, null])
+  })
+
+  test('saves nothing if the account\'s email changed while the code was typed', async () => {
+    const admin = await createUser({role: 'admin'})
+    const client = await signIn(baseUrl, admin)
+    const {exitCode, output} = await manageUsers(['mfa', admin.email], {answer: async (seen) => {
+      await db.update(usersTable).set({email: 'moved@ckauth.test'}).where(eq(usersTable.id, admin.id))
+      return codeNow(seen)
+    }})
+
+    assert.equal(exitCode, 1, output)
+    assert.match(output, /email has changed, so nothing was saved/)
+    assert.equal(await factorOf(admin.id), undefined)
+    assert.equal((await client.get('/auth/me')).status, 200)
+    assert.equal((await eventsNamed('mfa_enrolled')).length, 0)
   })
 
   test('asks again after a wrong code', async () => {

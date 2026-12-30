@@ -47,6 +47,15 @@ function verificationUrl(token: string) {
   return `${getFrontendUrl()}/verify-email?token=${token}`
 }
 
+// the password was reset or changed, or the account deleted, while the typed one was being checked: each of those has
+// already ended this session
+function sessionEndedIfReplaced(error: unknown): never {
+  if(error instanceof PasswordReplaced) {
+    throw ApiError.unauthorized('Session has ended')
+  }
+  throw error
+}
+
 // ends the session a replaced refresh token belongs to, if it is one (sessions.ts), and records it in the same transaction
 async function endIfReused(tx: Executor, req: Request, refreshToken: string) {
   const ended = await endReusedSession(tx, refreshToken)
@@ -629,7 +638,7 @@ export class AuthController {
   public async handleChangePassword(req: Request, res: Response) {
     const userId = (req.user as any)?.id
 
-    const {currentPassword, newPassword} = await parseOrThrow(changePasswordPayloadModel, req.body)
+    const {currentPassword, newPassword, code} = await parseOrThrow(changePasswordPayloadModel, req.body)
 
     const [userInDb] = await db.select().from(usersTable).where(eq(usersTable.id, userId))
 
@@ -644,14 +653,18 @@ export class AuthController {
       throw ApiError.badRequest('Current password is incorrect')
     }
 
+    // hashed before the code is checked: a failure here, after it, would cost a try
     const hashedNewPassword = await bcrypt.hash(newPassword, PASSWORD_HASH_ROUNDS)
+
+    // an admin's second factor, only once the password is known to be right, as at sign-in
+    const checkedCode = await checkCode(req, res, userInDb, code, 'password_change')
 
     // end every session, then start a fresh one here, so other devices are signed out while this one stays signed in.
     // every app the person allowed is cut off too, and asks again (docs/OIDC.md, rule 18). a change of email or a reset
     // link still waiting is cancelled: after a new password nothing asked for earlier stays pending.
-    // a fresh session also ends sudo mode, since the password it confirmed has changed. the second factor hasn't changed, so
-    // its mark moves over, or an admin would be shut out of /admin
-    const result = await db.transaction(async (tx) => {
+    // a fresh session also ends sudo mode, since the password it confirmed has changed. it is marked with the code just typed,
+    // or not at all for an account without a second factor
+    const result = await withFactor(checkedCode, {id: userInDb.id, password: comparedHash, lock: 'no key update'}, async (tx, mfaVerifiedAt) => {
       const [updated] = await tx.update(usersTable).set({
         password: hashedNewPassword,
         pendingEmail: null,
@@ -659,28 +672,26 @@ export class AuthController {
         emailChangeTokenExpiry: null,
         resetPasswordToken: null,
         resetPasswordTokenExpiry: null,
-      }).where(and(eq(usersTable.id, userInDb.id), eq(usersTable.password, comparedHash))).returning({id: usersTable.id, email: usersTable.email})
+      }).where(eq(usersTable.id, userInDb.id)).returning({id: usersTable.id, email: usersTable.email})
 
-      // the password was reset or changed, or the account deleted, while the typed one was being checked: each of those
-      // has already ended this session
       if(!updated) {
-        throw ApiError.unauthorized('Session has ended')
+        throw ApiError.internal('Could not change password in db')
       }
 
       // sessions before apps: the order matters (see revokeAllApps)
-      const ended = await tx.delete(sessionsTable).where(eq(sessionsTable.userId, updated.id)).returning({id: sessionsTable.id, mfaVerifiedAt: sessionsTable.mfaVerifiedAt})
-      const mfaVerifiedAt = ended.find(({id}) => id === req.sessionId)?.mfaVerifiedAt ?? null
+      await tx.delete(sessionsTable).where(eq(sessionsTable.userId, updated.id))
       const appsDisconnected = await revokeAllApps(tx, req, updated.id, 'password_changed')
       await recordEvent(tx, req, {action: auditActions.PASSWORD_CHANGED, actorId: updated.id, targetId: updated.id})
       return {id: updated.id, email: updated.email, appsDisconnected, tokens: await startSession(tx, updated.id, req, mfaVerifiedAt)}
-    })
+    }).catch(sessionEndedIfReplaced)
 
     setSessionCookies(res, result.tokens)
     // its cookie was made with the old password, and this browser has just set the new one
     rememberBrowser(res, result.email, hashedNewPassword)
 
     // after the commit, never inside it: a mail is a network call, and a failed one must not undo the change
-    sendPasswordChangedMail(userInDb.email, userInDb.firstName, 'changed', `${getFrontendUrl()}/forgot-password`, result.appsDisconnected).catch((error) => {
+    // to the address the account has now: a change of email may have been confirmed since it was read
+    sendPasswordChangedMail(result.email, userInDb.firstName, 'changed', `${getFrontendUrl()}/forgot-password`, result.appsDisconnected).catch((error) => {
       req.log.error({err: error, mail: 'password-changed', userId: userInDb.id}, 'mail failed')
     })
 
@@ -866,7 +877,7 @@ export class AuthController {
   public async handleChangeEmail(req: Request, res: Response) {
     const userId = (req.user as any)?.id
 
-    const {newEmail, password} = await parseOrThrow(changeEmailPayloadModel, req.body)
+    const {newEmail, password, code} = await parseOrThrow(changeEmailPayloadModel, req.body)
 
     const [userInDb] = await db.select().from(usersTable).where(eq(usersTable.id, userId))
 
@@ -882,21 +893,24 @@ export class AuthController {
       throw ApiError.badRequest('Password is incorrect')
     }
 
+    // an admin's second factor, only once the password is known to be right, as at sign-in
+    const checkedCode = await checkCode(req, res, userInDb, code, 'email_change')
+
     // the same answer whether or not the new address has an account, so this can't be used to check who's registered;
     // an address that's taken gets a notice instead of a link, and the unique constraint is checked again on confirm
     const genericMessage = `Check ${newEmail} for a link to confirm it`
 
     const {token, hashedToken} = createTempToken()
-    const change = await db.transaction(async (tx) => {
-      // the row is locked, matching the compared hash, before the address is looked up, so a refusal reads the same for a
-      // taken address and a free one
-      const [locked] = await tx.select({email: usersTable.email, firstName: usersTable.firstName}).from(usersTable)
-        .where(and(eq(usersTable.id, userId), eq(usersTable.password, comparedHash))).for('update')
-      if(!locked) {
-        throw ApiError.unauthorized('Session has ended')
+    // withFactor locks the row, matching the compared hash, before the address is looked up, so a refusal reads the same for a
+    // taken address and a free one
+    const change = await withFactor(checkedCode, {id: userId, password: comparedHash, lock: 'no key update'}, async (tx) => {
+      // read again under the lock: a change confirmed while the password was being compared has moved the account
+      const [current] = await tx.select({email: usersTable.email, firstName: usersTable.firstName}).from(usersTable).where(eq(usersTable.id, userId))
+      if(!current) {
+        throw ApiError.internal('Could not read user in db')
       }
 
-      if(newEmail === locked.email) {
+      if(newEmail === current.email) {
         throw ApiError.badRequest('That is already your email')
       }
 
@@ -914,8 +928,8 @@ export class AuthController {
       // no address in details: a taken one belongs to someone else, and email_changed records the move once it's confirmed
       await recordEvent(tx, req, {action: auditActions.EMAIL_CHANGE_REQUESTED, actorId: userId, targetId: userId})
 
-      return {...locked, taken: Boolean(taken)}
-    })
+      return {...current, taken: Boolean(taken)}
+    }).catch(sessionEndedIfReplaced)
 
     if(change.taken) {
       sendEmailTakenMail(newEmail).catch((error) => {

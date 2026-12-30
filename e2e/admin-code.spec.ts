@@ -2,7 +2,8 @@ import type { Page } from '@playwright/test'
 import { codeNow, enrol, forgetUsedCodes, manageUsers, query, type User } from './admin.ts'
 import { expect, test } from './fixtures.ts'
 
-// an admin's sign-in code in a real browser (docs/specs/06-admin-mfa.md): set up with the real server command, then typed
+// an admin's sign-in code in a real browser (docs/specs/06-admin-mfa.md): set up with the real server command, then typed at
+// sign-in, in sudo mode and to change the email or password
 
 async function typePassword(page: Page, user: User) {
   await page.getByLabel('Email').fill(user.email)
@@ -111,4 +112,95 @@ test('a session from before the code can only sign in again, and going back from
   await signInButton(page).click()
   await expect(page).toHaveURL('/admin')
   await expect(page.getByText('Total users')).toBeVisible()
+})
+
+// the dashboard's two forms, from the button that opens each to the one that sends it
+async function fillNewPassword(page: Page, current: string, next: string) {
+  await page.getByLabel('Current password', {exact: true}).fill(current)
+  await page.getByLabel('New password', {exact: true}).fill(next)
+  await page.getByLabel('Confirm new password', {exact: true}).fill(next)
+}
+const openPasswordForm = (page: Page) => page.getByRole('button', {name: 'Change password', exact: true}).click()
+const updatePassword = (page: Page) => page.getByRole('button', {name: 'Update password'}).click()
+
+async function fillNewEmail(page: Page, newEmail: string, password: string) {
+  await page.getByRole('button', {name: 'Change', exact: true}).click()
+  await page.getByLabel('New email', {exact: true}).fill(newEmail)
+  await page.getByLabel('Your password', {exact: true}).fill(password)
+}
+const sendLink = (page: Page) => page.getByRole('button', {name: 'Send confirmation link'}).click()
+
+test('an admin confirms a change of password and of email with a code, asked for only once it is needed', async ({page, verifiedUser}) => {
+  await manageUsers(['role', verifiedUser.email, 'admin'])
+  const secret = await enrol(verifiedUser)
+  await forgetUsedCodes(verifiedUser)
+  await page.goto('/sign-in')
+  await typePassword(page, verifiedUser)
+  await codeBox(page).fill(codeNow(secret))
+  await signInButton(page).click()
+  await expect(page.getByRole('heading', {name: `Hi, ${verifiedUser.firstName}`})).toBeVisible()
+
+  const newPassword = 'another-password-7'
+  const asked = page.getByText('Enter the six-digit code')
+
+  // cancelled once the box is up: neither it nor the message is there the next time
+  await openPasswordForm(page)
+  await fillNewPassword(page, verifiedUser.password, newPassword)
+  await expect(codeBox(page)).toHaveCount(0)
+  await updatePassword(page)
+  await expect(codeBox(page)).toBeFocused()
+  await expect(asked).toBeVisible()
+  await page.getByRole('button', {name: 'Cancel'}).click()
+  await openPasswordForm(page)
+  await expect(page.getByLabel('Current password', {exact: true})).toHaveValue('')
+  await expect(codeBox(page)).toHaveCount(0)
+  await expect(asked).toHaveCount(0)
+
+  await fillNewPassword(page, verifiedUser.password, newPassword)
+  await updatePassword(page)
+  await expect(codeBox(page)).toBeFocused()
+  await expect(page.getByLabel('Current password', {exact: true})).toHaveValue(verifiedUser.password)
+  await expect(page.getByLabel('New password', {exact: true})).toHaveValue(newPassword)
+
+  // far enough away in time to be wrong: only the code box is emptied
+  await codeBox(page).fill(codeNow(secret, 50))
+  await updatePassword(page)
+  await expect(page.getByText('wrong or was already used')).toBeVisible()
+  await expect(codeBox(page)).toHaveValue('')
+  await expect(codeBox(page)).toBeFocused()
+  await expect(page.getByLabel('Confirm new password', {exact: true})).toHaveValue(newPassword)
+
+  await forgetUsedCodes(verifiedUser)
+  await codeBox(page).fill(codeNow(secret))
+  await updatePassword(page)
+  await expect(page.getByText('Password changed.')).toBeVisible()
+
+  const newEmail = `moved-${verifiedUser.email}`
+  await fillNewEmail(page, newEmail, newPassword)
+  await expect(codeBox(page)).toHaveCount(0)
+  await sendLink(page)
+  await expect(codeBox(page)).toBeFocused()
+  await expect(page.getByLabel('New email', {exact: true})).toHaveValue(newEmail)
+  await forgetUsedCodes(verifiedUser)
+  await codeBox(page).fill(codeNow(secret))
+  await sendLink(page)
+  await expect(page.getByText(`Check ${newEmail} for a link to confirm it.`)).toBeVisible()
+})
+
+test('an ordinary user changes both without ever seeing a code box', async ({page, verifiedUser}) => {
+  await page.goto('/sign-in')
+  await typePassword(page, verifiedUser)
+  await expect(page.getByRole('heading', {name: `Hi, ${verifiedUser.firstName}`})).toBeVisible()
+
+  const newPassword = 'another-password-7'
+  await openPasswordForm(page)
+  await fillNewPassword(page, verifiedUser.password, newPassword)
+  await expect(codeBox(page)).toHaveCount(0)
+  await updatePassword(page)
+  await expect(page.getByText('Password changed.')).toBeVisible()
+
+  await fillNewEmail(page, `moved-${verifiedUser.email}`, newPassword)
+  await expect(codeBox(page)).toHaveCount(0)
+  await sendLink(page)
+  await expect(page.getByText(`Check moved-${verifiedUser.email} for a link to confirm it.`)).toBeVisible()
 })

@@ -146,6 +146,8 @@ Each spec ends with a table of what must be true ("Pass or fail"). `03-6` is row
 | 06-13 | `second-factor-redis-down: row 13: of 200 different codes sent at once` |
 | 06-14 | `second-factor: rows 8 and 14: wrong, missing, short or malformed`<br>`totp: row 14: a missing, short or malformed key is one log line` |
 | 06-15 | `second-factor: rows 3 and 15: the same code twice at once` |
+| 06-16 | `second-factor: without a code nothing changes`<br>`second-factor: a wrong code takes a try and is recorded`<br>`second-factor: a code already used is refused`<br>`second-factor: the right code makes the change`<br>`second-factor: an account without a second factor changes both without a code` |
+| 06-17 | `manage-users: cancels a change of email that is waiting` |
 | 09-1 | `oidc-rs256: row 1: an app on RS256 works with openid-client 5 and 6 on their default settings` |
 | 09-2 | `oidc-rs256: row 2: both set to accept only ES256, they work with an app on ES256` |
 | 09-3 | `admin-apps: row 3: an app's ID token algorithm is ES256 in a row without one, and RS256 registered without one` |

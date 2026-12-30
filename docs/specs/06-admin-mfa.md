@@ -15,13 +15,15 @@ A stolen admin password must not be enough to register an app that collects peop
 | M3 | Store the secret encrypted (AES-256-GCM, the user's ID bound in, a new random nonce each time) with `TOTP_ENCRYPTION_KEY` from the environment. A copy of the database alone reveals nothing. (The off-site backup also holds `api.env`, inside its own encryption) |
 | M4 | At sign-in, after the password and the verified email both pass, answer `403` with the code `MFA_REQUIRED` if a second factor exists and no code was sent. The page then shows a code field and sends everything again. No session and no cookie until the code is right. That answer isn't a failed sign-in: it records no `sign_in_failed` and doesn't use up the 5 tries per 15 minutes |
 | M5 | Accept each code once: a conditional update moves `last_used_step` forward, so two requests with the same code can't both win. The code typed during set-up counts as used |
-| M6 | Count tries **in the database, before checking the code**: one conditional update takes a try or is refused, and a right code sets the count back to 0. Counting afterwards would let a thousand guesses sent at once all pass as "the first". After 5 wrong in a row, refuse codes for 15 minutes, record it and email the account once: whoever did this knows the password. (Redis limits let requests through when Redis is down, which is too weak for six digits.) Sign-in and sudo mode share the count. Record each wrong code as `mfa_failed`. The way out is to wait, or M1 |
-| M7 | Mark the session with the time the code was accepted (`sessions.mfa_verified_at`). A password change replaces the session, so it must carry the mark over |
+| M6 | Count tries **in the database, before checking the code**: one conditional update takes a try or is refused, and a right code sets the count back to 0. Counting afterwards would let a thousand guesses sent at once all pass as "the first". After 5 wrong in a row, refuse codes for 15 minutes, record it and email the account once: whoever did this knows the password. (Redis limits let requests through when Redis is down, which is too weak for six digits.) Every place that asks for a code shares the count. Record each wrong code as `mfa_failed`. The way out is to wait, or M1 |
+| M7 | Mark the session with the time the code was accepted (`sessions.mfa_verified_at`). A password change replaces the session, and the new one is marked with the code typed for the change (M13) |
 | M8 | Refuse everything under `/admin`, reads included, unless the session has that mark (`403`: `MFA_ENROLL_REQUIRED` if none is set up, `MFA_REQUIRED` if the session is older: sign in again). The check reads the mark, never guesses from when a session started |
 | M9 | Ask for a code as well as the password to enter sudo mode |
 | M10 | End all the account's sessions and email it when a second factor is set up or replaced. Record `mfa_enrolled` |
 | M11 | Remove it when an admin is made an ordinary user |
 | M12 | Keep it through a password reset or change |
+| M13 | Ask for a code as well as the password to change the account's email or password, with the answers of M4 to M6. The code is used up in the same transaction as the change, so a refused change costs neither the code nor a try. The dashboard shows the code box only once the API asks for it |
+| M14 | Cancel a change of email that is waiting when a second factor is set up or replaced (M10), and save nothing if the account's email changed while the command waited for a code |
 
 ## It must not
 
@@ -49,6 +51,8 @@ A stolen admin password must not be enough to register an app that collects peop
 | 13 | 200 different codes sent at once: at most 5 are checked | a sixth is |
 | 14 | The API starts, and ordinary people sign in, with `TOTP_ENCRYPTION_KEY` missing, too short or not a key. One log line names the setting and never its value | the API stops, or the value is in a log |
 | 15 | "Sign in" pressed twice quickly with a right code: signed in, and no wrong try is counted | an error page, or a try used up |
+| 16 | An admin changes their email or password: refused without a code, with a wrong one and with a used one, and done with a right one. Ordinary people are never asked | a change goes through, or an ordinary person is asked |
+| 17 | A second factor is set up while a change of email waits: its link is refused | the address changes |
 
 ## Touches
 

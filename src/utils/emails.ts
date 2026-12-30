@@ -174,13 +174,13 @@ export const emails = {
 
   // five wrong codes in a row, each sent with the right password: whoever typed them knows it
   mfaLocked(firstName: string, lockedMinutes: number, resetUrl: string, when = new Date()): Email {
-    return {subject: `Five wrong sign-in codes on your ${appName()} account`, content: {
+    return {subject: `Five wrong codes on your ${appName()} account`, content: {
       icon: 'new-sign-in', tone: 'alert',
-      title: 'Five wrong sign-in codes',
+      title: 'Five wrong codes',
       preheader: 'They were typed after your correct password, so someone may know it.',
       greeting: `Hi ${firstName},`,
       paragraphs: [
-        `Your ${appName()} password was typed correctly, followed by five wrong sign-in codes in a row (${when.toUTCString()}). Nobody got in with them, and codes are refused for the next ${lockedMinutes} minutes.`,
+        `Your ${appName()} password was typed correctly, followed by five wrong codes in a row (${when.toUTCString()}). None of them was accepted, and codes are refused for the next ${lockedMinutes} minutes.`,
         `If that was you, wait and try again with the code your app shows then. If it wasn't, reset your password now: without it, nobody can get as far as the code.`,
       ],
       button: {label: 'Reset your password', url: resetUrl},

@@ -867,7 +867,7 @@ docker exec -it ckauth-api-1 node dist/scripts/manage-users.js mfa you@example.c
 
 1. Type the key it prints into the app (choose "time-based"), or open the `otpauth://` address on the phone.
 2. Type the code the app shows. Nothing is saved until one is right.
-3. You are signed out everywhere and get an email about it. Run `clear`, so the key doesn't stay on the screen.
+3. You are signed out everywhere, a change of email still waiting is cancelled, and you get an email about it. Run `clear`, so the key doesn't stay on the screen.
 4. Sign in on the site with your password and the **next** code: the one you typed is used up.
 
 | If | Then |
@@ -879,7 +879,7 @@ docker exec -it ckauth-api-1 node dist/scripts/manage-users.js mfa you@example.c
 | The database was restored from a backup | The backup's second factor is back, which may be an older one, or none. Run the command for every admin whose phone has changed since |
 | You went back to an image from before this feature | It doesn't ask for codes. After going forward again, sign in again |
 
-A password change or reset doesn't touch the second factor. Making an admin an ordinary user removes it.
+A password change or reset doesn't touch the second factor. Changing your own email or password on the dashboard asks for a code; if you can't give one, "Forgot password" still works. Making an admin an ordinary user removes it.
 
 **Other commands:**
 

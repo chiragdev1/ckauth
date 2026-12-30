@@ -72,12 +72,12 @@ Controller line = where `handleX` starts. "Audit" is the `auditActions` key writ
 | DELETE /auth/apps/:clientId | handleDisconnectApp → `disconnectApp` (oauth/revoke.ts) | disconnectAppPerUser | clientIdParamsModel | CONSENT_REVOKED tx `{clientId, reason: 'user'}` (only if there was a consent) | none | lib/oauth.ts `disconnectApp` | connected-apps, e2e connected-apps | yes |
 | POST /auth/forgot-password | handleForgotPassword (540) | forgotPasswordPerIp, forgotPasswordPerEmailFrom, forgotPasswordPerEmail | forgotPasswordPayloadModel | none | ResetPassword | pages/forgot-password.tsx | password | 687 |
 | POST /auth/reset-password/:token | handleResetPassword (563) | resetPasswordPerIp | resetPasswordPayloadModel | PASSWORD_RESET tx | none | pages/reset-password.tsx | password | 709 |
-| POST /auth/change-password | handleChangePassword (628) | changePasswordPerUser | changePasswordPayloadModel | PASSWORD_CHANGED tx | none | dashboard.tsx ChangePasswordCard | password | 740 |
+| POST /auth/change-password | handleChangePassword (638) | changePasswordPerUser | changePasswordPayloadModel (+ `code` for a second factor) | PASSWORD_CHANGED tx, MFA_FAILED / MFA_LOCKED db | PasswordChanged | dashboard.tsx ChangePasswordCard | password, second-factor, password-races | 747 |
 | POST /auth/upload-avatar | handleUploadAvatar (689) | uploadAvatarPerUser (+ multer `uploadAvatar`) | none (file) | AVATAR_CHANGED tx `{removed:false}` | none | dashboard.tsx ProfileCard | upload-avatar | 606 |
 | DELETE /auth/avatar | handleDeleteAvatar (738) | uploadAvatarPerUser | none | AVATAR_CHANGED tx `{removed:true}` (only if a photo existed) | none | dashboard.tsx ProfileCard | account | 647 |
 | PATCH /auth/me | handleUpdateProfile (769) | none | updateProfilePayloadModel | PROFILE_UPDATED tx (`profileChangeDetails`) | none | dashboard.tsx EditProfileForm | account | 377 |
 | DELETE /auth/me | handleDeleteAccount (801) | deleteAccountPerUser (failures only) | deleteAccountPayloadModel | ACCOUNT_DELETED tx | AccountDeleted('user') | dashboard.tsx DeleteAccountCard | account | 406 |
-| POST /auth/change-email | handleChangeEmail (865) | changeEmailPerUser | changeEmailPayloadModel | EMAIL_CHANGE_REQUESTED tx, or db when the address is taken (same shape) | ConfirmEmailChange (new) + EmailChangeRequested (old), or EmailTaken | dashboard.tsx ChangeEmailForm | account | 434 |
+| POST /auth/change-email | handleChangeEmail (877) | changeEmailPerUser | changeEmailPayloadModel (+ `code` for a second factor) | EMAIL_CHANGE_REQUESTED tx (the same for a taken address), MFA_FAILED / MFA_LOCKED db | ConfirmEmailChange (new) + EmailChangeRequested (old), or EmailTaken | dashboard.tsx ChangeEmailForm | account, second-factor, password-races | 434 |
 | POST /auth/confirm-email/:token | handleConfirmEmailChange (937) | confirmEmailChangePerIp | confirmEmailChangePayloadModel | EMAIL_CHANGED tx | EmailChanged (old address) | pages/confirm-email.tsx | account | 464 |
 | POST /auth/resend-verification | handleResendVerification (996) | resendVerificationPerIp, resendVerificationPerEmailFrom, resendVerificationPerEmail | resendVerificationPayloadModel | none | EmailVerification | components/resend-email.tsx | account | 661 |
 | GET /admin/stats | handleStats (admin 61) | none | none | none | none | lib/admin.ts useAdminData | admin, metrics | 1193 |
@@ -125,8 +125,8 @@ Lines in brackets are file sizes, so you know whether to read the whole file.
   `existingPasswordModel` (21); payload models from 27 on; `reqUserModel` (48) is what `authenticateToken` builds.
 - `middleware.ts` [83]: `authenticateToken` (22; pinned `HS256`, reads the user and session row every request, 401 if
   the session row is gone, 403 if unverified), `authorizeRoles` (72).
-- `utils/second-factor.ts` [143] (an admin's code, spec 06): `checkCode(req, res, user, code, 'sign_in' | 'sudo')` takes a try in Postgres, then compares; null
-  when the account has no second factor. `withFactor(checked, {id, password}, work)` locks the account `FOR SHARE` while the compared hash is still its password (else
+- `utils/second-factor.ts` [150] (an admin's code, spec 06): `checkCode(req, res, user, code, 'sign_in' | 'sudo' | 'email_change' | 'password_change')` takes a try in Postgres, then compares; null
+  when the account has no second factor. `withFactor(checked, {id, password, lock?}, work)` locks the account (`FOR SHARE`, or `lock: 'no key update'` when `work` writes that row: raising it later deadlocks) while the compared hash is still its password (else
   `PasswordReplaced`), then uses the code up in the transaction that does `work`.
   `utils/totp.ts` [61] (RFC 6238 with node:crypto: `totpCode`, `matchingStep`, `base32`, `otpauthUrl`), `utils/totp-secret.ts` [71] (AES-256-GCM, `loadTotpKey` once
   per process, `sealTotpSecret`, `openTotpSecret`), `utils/enrol-second-factor.ts` [30] (only `manage-users.ts` may import it: check-repo).
@@ -381,7 +381,7 @@ commit the PNGs (check-dist compares the embedded SHA-256) → `docs/BRAND.md` "
 | avatar upload | upload-avatar |
 | every limiter | rate-limits, sign-in-limits, and both again with counts in a real Redis (`-redis`); Redis down: redis-down; starting late or restarting: redis-restarts |
 | admin endpoints | admin; audit log: activity; referrals: metrics |
-| an admin's second factor | second-factor (sign-in, sudo, marks, races), second-factor-redis-down (lockout), totp (algorithm, encryption, key), manage-users (the real command on a real database); browser: e2e/admin-code |
+| an admin's second factor | second-factor (sign-in, sudo, changing email or password, marks, races), second-factor-redis-down (lockout), totp (algorithm, encryption, key), manage-users (the real command on a real database); browser: e2e/admin-code |
 | mail failures don't fail requests | mail-failure; email rendering: emails |
 | OIDC tables: every check constraint, enum, cascade, the one-time code redemption race, ckauth_api access | oauth-schema |
 | `/oauth/authorize`: every error path, redirect matching, prompt/max_age, consent, binding cookie, hostile input | oauth-authorize; seeded property tests (replay a failure with `FUZZ_SEED=<n> pnpm test:only oauth-authorize-fuzz`): oauth-authorize-fuzz |

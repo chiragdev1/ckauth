@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { Camera, ExternalLink, Globe, KeyRound, LogOut, Mail, MonitorSmartphone, Pencil, ShieldCheck, Trash2, X } from 'lucide-react'
-import { api } from '@/lib/api.ts'
+import { api, ApiRequestError } from '@/lib/api.ts'
 import { useAuth } from '@/lib/auth.tsx'
 import { useForm } from '@/lib/use-form.ts'
-import { describeError, validateConfirmation, validateEmail, validateExistingPassword, validateFirstName, validateLastName, validateNewPassword } from '@/lib/validation.ts'
+import { describeError, validateCode, validateConfirmation, validateEmail, validateExistingPassword, validateFirstName, validateLastName, validateNewPassword } from '@/lib/validation.ts'
 import { describeDevice } from '@/lib/device.ts'
 import { timeAgo } from '@/lib/time.ts'
-import { FormAlert, PasswordField, TextField, UsernameHint } from '@/components/form.tsx'
+import { CodeField, FormAlert, PasswordField, TextField, UsernameHint } from '@/components/form.tsx'
 import { AvatarLightbox } from '@/components/avatar-lightbox.tsx'
 import { AvatarCropper } from '@/components/avatar-cropper.tsx'
 import { ConnectedAppsCard, useConnectedApps } from '@/components/oauth-connected-apps.tsx'
@@ -248,18 +248,37 @@ function EditProfileForm({ onDone }: { onDone: (saved: boolean) => void }) {
   )
 }
 
+// an account with a second factor confirms a change of email or password with a code. the api asks for it, so the box
+// appears only then and nobody else sees it. a refused code never works again, so the box is emptied for the next one
+function handleCodeAnswer(caught: unknown, form: { clear: (name: 'code') => void, formRef: RefObject<HTMLFormElement | null> }, showCode: () => void) {
+  if(!(caught instanceof ApiRequestError) || (caught.code !== 'MFA_REQUIRED' && caught.code !== 'MFA_INVALID')) return
+  form.clear('code')
+  showCode()
+  // a box that is only now appearing takes the focus by itself
+  form.formRef.current?.querySelector<HTMLElement>('[name="code"]')?.focus()
+}
+
+const CODE_HINT = 'Just signed in? Wait for the next code: each one works once.'
+
 // the password again, because moving the account to another inbox is as serious as changing the password
 function ChangeEmailForm({ onDone }: { onDone: (sentTo: string | null) => void }) {
   const { user } = useAuth()
+  const [askCode, setAskCode] = useState(false)
 
   const form = useForm({
-    initial: { newEmail: '', password: '' },
+    initial: { newEmail: '', password: '', code: '' },
     validate: {
       newEmail: value => validateEmail(value) ?? (value.trim().toLowerCase() === user?.email ? 'That\'s already your email' : undefined),
       password: validateExistingPassword,
+      code: value => askCode ? validateCode(value) : undefined,
     },
     submit: async values => {
-      await api('/auth/change-email', { method: 'POST', authed: true, body: { newEmail: values.newEmail.trim(), password: values.password } })
+      try {
+        await api('/auth/change-email', { method: 'POST', authed: true, body: { newEmail: values.newEmail.trim(), password: values.password, ...(askCode && { code: values.code }) } })
+      } catch (caught) {
+        handleCodeAnswer(caught, form, () => setAskCode(true))
+        throw caught
+      }
       onDone(values.newEmail.trim().toLowerCase())
     },
   })
@@ -271,6 +290,7 @@ function ChangeEmailForm({ onDone }: { onDone: (sentTo: string | null) => void }
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField label="New email" type="email" inputMode="email" autoComplete="off" autoFocus error={form.errors.newEmail} {...form.register('newEmail')} />
         <PasswordField label="Your password" autoComplete="current-password" error={form.errors.password} {...form.register('password')} />
+        {askCode && <CodeField autoFocus hint={CODE_HINT} error={form.errors.code} {...form.register('code')} id="email-code" onBlur={undefined} />}
       </div>
       <p className="text-xs text-muted-foreground">We'll send a link to the new address, and let your current one know.</p>
       <div className="flex gap-2">
@@ -493,26 +513,36 @@ function ChangePasswordCard({ onChanged }: { onChanged: () => void }) {
   const [open, setOpen] = useState(false)
   // null until a change succeeds, then how many apps it disconnected
   const [done, setDone] = useState<{ appsDisconnected: number } | null>(null)
+  const [askCode, setAskCode] = useState(false)
 
   const form = useForm({
-    initial: { currentPassword: '', newPassword: '', confirmPassword: '' },
+    initial: { currentPassword: '', newPassword: '', confirmPassword: '', code: '' },
     validate: {
       currentPassword: validateExistingPassword,
       newPassword: (value, values) => validateNewPassword(value) ?? (value === values.currentPassword ? 'New password must be different from the current one' : undefined),
       confirmPassword: (value, values) => validateConfirmation(value, values.newPassword),
+      code: value => askCode ? validateCode(value) : undefined,
     },
     submit: async values => {
-      const { data } = await api<{ appsDisconnected: number }>('/auth/change-password', { method: 'POST', body: { currentPassword: values.currentPassword, newPassword: values.newPassword }, authed: true })
-      form.reset()
-      setOpen(false)
+      let data
+      try {
+        ({ data } = await api<{ appsDisconnected: number }>('/auth/change-password', { method: 'POST', body: { currentPassword: values.currentPassword, newPassword: values.newPassword, ...(askCode && { code: values.code }) }, authed: true }))
+      } catch (caught) {
+        handleCodeAnswer(caught, form, () => setAskCode(true))
+        throw caught
+      }
+      handleClose()
       setDone(data)
       // every other device was just signed out and every app disconnected, so both lists have changed
       onChanged()
     },
   })
 
+  // the card stays on the page, so the code box and the message above the form have to be forgotten by hand
   function handleClose() {
     form.reset()
+    form.setFormError(null)
+    setAskCode(false)
     setOpen(false)
   }
 
@@ -539,6 +569,7 @@ function ChangePasswordCard({ onChanged }: { onChanged: () => void }) {
             <PasswordField label="Current password" autoComplete="current-password" autoFocus error={form.errors.currentPassword} {...form.register('currentPassword')} />
             <PasswordField label="New password" autoComplete="new-password" showStrength error={form.errors.newPassword} {...form.register('newPassword')} />
             <PasswordField label="Confirm new password" autoComplete="new-password" error={form.errors.confirmPassword} {...form.register('confirmPassword')} />
+            {askCode && <CodeField autoFocus hint={CODE_HINT} error={form.errors.code} {...form.register('code')} id="password-code" onBlur={undefined} />}
             <div className="flex gap-2">
               <Button type="submit" disabled={form.pending}>{form.pending ? 'Updating…' : 'Update password'}</Button>
               <Button type="button" variant="ghost" onMouseDown={keepFocus} onClick={handleClose} disabled={form.pending}>Cancel</Button>
