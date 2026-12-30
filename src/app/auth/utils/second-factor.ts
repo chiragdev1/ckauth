@@ -5,9 +5,9 @@ import { db } from '../../../db/index.js'
 import { MAX_TOTP_ATTEMPTS, userTotpTable, usersTable } from '../../../db/schema.js'
 import { ApiError } from '../../../utils/api-error.js'
 import { logger } from '../../../utils/logger.js'
-import { sendMfaLockedMail } from '../../../utils/mail.js'
+import { deliver } from '../../mail/deliver.js'
 import { recordEvent } from './audit.js'
-import { auditActions, getFrontendUrl, MFA_LOCK_MS } from './constants.js'
+import { auditActions, MFA_LOCK_MS } from './constants.js'
 import { hasSecondFactor, type Executor } from './sessions.js'
 import { matchingStep } from './totp.js'
 import { openTotpSecret } from './totp-secret.js'
@@ -63,9 +63,7 @@ export async function checkCode(req: Request, res: Response, user: User, code: s
     await recordEvent(db, req, {action: auditActions.MFA_LOCKED, actorId, targetId: user.id, details: {where}})
     // the line an alert watches for: whoever did this knows an admin's password
     req.log.warn({userId: user.id, where}, 'mfa locked')
-    sendMfaLockedMail(user.email, user.firstName, MFA_LOCK_MS / 60_000, `${getFrontendUrl()}/forgot-password`).catch((error) => {
-      req.log.error({err: error, mail: 'mfa-locked', userId: user.id}, 'mail failed')
-    })
+    deliver(req.log, {kind: 'mfa-locked', to: user.email, userId: user.id, details: {firstName: user.firstName, lockedMinutes: MFA_LOCK_MS / 60_000}})
     throw codesLocked(res, MFA_LOCK_MS)
   }
   return {...attempt, step}

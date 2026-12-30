@@ -373,6 +373,8 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 
 **Fire-and-forget.** Starting a task, such as sending an email, without waiting for it to finish. Errors are logged rather than returned to the user.
 
+**Idempotency key.** A random value sent with a request, so that repeating the request does its work only once. CKAuth sends one with every email: if Resend accepted it but the answer was lost, the next try with the same key doesn't send a second copy.
+
 **Single-flight.** When several callers need the same thing at once, only one request is made and they all share its result. CKAuth's web app refreshes the session this way.
 
 **Stub.** A fake stand-in for a real service in a test, such as an email sender that accepts mail but never sends it.

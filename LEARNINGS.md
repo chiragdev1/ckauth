@@ -90,7 +90,7 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
   **Rule:** test every email link end to end. Links should open a page, never perform an action on a plain GET, because email scanners open links automatically and would use up the token.
 - **A failed email failed the request.** Sign-up and sign-in waited for the email to send (`09f6ed8`), so a Resend outage meant nobody could sign up.
   → Emails are now fire-and-forget (sent in the background, with errors logged instead of returned), and the user can ask for a new link.
-  **Rule:** a side effect can run fire-and-forget only if it can be retried, and the response must not depend on it.
+  **Rule:** a side effect can run fire-and-forget only if it can be retried, and the response must not depend on it. Since 30 Dec 2026 `deliver()` does the retrying: until then a lost security notice was only a log line.
 - **Sign-in sent a verification email every time** an unverified user tried to sign in.
   → Only when the last link has expired, checked and updated in one database statement.
 - **Pre-account takeover.** An attacker could sign up with someone else's email and their own password. When the real owner clicked the verification link, the account was verified *with the attacker's password*.
@@ -291,6 +291,11 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **A test helper's extra header changed what the browser did.** The fixtures add `X-Forwarded-For` to every request; Chromium treated it as a custom header and sent a preflight no real visitor would, so discovery looked broken in one browser only.
   → The test clears the header before the app's page loads. The browser's own console message, in the trace, showed the cause.
   **Rule:** a cross-origin test must send only what a real browser sends.
+
+- **A mock timer that never fired.** Each test switched on its own mock clock (`mock.timers`). The Postgres client cleared a timer left from the clock before, and Node (seen in 24.22) then takes *another* timer out of the current clock's queue, because it goes by position. The retry under test never came, and only when the timing was a little different.
+  **Rule:** a test clock ignores timers it didn't make (`clock()` in `test/failed-emails.test.ts`). When a deliberate break also fails a test that has nothing to do with it, find out why: that's how this was found.
+- **"Caught" means nothing if the unbroken code fails too.** 52 deliberate breaks were all caught, and so was the control, an unchanged copy: one test failed on its own.
+  **Rule:** every run of deliberate breaks includes unbroken copies, which must pass, and prints why each break was caught, not only that it was.
 
 ## Performance
 

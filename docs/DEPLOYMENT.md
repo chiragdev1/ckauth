@@ -926,8 +926,11 @@ grep -E '^(API|WEB)_TAG' .env                      # which commit each service i
 ```bash
 docker compose logs --since 1h api | grep '"level":"error"'          # failures, with their stack traces
 docker compose logs --since 1h api | grep '"level":"warn"'           # rate limits hit, refused /admin requests
-docker compose logs --since 1d api | grep '"msg":"mail failed"'      # every email that didn't send ("mail" says which)
+docker compose logs --since 1d api | grep '"msg":"mail failed"'      # every email whose first try failed ("mail" says which, "reason" why)
 docker compose logs --since 1d api | grep f9de846b-2052-4ccb         # one request, by the X-Request-Id a user quoted
+
+# the emails that failed: waiting for another try, or given up (kept 8 days at most)
+docker compose exec db psql -U ckauth -c 'select kind, to_email, status, reason, attempts, created_at from failed_emails order by created_at desc'
 ```
 
 **What an error line keeps.** An error is logged from an allow-list: its `type`, `message`, `stack`, `cause`, Postgres's `code` and the names of what failed (`table`, `column`, `constraint`), and a failed query's text with `$1` placeholders. The values a query was sent, and Postgres's `detail` (which quotes the row, e.g. the clashing email), are never logged, and any email inside a message is written as `[email]`. To find the user behind an error, search the request's `reqId` for its `userId`.
@@ -961,7 +964,7 @@ docker compose exec -T db psql -U ckauth -c "copy (select * from audit_events wh
 
 > **Older files.** A backup made before `backup.sh` began naming files in UTC (the change of 27 Dec 2026) is named in the server's own time zone. `date -u -r backups/<file> '+%F %H:%M'` prints when the file was written, in UTC: use a time one minute earlier.
 
-If the database is already lost, skip steps 3 and 6, but after step 5 still sign everyone out: `docker compose exec -T db psql -U ckauth -c 'truncate sessions, oauth_refresh_tokens'`. Deletions since the last backup are then unknown, so check your inbox for people who asked.
+If the database is already lost, skip steps 3 and 6, but after step 5 still sign everyone out: `docker compose exec -T db psql -U ckauth -c 'truncate sessions, oauth_refresh_tokens, failed_emails'` (the last one so that old emails aren't sent again). Deletions since the last backup are then unknown, so check your inbox for people who asked.
 
 **4–5. Restore, then put the API's database role back:**
 
@@ -983,6 +986,7 @@ insert into audit_events select * from later on conflict (id) do nothing;
 insert into pending_photo_deletions (file_id, next_try_at) select avatar_file_id, now() from users
   where avatar_file_id is not null and id in (select target_id from later where action in ('account_deleted', 'user_deleted')) on conflict do nothing;
 delete from users where id in (select target_id from later where action in ('account_deleted', 'user_deleted'));
+delete from failed_emails;
 update users set password = null where id in (select target_id from later where action in ('password_changed', 'password_reset'));
 delete from sessions;
 delete from oauth_refresh_tokens;
@@ -992,7 +996,7 @@ SQL
 } | docker compose exec -T db psql -v ON_ERROR_STOP=1 -U ckauth
 ```
 
-Photos still waiting to be deleted (`pending_photo_deletions`) can stay as they are, those of the accounts deleted again here included: the API never deletes a photo somebody uses.
+Photos still waiting to be deleted (`pending_photo_deletions`) can stay as they are, those of the accounts deleted again here included: the API never deletes a photo somebody uses. Emails waiting to be sent again (`failed_emails`) are deleted here: most were sent after the backup was made, and each old security notice would raise an alert. If this is forgotten, the API still sends nothing whose first try is over 25 hours old.
 
 The last query lists changes to redo by hand: roles and second factors with `manage-users` ([Admins](#admins)), and people whose email address went back to the old one. Accounts created since the backup are gone; those people sign up again.
 
@@ -1294,6 +1298,9 @@ cd /opt/edge && docker compose up -d --force-recreate caddy
 | `api` keeps restarting | `docker compose logs api`. Usually a missing `EMAIL_FROM`/`RESEND_API_KEY` or a wrong `POSTGRES_PASSWORD` |
 | `api crashed` in the logs | An error nothing caught. The line holds the error; the API exits and Docker starts it again. Fix the cause the line names |
 | `redis not answering` | Redis is down or frozen (checked every 30 seconds). `docker compose ps redis`, then `docker compose restart redis` |
+| `security notice not delivered` in the logs | An email such as "Your password was changed" was given up: Resend refused it, or was out of reach at every try for 22 hours. `mail` and `userId` say which and whose. Look at the `reason` of the `mail failed` and `mail retry failed` lines before it: `settings` means the API key or the sender's domain, `quota` the plan's limit, `refused` a bad address. Tell the person another way if it matters |
+| `failed email not saved` in the logs | An email failed, and the database couldn't save it for another try, so it may be lost (one with a link can still be tried again for about 3 minutes). Look for the database's error beside it |
+| The API was rolled back to a version without `failed_emails`, for more than 7 days | Nothing deletes the rows there, and the privacy policy promises 8 days. `docker compose exec db psql -U ckauth -c 'delete from failed_emails'` |
 | `photo deletion failed` in the logs | ImageKit has refused or not answered for a day or more, so a photo we said we'd delete is still there. The API keeps trying, once a day. If every photo fails, check `IMAGEKIT_PRIVATE_KEY` and ImageKit's status page. If it's one file, delete it yourself in ImageKit's **Media library**: the line's `fileId` names it, and the next try finds it gone and stops. `docker compose exec db psql -U ckauth -c 'select * from pending_photo_deletions'` lists what is waiting. A line that comes once and has no row there is a photo nobody could write down, because the database was failing: delete that one by hand |
 | `rate limits counted in memory` at start | `REDIS_URL` isn't set, so the limits are forgotten at every restart. `deploy/compose.yml` sets it: check the copy in `/opt/ckauth` |
 | The **Performance** workflow's certificate step fails | Caddy isn't renewing the certificate, or the site is down. 🖥️ `cd /opt/edge && docker compose logs caddy`, and check that the DNS record and ports 80 and 443 still reach the server |

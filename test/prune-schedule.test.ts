@@ -9,13 +9,13 @@ process.env.NODE_ENV = 'production'
 const { captureLogs } = await import('./helpers.js')
 const { logger } = await import('../src/utils/logger.js')
 const { db } = await import('../src/db/index.js')
-const { pendingPhotoDeletionsTable } = await import('../src/db/schema.js')
+const { failedEmailsTable, pendingPhotoDeletionsTable } = await import('../src/db/schema.js')
 
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
 
 const DAILY = 'old audit events pruned'
-const HOURLY = ['expired oauth requests pruned', 'expired oauth grants pruned', 'expired sessions pruned', 'expired email changes cleared']
+const HOURLY = ['expired oauth requests pruned', 'expired oauth grants pruned', 'expired sessions pruned', 'expired email changes cleared', 'old unsent emails pruned']
 
 mock.method(http, 'createServer', () => ({listen: (_port: number, listening: () => void) => listening()}))
 mock.timers.enable({apis: ['setTimeout', 'setInterval']})
@@ -82,6 +82,8 @@ test('photos waiting to be deleted are tried every 5 minutes', async () => {
     mock.timers.tick(5 * MINUTE)
     await wait(() => tried() === 1, 5000)
     assert.equal(tried(), 1)
+    // the run looks once more before it ends, and would take the next one too early
+    await wait(() => false, 200)
     await waitingPhoto('two')
     mock.timers.tick(5 * MINUTE - 1)
     await wait(() => tried() === 2, 200)
@@ -91,5 +93,32 @@ test('photos waiting to be deleted are tried every 5 minutes', async () => {
     assert.equal(tried(), 2)
   } finally {
     await db.delete(pendingPhotoDeletionsTable)
+  }
+})
+
+test('emails waiting to be tried again are tried every minute', async () => {
+  const given = () => runs('security notice not delivered')
+  // too old to be sent, so a try only gives it up, which says that the worker ran
+  const waitingEmail = () => db.insert(failedEmailsTable).values({
+    kind: 'account-deleted', toEmail: 'gone@ckauth.test', details: {}, status: 'retrying', reason: 'unreachable', idempotencyKey: crypto.randomUUID(),
+    occurredAt: new Date(0), firstTryAt: new Date(0), nextTryAt: new Date(Date.now() - 1000),
+  })
+  await db.delete(failedEmailsTable)
+  try {
+    await waitingEmail()
+    mock.timers.tick(MINUTE)
+    await wait(() => given() === 1, 5000)
+    assert.equal(given(), 1)
+    // the run looks once more before it ends, and would take the next one too early
+    await wait(() => false, 200)
+    await waitingEmail()
+    mock.timers.tick(MINUTE - 1)
+    await wait(() => given() === 2, 200)
+    assert.equal(given(), 1)
+    mock.timers.tick(1)
+    await wait(() => given() === 2, 5000)
+    assert.equal(given(), 2)
+  } finally {
+    await db.delete(failedEmailsTable)
   }
 })

@@ -8,13 +8,14 @@ import { emails } from '../src/utils/emails.js'
 import { Client, startApp } from './helpers.js'
 
 const baseUrl = await startApp()
+const WHEN = new Date('2026-12-30T10:00:00Z')
 
 describe('email layout', () => {
   const welcome = emails.welcome('<b>Ada</b>').content
 
   test('every theme renders the content, its icon and a dark mode', () => {
     for(const theme of emailThemes) {
-      const html = renderEmailHtml(welcome, theme)
+      const html = renderEmailHtml(welcome, WHEN, theme)
       assert.match(html, /Welcome aboard/, theme)
       assert.match(html, /\/email\/welcome\.png/, theme)
       assert.match(html, /@media \(prefers-color-scheme: dark\)/, theme)
@@ -25,7 +26,7 @@ describe('email layout', () => {
 
   test('every theme colours both the light version and the dark one', () => {
     for(const theme of emailThemes) {
-      const html = renderEmailHtml(welcome, theme)
+      const html = renderEmailHtml(welcome, WHEN, theme)
       const page = html.match(/<body class="e-page" style="[^"]*background-color:(#[0-9a-f]{6})/)?.[1]
       const darkPage = html.match(/\.e-page \{ background-color: (#[0-9a-f]{6})/)?.[1]
       assert.ok(page && darkPage && page !== darkPage, `${theme}: light page ${page}, dark page ${darkPage}`)
@@ -33,7 +34,7 @@ describe('email layout', () => {
   })
 
   test('the emails use the site\'s own colours (midnight, picked 6 Nov 2026)', () => {
-    const html = renderEmailHtml(welcome)
+    const html = renderEmailHtml(welcome, WHEN)
     // frontend/src/index.css: --foreground #0f172a by day, --card #111827 by night
     assert.match(html, /color:#0f172a/, 'headings are the site\'s slate')
     assert.match(html, /\.e-card \{ background-color: #111827/, 'the dark card is the dashboard\'s card')
@@ -41,17 +42,17 @@ describe('email layout', () => {
 
   test('values from users are escaped, never inserted as html', () => {
     for(const theme of emailThemes) {
-      const html = renderEmailHtml(welcome, theme)
+      const html = renderEmailHtml(welcome, WHEN, theme)
       assert.ok(!html.includes('<b>Ada</b>'), theme)
       assert.match(html, /&lt;b&gt;Ada&lt;\/b&gt;/, theme)
     }
   })
 
   test('the text part carries the words, steps and links of the html', () => {
-    const text = renderEmailText(welcome)
+    const text = renderEmailText(welcome, WHEN)
     assert.match(text, /1\. Complete your profile/)
     assert.match(text, /Go to your dashboard:\nhttp/)
-    const exists = renderEmailText(emails.accountExists('Ada', 'https://x.test/sign-in', 'https://x.test/forgot').content)
+    const exists = renderEmailText(emails.accountExists('Ada', 'https://x.test/sign-in', 'https://x.test/forgot', WHEN).content, WHEN)
     assert.match(exists, /Forgot your password\? Reset it here: https:\/\/x\.test\/forgot/)
   })
 })

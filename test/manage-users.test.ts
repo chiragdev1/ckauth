@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm'
 import { base32, stepAt, totpCode } from '../src/app/auth/utils/totp.js'
 import { openTotpSecret } from '../src/app/auth/utils/totp-secret.js'
 import { db } from '../src/db/index.js'
-import { auditEventsTable, userTotpTable, usersTable } from '../src/db/schema.js'
+import { auditEventsTable, failedEmailsTable, userTotpTable, usersTable } from '../src/db/schema.js'
 import { emails } from '../src/utils/emails.js'
 import { renderEmailText } from '../src/utils/email-layout.js'
 import { Client, createAdmin, createUser, findUser, freshCode, lastMailTo, resetDatabase, sessionsOf, signIn, startApp, tokenFrom } from './helpers.js'
@@ -187,13 +187,17 @@ describe('manage-users mfa', () => {
     const admin = await createUser({role: 'admin', email: 'boss@mail-fails.test'})
     const {exitCode, output} = await manageUsers(['mfa', admin.email], {answer: (seen) => codeNow(seen)})
     assert.equal(exitCode, 0, output)
-    assert.match(output, /could not email them about it: Simulated mail failure/)
+    assert.match(output, /could not email them about it\. the api tries again/)
     assert.ok(await factorOf(admin.id))
+    // saved by the command, for the api to send (T18)
+    const [saved] = await db.select().from(failedEmailsTable)
+    assert.deepEqual([saved?.kind, saved?.toEmail, saved?.userId, saved?.status, saved?.details], ['mfa-enrolled', admin.email, admin.id, 'retrying', {firstName: 'Test', replaced: false}])
+    assert.doesNotMatch(JSON.stringify(saved), /otpauth|secret/)
 
     for(const replaced of [false, true]) {
-      const {subject, content} = emails.mfaEnrolled('Ada', replaced, 'https://ckauth.test/privacy')
+      const {subject, content} = emails.mfaEnrolled('Ada', replaced, 'https://ckauth.test/privacy', new Date())
       assert.match(subject, replaced ? /replaced/ : /set up/)
-      assert.match(renderEmailText(content), /Every device was signed out/)
+      assert.match(renderEmailText(content, new Date()), /Every device was signed out/)
     }
   })
 })

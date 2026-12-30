@@ -19,11 +19,12 @@ import { z } from 'zod'
 import { db } from '../db/index.js'
 import { userTotpTable, usersTable } from '../db/schema.js'
 import { emailModel, totpCodeModel } from '../app/auth/models.js'
-import { auditActions, availableUserRoles, getFrontendUrl, userRolesEnum } from '../app/auth/utils/constants.js'
+import { auditActions, availableUserRoles, userRolesEnum } from '../app/auth/utils/constants.js'
 import { recordEvent } from '../app/auth/utils/audit.js'
 import { enrolSecondFactor } from '../app/auth/utils/enrol-second-factor.js'
 import { base32, createTotpSecret, matchingStep, otpauthUrl } from '../app/auth/utils/totp.js'
 import { loadTotpKey } from '../app/auth/utils/totp-secret.js'
+import { logger } from '../utils/logger.js'
 import { deletePhoto, queuePhotoDeletion } from '../app/photos/deletions.js'
 
 const usage = 'usage: manage-users role <email> <user|admin> | delete <email> | admins | mfa <email>'
@@ -133,10 +134,14 @@ Nothing is saved until a code from the app works. Clear this terminal afterwards
   console.log(`second factor ${replaced ? 'replaced' : 'set up'} for ${email}. ${sessionsEnded} signed-in device(s) were signed out`)
   console.log('sign in again with the password and the next code the app shows: the one just typed is used up')
 
-  // imported here, so the other commands work without the mail settings. already saved, so a failed mail is only reported
+  // imported here, so the other commands work without the mail settings. already saved, so a failed mail is only reported.
+  // waited for: the connection to the database closes when this ends
   try {
-    const { sendMfaEnrolledMail } = await import('../utils/mail.js')
-    await sendMfaEnrolledMail(user.email, user.firstName, replaced, `${getFrontendUrl()}/privacy`)
+    const { deliver } = await import('../app/mail/deliver.js')
+    const accepted = await deliver(logger, {kind: 'mfa-enrolled', to: user.email, userId: user.id, details: {firstName: user.firstName, replaced}})
+    if(!accepted) {
+      console.error('could not email them about it. the api tries again for a day, unless the line above says "refused" or "failed email not saved"')
+    }
   } catch (error) {
     console.error('could not email them about it:', error instanceof Error ? error.message : error)
   }

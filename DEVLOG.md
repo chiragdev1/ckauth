@@ -845,6 +845,17 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **`check-repo.js` refuses a photo deleted any other way.**
 - **The sign-up page says what a second sign-up does.** Within 15 minutes of the first, no new link is sent and the first password stays, which the page didn't mention. It says the same for every address, so it doesn't tell anyone who has an account.
 
+## 30 Dec 2026 · An email that fails is tried again
+**In short:** an outage at Resend no longer loses emails. One new table, no new settings.
+
+- **One way to send.** `deliver()` replaces sixteen functions and the `.catch()` after each call. It tries once, and a request never waits for it. `check-repo.js` refuses an email sent any other way.
+- **What failed is saved, but never a link.** `failed_emails` holds the address, which email, why, and what the text needs. Links are stored only as hashes, so an email with one is tried again from memory, for about 3 minutes, and only while that link is still the newest.
+- **Security notices are tried for 22 hours**, and past midnight UTC if Resend's daily quota ran out. One that is given up is an error of its own, `security notice not delivered`.
+- **Never twice.** Every try carries the same idempotency key (a value that makes Resend send one email however often it's asked), and the text is identical each time. Each notice now says when the thing happened, so one that arrives late is still true.
+- **A notice goes to the address it was for**, even if the account has moved or been deleted since: someone who takes over an account can't stop its warnings.
+- **A time limit.** Resend's client waits for ever; a try now ends after 20 seconds.
+- Rows are deleted once sent, and within 8 days otherwise.
+
 ---
 
 ## Lessons

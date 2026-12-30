@@ -14,14 +14,14 @@ import { safeUserColumns } from './utils/user-columns.js';
 import { ApiError } from '../../utils/api-error.js';
 import { ApiResponse } from '../../utils/api-response.js';
 import { parseOrThrow } from '../../utils/validate.js';
-import { auditActions, getFrontendUrl, PASSWORD_HASH_ROUNDS, userRolesEnum } from './utils/constants.js';
+import { auditActions, EMAIL_CHANGE_LINK_MS, getFrontendUrl, PASSWORD_HASH_ROUNDS, userRolesEnum } from './utils/constants.js';
 import { recordEvent } from './utils/audit.js';
 import { checkCode, PasswordReplaced, withFactor } from './utils/second-factor.js';
 import { isMarkOf, readBrowserCookie, rememberBrowser } from './utils/known-browser.js';
 import { placeOfApp } from '../oauth/app-addresses.js';
 import { disconnectApp, revokeAllApps } from '../oauth/revoke.js';
 import { isOidcEnabled } from '../oidc/enabled.js';
-import { sendAccountDeletedMail, sendAccountExistsMail, sendConfirmEmailChangeMail, sendEmailChangedMail, sendPasswordChangedMail, sendEmailChangeRequestedMail, sendEmailTakenMail, sendNewSignInMail, sendEmailVerificationMail, sendResetPasswordMail, sendSessionReuseMail, sendWelcomeMail } from '../../utils/mail.js';
+import { deliver } from '../mail/deliver.js';
 import { uploadImage } from '../../utils/imagekit.js';
 import { deletePhotoSoon, deleteUnsavedPhoto, queuePhotoDeletion } from '../photos/deletions.js';
 import { describeDevice } from '../../utils/device.js';
@@ -37,9 +37,6 @@ const RESET_LINK_MS = 15 * 60 * 1000
 
 // at most one "someone tried to sign up with your email" mail per this long, so the inbox can't be flooded
 const ACCOUNT_EXISTS_MAIL_COOLDOWN_MS = 15 * 60 * 1000
-
-// longer than the 15-minute links: the new inbox may be one the person checks less often
-const EMAIL_CHANGE_LINK_MS = 60 * 60 * 1000
 
 // how long after a verification mail before resend sends another; the frontend counts down the same 60 seconds
 const RESEND_COOLDOWN_MS = 60 * 1000
@@ -76,9 +73,7 @@ function tellOfReuse(req: Request, reuse: Awaited<ReturnType<typeof endIfReused>
   if(!reuse || reuse.sameBrowser) {
     return
   }
-  sendSessionReuseMail(reuse.email, reuse.firstName, describeDevice(reuse.userAgent), reuse.ipAddress, `${getFrontendUrl()}/forgot-password`).catch((error) => {
-    req.log.error({err: error, mail: 'session-reuse', userId: reuse.userId}, 'mail failed')
-  })
+  deliver(req.log, {kind: 'session-reuse', to: reuse.email, userId: reuse.userId, details: {firstName: reuse.firstName, device: describeDevice(reuse.userAgent), ipAddress: reuse.ipAddress}})
 }
 
 // the session this browser already had makes way for the one being started, instead of staying in the device list. its
@@ -121,7 +116,7 @@ export class AuthController {
 
     const {token: emailVerificationToken, hashedToken: hashedEmailVerificationToken} = createTempToken()
     const emailVerificationTokenExpiry = new Date(Date.now() + VERIFICATION_LINK_MS)
-    const link = verificationUrl(emailVerificationToken)
+    const link = {url: verificationUrl(emailVerificationToken), tokenHash: hashedEmailVerificationToken}
 
     // save the fields to the user; the unique email constraint decides if the account is new, so two signups at once can't both create it
     const [result] = await db.insert(usersTable).values({
@@ -138,12 +133,10 @@ export class AuthController {
     .onConflictDoNothing({ target: usersTable.email })
     .returning({ id: usersTable.id })
 
-    // new account: send the verification mail. if this fails, "resend the email" sends a new link after a minute; signing up
-    // or in again does too, but only once this link has expired
+    // new account: send the verification mail. if this fails, the same link is tried again for a few minutes, and
+    // "resend the email" sends a new one after a minute; signing up or in again does too, but only once this link has expired
     if(result) {
-      sendEmailVerificationMail(email, link).catch((error) => {
-        req.log.error({err: error, mail: 'verification', userId: result.id}, 'mail failed')
-      })
+      deliver(req.log, {kind: 'verification', to: email, userId: result.id, details: {}, link})
       return ApiResponse.created(res, genericMessage)
     }
 
@@ -169,9 +162,7 @@ export class AuthController {
     .returning({id: usersTable.id})
 
     if(unverifiedUser) {
-      sendEmailVerificationMail(email, link).catch((error) => {
-        req.log.error({err: error, mail: 'verification', userId: unverifiedUser.id}, 'mail failed')
-      })
+      deliver(req.log, {kind: 'verification', to: email, userId: unverifiedUser.id, details: {}, link})
       return ApiResponse.created(res, genericMessage)
     }
 
@@ -188,9 +179,7 @@ export class AuthController {
     .returning({id: usersTable.id, firstName: usersTable.firstName})
 
     if(verifiedUser) {
-      sendAccountExistsMail(email, verifiedUser.firstName, `${getFrontendUrl()}/sign-in`, `${getFrontendUrl()}/forgot-password`).catch((error) => {
-        req.log.error({err: error, mail: 'account-exists', userId: verifiedUser.id}, 'mail failed')
-      })
+      deliver(req.log, {kind: 'account-exists', to: email, userId: verifiedUser.id, details: {firstName: verifiedUser.firstName}})
     }
 
     // any other case (unverified with a link still valid, or a mail sent recently) sends nothing, but the response is the same
@@ -241,9 +230,7 @@ export class AuthController {
 
       // a mail failure shouldn't change the response
       if(linkRenewed) {
-        sendEmailVerificationMail(userInDb.email, verificationUrl(emailVerificationToken)).catch((error) => {
-          req.log.error({err: error, mail: 'verification', userId: userInDb.id}, 'mail failed')
-        })
+        deliver(req.log, {kind: 'verification', to: userInDb.email, userId: userInDb.id, details: {}, link: {url: verificationUrl(emailVerificationToken), tokenHash: hashedEmailVerificationToken}})
       }
 
       throw ApiError.forbidden('Please verify your email before signing in, check your inbox for the verification link')
@@ -286,9 +273,7 @@ export class AuthController {
     tellOfReuse(req, signedIn.reuse)
 
     if(!knownBrowser) {
-      sendNewSignInMail(userInDb.email, userInDb.firstName, describeDevice(client.userAgent), client.ipAddress, `${getFrontendUrl()}/dashboard#devices`, `${getFrontendUrl()}/forgot-password`).catch((error) => {
-        req.log.error({err: error, mail: 'new-sign-in', userId: userInDb.id}, 'mail failed')
-      })
+      deliver(req.log, {kind: 'new-sign-in', to: userInDb.email, userId: userInDb.id, details: {firstName: userInDb.firstName, device: describeDevice(client.userAgent), ipAddress: client.ipAddress}})
     }
 
     return ApiResponse.ok(res, 'User signed in successfully', {id: userInDb.id})
@@ -346,9 +331,7 @@ export class AuthController {
     tellOfReuse(req, verified.reuse)
 
     // send welcome mail now that signup is complete; a mail failure shouldn't fail verification
-    sendWelcomeMail(userInDb.email, userInDb.firstName).catch((error) => {
-      req.log.error({err: error, mail: 'welcome', userId: userInDb.id}, 'mail failed')
-    })
+    deliver(req.log, {kind: 'welcome', to: userInDb.email, userId: userInDb.id, details: {firstName: userInDb.firstName}})
 
     return ApiResponse.ok(res, 'Email verified successfully', {id: verified.id})
   }
@@ -565,9 +548,7 @@ export class AuthController {
         .returning({id: usersTable.id, email: usersTable.email, firstName: usersTable.firstName})
 
       if(user) {
-        await sendResetPasswordMail(user.email, user.firstName, `${getFrontendUrl()}/reset-password?token=${token}`).catch((error) => {
-          req.log.error({err: error, mail: 'reset-password', userId: user.id}, 'mail failed')
-        })
+        deliver(req.log, {kind: 'reset-password', to: user.email, userId: user.id, details: {firstName: user.firstName}, link: {url: `${getFrontendUrl()}/reset-password?token=${token}`, tokenHash: hashedToken}})
       }
     })
   }
@@ -626,9 +607,7 @@ export class AuthController {
 
     // an invited user choosing their first password isn't a change to tell them about
     if(userInDb.password) {
-      sendPasswordChangedMail(userInDb.email, userInDb.firstName, 'reset', `${getFrontendUrl()}/forgot-password`, result.appsDisconnected).catch((error) => {
-        req.log.error({err: error, mail: 'password-changed', userId: userInDb.id}, 'mail failed')
-      })
+      deliver(req.log, {kind: 'password-changed', to: userInDb.email, userId: userInDb.id, details: {firstName: userInDb.firstName, how: 'reset', appsDisconnected: result.appsDisconnected}})
     }
 
     // the link proved the inbox, so this browser is one the owner's sign-in shouldn't be held back in
@@ -693,9 +672,7 @@ export class AuthController {
 
     // after the commit, never inside it: a mail is a network call, and a failed one must not undo the change
     // to the address the account has now: a change of email may have been confirmed since it was read
-    sendPasswordChangedMail(result.email, userInDb.firstName, 'changed', `${getFrontendUrl()}/forgot-password`, result.appsDisconnected).catch((error) => {
-      req.log.error({err: error, mail: 'password-changed', userId: userInDb.id}, 'mail failed')
-    })
+    deliver(req.log, {kind: 'password-changed', to: result.email, userId: userInDb.id, details: {firstName: userInDb.firstName, how: 'changed', appsDisconnected: result.appsDisconnected}})
 
     return ApiResponse.ok(res, 'Password changed successfully', {id: result.id, appsDisconnected: result.appsDisconnected})
   }
@@ -855,9 +832,7 @@ export class AuthController {
     deletePhotoSoon(req.log, deletedUser.photo)
 
     // authenticateToken only lets verified users through, so this address is known to be theirs
-    sendAccountDeletedMail(deletedUser.email, deletedUser.firstName, `${getFrontendUrl()}/privacy`, 'user').catch((error) => {
-      req.log.error({err: error, mail: 'account-deleted', userId: deletedUser.id}, 'mail failed')
-    })
+    deliver(req.log, {kind: 'account-deleted', to: deletedUser.email, userId: deletedUser.id, details: {firstName: deletedUser.firstName, deletedBy: 'user'}})
 
     return ApiResponse.ok(res, 'Account deleted successfully', {id: deletedUser.id})
   }
@@ -920,19 +895,14 @@ export class AuthController {
     }).catch(sessionEndedIfReplaced)
 
     if(change.taken) {
-      sendEmailTakenMail(newEmail).catch((error) => {
-        req.log.error({err: error, mail: 'email-taken', userId}, 'mail failed')
-      })
+      // no user id: the address is someone else's, and the row must not say who asked
+      deliver(req.log, {kind: 'email-taken', to: newEmail, userId: null, details: {}})
       return ApiResponse.ok(res, genericMessage)
     }
 
-    sendConfirmEmailChangeMail(newEmail, change.firstName, `${getFrontendUrl()}/confirm-email?token=${token}`, EMAIL_CHANGE_LINK_MS / 60_000).catch((error) => {
-      req.log.error({err: error, mail: 'confirm-email-change', userId}, 'mail failed')
-    })
+    deliver(req.log, {kind: 'confirm-email-change', to: newEmail, userId, details: {firstName: change.firstName}, link: {url: `${getFrontendUrl()}/confirm-email?token=${token}`, tokenHash: hashedToken}})
     // the current address hears about it at once, before anything can change
-    sendEmailChangeRequestedMail(change.email, change.firstName, newEmail, `${getFrontendUrl()}/forgot-password`).catch((error) => {
-      req.log.error({err: error, mail: 'email-change-requested', userId}, 'mail failed')
-    })
+    deliver(req.log, {kind: 'email-change-requested', to: change.email, userId, details: {firstName: change.firstName, newEmail}})
 
     return ApiResponse.ok(res, genericMessage)
   }
@@ -989,9 +959,7 @@ export class AuthController {
       throw ApiError.notFound('Invalid or expired email change link')
     }
 
-    sendEmailChangedMail(userInDb.email, userInDb.firstName, userInDb.pendingEmail, `${getFrontendUrl()}/privacy`).catch((error) => {
-      req.log.error({err: error, mail: 'email-changed', userId: userInDb.id}, 'mail failed')
-    })
+    deliver(req.log, {kind: 'email-changed', to: userInDb.email, userId: userInDb.id, details: {firstName: userInDb.firstName, newEmail}})
 
     return ApiResponse.ok(res, 'Email changed successfully', {email: userInDb.pendingEmail})
   }
@@ -1029,9 +997,7 @@ export class AuthController {
     .returning({id: usersTable.id, email: usersTable.email})
 
     if(linkRenewed) {
-      await sendEmailVerificationMail(linkRenewed.email, verificationUrl(emailVerificationToken)).catch((error) => {
-        req.log.error({err: error, mail: 'verification', userId: linkRenewed.id}, 'mail failed')
-      })
+      deliver(req.log, {kind: 'verification', to: linkRenewed.email, userId: linkRenewed.id, details: {}, link: {url: verificationUrl(emailVerificationToken), tokenHash: hashedEmailVerificationToken}})
     }
   }
 

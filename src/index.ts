@@ -7,6 +7,8 @@ import { pruneAuditEvents } from "./app/auth/utils/audit.js";
 import { pruneExpiredOauthGrants, pruneExpiredOauthRequests } from "./app/oauth/prune.js";
 import { clearExpiredEmailChanges, pruneExpiredSessions } from "./app/auth/utils/prune.js";
 import { retryPhotoDeletions } from "./app/photos/deletions.js";
+import { pruneFailedEmails } from "./app/mail/failed-emails.js";
+import { retryEmails } from "./app/mail/retry.js";
 import { watchRedis } from "./app/middlewares/rate-limit.js";
 import { runEvery } from "./utils/schedule.js";
 
@@ -54,6 +56,13 @@ async function main() {
     // photos imagekit couldn't delete at the time. says nothing when it works: most runs find nothing to do
     runEvery(5 * 60 * 1000, () => retryPhotoDeletions(logger)
       .catch((error) => logger.error({err: error}, 'photo retries failed')))
+
+    // emails that failed: tried again every minute, silent when there is nothing to do, and deleted within 8 days
+    runEvery(60 * 1000, () => retryEmails(logger)
+      .catch((error) => logger.error({err: error}, 'email retries failed')))
+    runEvery(hour, () => pruneFailedEmails()
+      .then((deleted) => logger.info({deleted}, 'old unsent emails pruned'))
+      .catch((error) => logger.error({err: error}, 'failed email pruning failed')))
   } catch (error) {
     logger.fatal({err: error}, 'could not start the http server')
     process.exit(1)

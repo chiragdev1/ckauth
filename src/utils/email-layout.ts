@@ -75,10 +75,11 @@ function iconUrl(icon: EmailIcon) {
 
 // the "spotlight" design, picked from three on 2 Nov 2026: a tinted top with a big centred icon and title, then the
 // message, with a pill-shaped button
-export function renderEmailHtml(mail: EmailContent, theme: EmailTheme = DEFAULT_EMAIL_THEME): string {
+// when is the moment the email tells about, for the footer's year: written again after new year, it must still be the same
+export function renderEmailHtml(mail: EmailContent, when: Date, theme: EmailTheme = DEFAULT_EMAIL_THEME): string {
   const t = themes[theme].light
   const name = escapeHtml(process.env.APP_NAME || "CKAuth")
-  const year = new Date().getFullYear()
+  const year = when.getUTCFullYear()
   const tone = tones[mail.tone]
 
   const icon = (size: number) => `<img src="${iconUrl(mail.icon)}" width="${size}" height="${size}" alt="" style="display:block; width:${size}px; height:${size}px; border:0; margin:0 auto;" />`
@@ -175,7 +176,7 @@ export function renderEmailHtml(mail: EmailContent, theme: EmailTheme = DEFAULT_
 </html>`
 }
 
-export function renderEmailText(mail: EmailContent): string {
+export function renderEmailText(mail: EmailContent, when: Date): string {
   const appName = process.env.APP_NAME || "CKAuth"
   return [
     mail.title,
@@ -192,7 +193,7 @@ export function renderEmailText(mail: EmailContent): string {
     ``,
     `---`,
     `This is an automated message, please do not reply.`,
-    `© ${new Date().getFullYear()} ${appName}. All rights reserved.`,
+    `© ${when.getUTCFullYear()} ${appName}. All rights reserved.`,
   ].join("\n")
 }
 
