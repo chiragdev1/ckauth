@@ -228,7 +228,7 @@ one `sendXMail` per email, 50–91), `emails.ts` [174] (`emails.<name>(...)` →
 `email-layout.ts` [206] (`EmailContent`, `EmailIcon`, `emailThemes`, `renderEmailHtml` 78, `renderEmailText` 178),
 `imagekit.ts` (`uploadImage`, `deleteImage`, lazy client), `device.ts` (`describeDevice(userAgent)`).
 
-**`src/db/`**: `schema.ts` [120], `index.ts` (`db` from `DATABASE_URL`), `migrate.ts` (production migrations).
+**`src/db/`**: `schema.ts` [120], `index.ts` (`db` from `DATABASE_URL`), `migrate.ts` (production migrations, then `ckauth_api`'s login; `test/migrate.test.ts` runs it as its own process).
 **`src/scripts/`**: `manage-users.ts` [193] (promote/demote/delete admins, `mfa` sets up a second factor; the only path to either),
 `seed-activity.ts` [157] (dev data, `--clear`), `oidc-public-key.ts` (private key on stdin → public JWK).
 
