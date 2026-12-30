@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import type { Request, Response } from 'express'
 import { ipKeyGenerator, rateLimit, type Options, type Store } from 'express-rate-limit'
-import { RedisStore } from 'rate-limit-redis'
+import { RedisStore, type RedisReply } from 'rate-limit-redis'
 import { createClient } from 'redis'
 
 import { db } from '../../db/index.js'
@@ -48,12 +48,30 @@ export function closeRateLimitStore() {
   }
 }
 
+// giving a count back when its key is gone (its window just ended, or redis restarted) would make a new key that never
+// expires, with an email or an ip address in its name
+const GIVE_BACK = "if redis.call('EXISTS', KEYS[1]) == 1 then return redis.call('DECR', KEYS[1]) end return 0"
+
+// the library's scripts are sent whole with every count (a few hundred bytes), so nothing depends on when redis starts
+function withoutLoading(send: (args: string[]) => Promise<RedisReply>) {
+  return async (...args: string[]): Promise<RedisReply> => {
+    const [command, first, script] = args
+    if(command === 'SCRIPT' && first === 'LOAD' && script) {
+      return script
+    }
+    if(command === 'DECR' && first) {
+      return send(['EVAL', GIVE_BACK, '1', first])
+    }
+    return send(command === 'EVALSHA' ? ['EVAL', ...args.slice(1)] : args)
+  }
+}
+
 function createStore(name: string): Store | undefined {
   if(!redisClient) {
     return undefined
   }
   const store = new RedisStore({
-    sendCommand: (...args: string[]) => redisClient.sendCommand(args),
+    sendCommand: withoutLoading((args) => redisClient.sendCommand(args)),
     prefix: `rl:${name}:`,
   })
   // the library gives a count back once the response has gone, and catches nothing there: redis dropping at that moment
@@ -97,6 +115,12 @@ function createRateLimiter({name, windowMs, limit, key, failuresOnly = false, su
     skipFailedRequests: successesOnly,
     // if Redis is down, let requests through rather than take sign in down with it; the error is still logged
     passOnStoreError: true,
+    // the library's own messages, in our log with a fixed text instead of on the console
+    logger: {
+      // a second argument comes with a count that failed; without one it's the library's own check of how it is set up
+      error: (error: unknown, problem?: unknown) => logger.error({err: error, limiter: name}, problem === undefined ? 'rate limit misconfigured' : 'rate limit not counted'),
+      warn: (error: unknown) => logger.warn({err: error, limiter: name}, 'rate limit misconfigured'),
+    },
     // the same 429 for every key, so a per-email limit doesn't reveal whether the email has an account
     handler: (_req, res, next) => {
       // for the request's own log line (request-logger.ts): the limit's name, never the key it was counted under, which can
