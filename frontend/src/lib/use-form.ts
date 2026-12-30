@@ -79,5 +79,11 @@ export function useForm<F extends string>({ initial, validate = {}, submit, idPr
     setServerErrors({})
   }
 
-  return { values, errors, formError, setFormError, pending, register, onSubmit, reset, formRef }
+  // empties one field and forgets it was left, so the empty box isn't flagged before anything is typed
+  function clear(name: F) {
+    setValues(previous => ({ ...previous, [name]: '' }))
+    setTouched(previous => ({ ...previous, [name]: false }))
+  }
+
+  return { values, errors, formError, setFormError, pending, register, onSubmit, reset, clear, formRef }
 }
