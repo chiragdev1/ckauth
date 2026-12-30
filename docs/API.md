@@ -635,7 +635,7 @@ await fetch('/auth/upload-avatar', { method: 'POST', body: form, credentials: 'i
 { "success": true, "message": "Avatar uploaded successfully", "data": { "avatarUrl": "https://ik.imagekit.io/…/avatars/….png" } }
 ```
 
-The previous avatar is deleted automatically.
+The previous avatar is deleted automatically. If the image service can't be reached, the upload still succeeds and the API keeps trying until the old file is gone.
 
 **Errors**
 

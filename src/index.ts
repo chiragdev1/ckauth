@@ -6,6 +6,7 @@ import { logger } from "./utils/logger.js";
 import { pruneAuditEvents } from "./app/auth/utils/audit.js";
 import { pruneExpiredOauthGrants, pruneExpiredOauthRequests } from "./app/oauth/prune.js";
 import { clearExpiredEmailChanges, pruneExpiredSessions } from "./app/auth/utils/prune.js";
+import { retryPhotoDeletions } from "./app/photos/deletions.js";
 import { watchRedis } from "./app/middlewares/rate-limit.js";
 import { runEvery } from "./utils/schedule.js";
 
@@ -49,6 +50,10 @@ async function main() {
     runEvery(hour, () => clearExpiredEmailChanges()
       .then((cleared) => logger.info({cleared}, 'expired email changes cleared'))
       .catch((error) => logger.error({err: error}, 'email change clearing failed')))
+
+    // photos imagekit couldn't delete at the time. says nothing when it works: most runs find nothing to do
+    runEvery(5 * 60 * 1000, () => retryPhotoDeletions(logger)
+      .catch((error) => logger.error({err: error}, 'photo retries failed')))
   } catch (error) {
     logger.fatal({err: error}, 'could not start the http server')
     process.exit(1)

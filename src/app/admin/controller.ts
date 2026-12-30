@@ -15,7 +15,7 @@ import { recordEvent } from '../auth/utils/audit.js';
 import { checkCode, PasswordReplaced, withFactor } from '../auth/utils/second-factor.js';
 import { createTempToken } from '../auth/utils/tokens.js';
 import { safeUserColumns } from '../auth/utils/user-columns.js';
-import { deleteImage } from '../../utils/imagekit.js';
+import { deletePhotoSoon, queuePhotoDeletion } from '../photos/deletions.js';
 import { sendAccountDeletedMail, sendInviteMail } from '../../utils/mail.js';
 
 // what the user sees about themselves, plus activity
@@ -221,7 +221,7 @@ export class AdminController {
       if(deleted) {
         await recordEvent(tx, req, {action: auditActions.USER_DELETED, actorId: adminId, targetId: deleted.id, details: {email: deleted.email}})
       }
-      return deleted
+      return deleted && {...deleted, photo: await queuePhotoDeletion(tx, deleted.avatarFileId)}
     })
 
     // nothing deleted: either there is no such user, or it's an admin; one extra read tells the two apart for the response
@@ -234,11 +234,7 @@ export class AdminController {
     }
 
     // the account is already gone, so a failure to remove the avatar file or send the mail shouldn't fail the request
-    if(deletedUser.avatarFileId) {
-      deleteImage(deletedUser.avatarFileId).catch((error) => {
-        req.log.error({err: error, fileId: deletedUser.avatarFileId}, 'deleted account avatar delete failed')
-      })
-    }
+    deletePhotoSoon(req.log, deletedUser.photo)
 
     // only a verified address is known to belong to the person; an unconfirmed one may be someone else's inbox
     if(deletedUser.emailVerified) {

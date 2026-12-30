@@ -41,7 +41,7 @@ The repo also contains the **CKAuth web app** in [`frontend/`](frontend/) (React
 - **Roles and an admin panel:** every account is a `user` or an `admin`. Admins can search, invite and delete users at `/admin`, after signing in with a password **and a six-digit code from an authenticator app** ([MFA](docs/GLOSSARY.md#sign-in-and-security)); inviting and deleting ask for both again, and so does changing their own email or password. Invited people choose their own password from an emailed link. Admins themselves are made and removed only from the server (`pnpm admin`), never through the website.
 - **Activity log:** sign-ins, wrong passwords, password and email changes, deletions and every admin action are recorded in an [audit log](docs/GLOSSARY.md#logs-and-monitoring), each in the same database transaction as the action, and shown to admins at `/admin`. Old events are deleted automatically (90 days for sign-ins, a year for the rest).
 - **Structured logs:** the API writes one JSON line per request with a request ID (also returned as `X-Request-Id`), names requests by their route template so one-time tokens never reach the logs, and never logs headers, cookies, bodies or email addresses.
-- **Avatar uploads** to [ImageKit](https://imagekit.io). The real file type is checked from the file's contents, and old images are cleaned up automatically.
+- **Avatar uploads** to [ImageKit](https://imagekit.io). The real file type is checked from the file's contents, and old images are cleaned up automatically, and tried again until they're gone if ImageKit can't be reached.
 - **Built with security in mind:**
   - Every token is stored hashed.
   - Responses never reveal whether an email is registered.
@@ -196,6 +196,7 @@ src/
 │   │   ├── models.ts           # Zod schemas for request bodies
 │   │   ├── middleware.ts       # authenticateToken (reads the access token cookie), authorizeRoles
 │   │   └── utils/              # JWT helpers, cookie options, frontend URL, user roles
+│   ├── photos/                 # Deletes photos nobody uses any more, and tries again when ImageKit fails
 │   ├── admin/                  # /admin endpoints: stats, list, add and delete users, activity log (admins only)
 │   └── middlewares/
 │       ├── error-handler.ts    # Turns errors into JSON responses

@@ -376,3 +376,14 @@ export const oauthSubjectsTable = pgTable('oauth_subjects', {
   // the same format as oauth_clients.sector, so one host can't hand out two subs under two spellings
   check('oauth_subjects_sector_format', sql.raw(`sector ~ '${sectorPattern}'`)),
 ])
+
+// photos nobody uses any more that imagekit hasn't deleted yet (src/app/photos/deletions.ts). a row goes once its file is
+// gone. no user on it: it has to outlive the account, whose photo it may be
+export const pendingPhotoDeletionsTable = pgTable('pending_photo_deletions', {
+  fileId: varchar('file_id', {length: 255}).primaryKey(),
+  attempts: integer('attempts').notNull().default(0),
+  nextTryAt: tstz('next_try_at').notNull(),
+  createdAt: tstz('created_at').notNull().defaultNow(),
+}, (table) => [
+  index('pending_photo_deletions_next_try_at_idx').on(table.nextTryAt),
+])

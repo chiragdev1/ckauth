@@ -836,6 +836,15 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **The weekly run checks the site's certificate**, and fails when less than a quarter of its lifetime is left.
 - **`check-repo.js` reads every log message in `src/`**: one the alerts couldn't read, or an alerted one that is no longer logged, fails the check.
 
+## 30 Dec 2026 · A photo we said we'd delete is deleted
+**In short:** when ImageKit can't delete a photo, the API now keeps trying until it's gone. One new table, no new settings.
+
+- **The file's ID is saved with the change itself.** Replacing or removing a photo, or deleting an account, writes the ID to `pending_photo_deletions` in the same transaction. Until now a failed delete only left a log line, and a crash at that moment left nothing.
+- **Tried at once, then every hour for a day, then every day.** It never gives up. After the first day each failure is an error an alert can read.
+- **A photo somebody uses is never deleted.** Every try checks first. A save can fail in the API and still be committed in the database, so a failed upload waits for the database to finish before it checks.
+- **`check-repo.js` refuses a photo deleted any other way.**
+- **The sign-up page says what a second sign-up does.** Within 15 minutes of the first, no new link is sent and the first password stays, which the page didn't mention. It says the same for every address, so it doesn't tell anyone who has an account.
+
 ---
 
 ## Lessons

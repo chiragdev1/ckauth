@@ -46,7 +46,8 @@ export async function uploadImage(buffer: Buffer, fileName: string, mimeType: st
 
 export async function deleteImage(fileId: string) {
   try {
-    await getImageKitClient().files.delete(fileId)
+    // no tries of the client's own: it waits as long as a Retry-After header says, and the photo module tries again anyway
+    await getImageKitClient().files.delete(fileId, {maxRetries: 0})
   } catch (error) {
     // already gone is what we wanted anyway
     if (error instanceof NotFoundError) {
