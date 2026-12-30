@@ -262,6 +262,9 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **"Fails open" hid a 5-second stall.** With Redis unreachable, the limiter did let requests through, but node-redis queued each command first, so every sign-in waited about 5 s.
   → `disableOfflineQueue: true`, and `test/redis-down.test.ts` asserts the request is fast as well as successful.
   **Rule:** when testing a fallback, assert how long it takes, not only that it works.
+- **The fix for that stall switched the rate limits off, and failing open hid it.** With `disableOfflineQueue`, a command sent before Redis has connected is refused at once. Each limiter loads its counting script as it's made, which is before that, and the library keeps the failed load for good. So every count failed, even with Redis healthy, and every request was let through, from 2 Nov to 30 Dec 2026. The library reported it on the console, where no alert reads, and the test suite ran without Redis. The missing `RateLimit` header on the live site showed it.
+  → The script is sent with every count, so nothing has to be loaded first (`2882b87`). The limits are also tested with counts in a real Redis, the library's messages go to our log, and every API deploy ends with a check that a limited address says how many requests are left.
+  **Rule:** a fallback that hides a failure needs a check that the real path runs, in the tests and on the live site.
 - **A new limiter broke an old test through its fallback key.** Adding a per-email limit to sign-up made "10 sign-ups per IP" fail at the 6th: the test sent empty bodies, and with no valid email `emailKey` falls back to the IP, so the per-email limit (5) counted them first.
   → The per-IP test sends a different valid email each time, like the forgot-password one.
   **Rule:** when two limiters guard one route, test each with input only it counts, and remember what a key falls back to.
