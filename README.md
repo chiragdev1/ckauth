@@ -70,7 +70,7 @@ The repo also contains the **CKAuth web app** in [`frontend/`](frontend/) (React
 
 ### Prerequisites
 
-- **Node.js 20+** (developed on Node 24)
+- **Node.js 24**, the version the checks and production run on
 - **pnpm**: run `corepack enable` to use the version pinned in `package.json`
 - **Docker**, for the local PostgreSQL and Redis
 - A **Resend** API key (for emails) and an **ImageKit** private key (for avatars)
@@ -96,8 +96,8 @@ Then open `.env` and fill in the values:
 | `DATABASE_URL` | Yes | PostgreSQL connection string. The sample value matches `docker-compose.yml`. |
 | `ACCESS_TOKEN_SECRET_KEY` | Yes | Secret used to sign access tokens. |
 | `REFRESH_TOKEN_SECRET_KEY` | Yes | Secret used to sign refresh tokens. **Must be different** from the access token secret. |
-| `ACCESS_TOKEN_EXPIRY` | Yes | Access token lifetime, e.g. `15m`. |
-| `REFRESH_TOKEN_EXPIRY` | Yes | Refresh token lifetime, e.g. `1d`. |
+| `ACCESS_TOKEN_EXPIRY` | Yes | Access token lifetime, e.g. `15m`. Always with a unit: a bare number counts as milliseconds. |
+| `REFRESH_TOKEN_EXPIRY` | Yes | Refresh token lifetime, e.g. `7d` (what production uses). Always with a unit. |
 | `APP_NAME` | No | Product name shown in emails. Default: `CKAuth`. |
 | `RESEND_API_KEY` | Yes | Resend API key (starts with `re_`). **The server won't start without it.** |
 | `EMAIL_FROM` | Yes | Sender address on a domain verified in Resend, e.g. `"CKAuth <no-reply@yourdomain.com>"`. **The server won't start without it.** No domain is hard-coded, so changing mail domains is a config change. |
@@ -250,7 +250,7 @@ Cookies are `httpOnly` and `SameSite=Lax`, and `Secure` in production. Frontend 
 
 Two consequences:
 - **Deploy the frontend and API on the same site.** Browsers don't send `Lax` cookies across different sites. Production uses one origin: `ckauth.chiragdev.com` serves the app and `ckauth.chiragdev.com/api/*` is proxied to the API.
-- **Ending a session takes effect gradually.** The refresh token is revoked immediately, but an access token that was already issued stays valid until it expires (`ACCESS_TOKEN_EXPIRY`).
+- **Ending a session takes effect at once.** Each access token names its session, and every protected request checks that the session still exists, so both tokens stop working on the next request.
 
 ## Security notes
 

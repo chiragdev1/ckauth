@@ -491,7 +491,7 @@ function ConnectWebsiteCard() {
       </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-sm leading-relaxed text-muted-foreground">
-          Until then, CKAuth is open source: a developer can set it up on any website by following its README.
+          Until then, CKAuth is open source: a developer can run their own copy by following its README.
           The sign-in you just used is exactly what your users would see.
         </p>
         <div className="flex flex-wrap gap-3">

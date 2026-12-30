@@ -107,7 +107,7 @@ export function describeError(error: unknown): { formError: string | null, field
     if(error.status === 429) {
       // the two routes that send a link say to use the one already sent, which beats waiting
       if(error.message.includes('newest email')) return { formError: error.message, fieldErrors: {} }
-      return { formError: 'Too many attempts. Take a short break and try again in a few minutes.', fieldErrors: {} }
+      return { formError: 'Too many attempts. Take a break and try again later.', fieldErrors: {} }
     }
     if(error.status >= 500 || error.status === 0) {
       return { formError: 'Something went wrong on our side. Please try again in a moment.', fieldErrors: {} }

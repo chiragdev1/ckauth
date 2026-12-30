@@ -7,7 +7,7 @@ import { CONTACT_EMAIL, REPO_URL } from './home-copy.ts'
 // (src/db/schema.ts, rate-limit.ts, auth/utils/constants.ts for cookies, deploy/backup.sh), so change them together.
 // structure follows the usual gdpr / india dpdp act / ccpa checklist; see DEVLOG 27 Oct 2026
 
-const UPDATED = '29 December 2026'
+const UPDATED = '30 December 2026'
 const OPERATOR = 'Chirag Arora'
 
 type Section = { id: string, heading: string, body: ReactNode }
@@ -77,7 +77,7 @@ const privacySections: Section[] = [
           <li><strong>Sign in with CKAuth</strong> (in beta), once you allow a site: a hashed copy of each one-time sign-in code and of each "refresh token" (what lets the site keep you signed in without asking again, only if you allowed that), with which site, what it may see and when they expire, a random ID for each permission you give a site (so its codes and tokens stop working once that permission is gone, even if you allow the site again), and a random ID for you on each site's web address, so different sites can't tell they share you.</li>
           <li><strong>Your signed-in devices:</strong> for each device you're signed in on, the browser's description of itself (its "user agent", such as Chrome on Windows), the IP address it last used, when it signed in and when it was last active, and for admins when they signed in with a code and when they last confirmed their password on it. You see this list on your dashboard, so you can spot and sign out a device that isn't yours. We don't work out your location from the IP address.</li>
           <li><strong>Server logs:</strong> your IP address, the time, the page or action requested and your browser's name and version, plus your account's ID while you're signed in. Our logs never record the full web address of a request, since some carry one-time links, and they name your account by its ID, never by your email address, even when sending an email to you fails. For monitoring, our server also keeps a cut-down copy: for each request, the action it was for, whether it worked, how long it took, which kind of email it sent and what kind of error happened, if any, and a random reference number, which only the full logs can link back to an account. The copy never includes your IP address, email address, account ID, browser or anything you typed, and it stays on our server.</li>
-          <li><strong>Activity log:</strong> a record of what happens to your account, so it can be checked later: signing in (and whether from a new browser), a wrong password typed for it, confirming your email, changing or resetting your password, asking to change your email and confirming it (with the previous address), editing your profile (which fields, not what you typed), changing or removing your photo, signing devices out, an old sign-in key for one of your devices being used again, which we answer by signing that device out (and whether it came from the same browser and address), deleting the account, an admin inviting or deleting it, for admins a sign-in code being set up, typed wrong or locked after five wrong ones, and which sites they registered for Sign in with CKAuth, changed, or switched off or on, allowing an app to see your details through Sign in with CKAuth (which app, and what it may see), an app losing that permission because you disconnected it, or because your password was changed or reset (which app, and why), and a sign-in code or refresh token for an app being used twice, which suggests it was copied, and which we answer by cutting that app's access off (which app, and how many tokens were cancelled). Each record keeps the time, the IP address it came from and a reference to the request. Admins can read the activity log in their panel, without the IP addresses. Records can't be edited, and are deleted only once they are older than the periods in "How long we keep it".</li>
+          <li><strong>Activity log:</strong> a record of what happens to your account, so it can be checked later: signing in (and whether from a new browser), a wrong password typed for it, confirming your email, changing or resetting your password, asking to change your email and confirming it (with the previous address), editing your profile (which fields, not what you typed), changing or removing your photo, signing devices out, an old sign-in key for one of your devices being used again, which we answer by signing that device out (and whether it came from the same browser and address), deleting the account, an admin inviting or deleting it, its role being changed (made an admin, or an ordinary user again), for admins confirming their password again before a change (and a wrong password typed there), a sign-in code being set up, typed wrong or locked after five wrong ones, and which sites they registered for Sign in with CKAuth, changed, or switched off or on, allowing an app to see your details through Sign in with CKAuth (which app, and what it may see), an app losing that permission because you disconnected it, or because your password was changed or reset (which app, and why), and a sign-in code or refresh token for an app being used twice, which suggests it was copied, and which we answer by cutting that app's access off (which app, and how many tokens were cancelled). Each record keeps the time, the IP address it came from and a reference to the request. Admins can read the activity log in their panel, without the IP addresses. Records can't be edited, and are deleted only once they are older than the periods in "How long we keep it".</li>
           <li><strong>Rate-limit counters:</strong> to block password guessing and abuse, we count recent attempts per IP address, per email address, per browser that has signed in before and per account, including sign-ins an app starts through Sign in with CKAuth (per IP address), answers to its consent screen and sites you disconnect (per account), and the requests an app's servers make for you (per app, and per app and IP address).</li>
           <li><strong>Which of our links brought you here:</strong> our own posts link to CKAuth with a tag such as <code>?ref=x</code>. When you arrive through one, we add one to a daily total for that tag, with no IP address, cookie or account attached, so the total can't tell anyone who visited. If you then sign up, your account keeps that tag, so we can see how many sign-ups each place brought.</li>
         </ul>
@@ -92,7 +92,7 @@ const privacySections: Section[] = [
       <ul>
         <li>We don't sell, rent or trade your data, and we don't share it for advertising.</li>
         <li>We don't show ads, and we don't use analytics services, tracking pixels or third-party cookies. The only counting we do is the daily link totals described above.</li>
-        <li>We don't build profiles of you. The only automatic decision we make is a temporary block after too many attempts (at most an hour), which lifts on its own; email us if you think it was wrong.</li>
+        <li>We don't build profiles of you. The only automatic decisions we make protect accounts: a temporary block after too many attempts (at most an hour), which lifts on its own; signing a device out when an old sign-in key for it is used again; cutting off an app's access when one of its codes or tokens is used twice; and, for admins, refusing sign-in codes for 15 minutes after five wrong ones. Email us if you think one was wrong.</li>
         <li>We don't read your password, and we never send one by email.</li>
       </ul>
     ),
@@ -105,7 +105,7 @@ const privacySections: Section[] = [
         <p>We use three cookies, all strictly necessary to keep you signed in and your account safe, and a fourth only while you sign in to another site with CKAuth. That's why we don't ask for cookie consent, and why they can't be switched off while you use your account:</p>
         <ul>
           <li><strong>access_token</strong> proves who you are for about 15 minutes.</li>
-          <li><strong>refresh_token</strong> renews it for up to a day, until you sign out. Each device has its own.</li>
+          <li><strong>refresh_token</strong> renews it, and lasts 7 days from the last time it did, or until you sign out. Each device has its own.</li>
           <li><strong>__Host-known_browser</strong> remembers that this browser has been signed in to an account, so that wrong passwords typed by someone else elsewhere don't lock you out of it. It holds a random ID, a scrambled form of the email address (not the address itself) and a mark that changes when your password does (never the password itself), and it can't sign anyone in. It lasts 180 days, and signing out keeps it.</li>
           <li><strong>__Host-oauth_binding</strong> is set only when a site sends you to sign in with CKAuth (in beta). It holds a random value that ties that sign-in to your browser, so nobody can get you to approve a sign-in they started on theirs. It expires after 10 minutes.</li>
         </ul>
@@ -119,7 +119,7 @@ const privacySections: Section[] = [
     body: (
       <ul>
         <li><strong>To run your account:</strong> creating it, confirming your email, signing you in, keeping you signed in on each of your devices, resetting your password and showing your photo. This is necessary to provide the service you asked for, and under the DPDP Act it rests on the consent you give when you sign up.</li>
-        <li><strong>To send account emails:</strong> confirmation links, password resets, a notice if someone tries to sign up with your address, an invitation if an admin creates an account for you, a notice when your account is signed in on a new browser (naming the browser and IP address), the messages that confirm a change of email (to the new address, and a notice to the old one), a notice when your password is changed or reset, a notice when we sign one of your devices out because an old sign-in key was used again, for admins a notice when their sign-in code is set up, replaced or locked, or when an admin (named by email address) registers a site for Sign in with CKAuth or gives one more access, and a notice when your account is deleted, by you or by an admin (only to a confirmed address). These are part of the service. We don't send marketing emails.</li>
+        <li><strong>To send account emails:</strong> confirmation links, a welcome once your email is confirmed, password resets, a notice if someone tries to sign up with your address or to move their account to it, an invitation if an admin creates an account for you, a notice when your account is signed in on a new browser (naming the browser and IP address), the messages that confirm a change of email (to the new address, and a notice to the old one), a notice when your password is changed or reset, a notice when we sign one of your devices out because an old sign-in key was used again, for admins a notice when their sign-in code is set up, replaced or locked, or when an admin (named by email address) registers a site for Sign in with CKAuth or gives one more access, and a notice when your account is deleted, by you or by an admin in their panel (only to a confirmed address; when we delete an account directly on our server, no automatic notice goes out). These are part of the service. We don't send marketing emails.</li>
         <li><strong>To keep CKAuth and your account secure:</strong> blocking repeated wrong guesses, investigating abuse and fixing faults, and knowing who changed what, using logs, the activity log and rate-limit counters. This is our legitimate interest in protecting users, and a "legitimate use" under the DPDP Act.</li>
         <li><strong>To meet legal obligations,</strong> such as answering a lawful request from the authorities.</li>
       </ul>
@@ -137,6 +137,7 @@ const privacySections: Section[] = [
           <li><strong>ImageKit</strong> stores and serves profile photos. When a page shows a photo, your browser loads it from ImageKit, which sees your IP address.</li>
           <li><strong>Cloudflare</strong> stores copies of our backups. We encrypt them before they leave our server, and Cloudflare doesn't have the key.</li>
         </ul>
+        <p><strong>If you email us,</strong> your message arrives in a Gmail inbox, so Google holds it too, under its own terms and privacy policy, and may store it outside India.</p>
         <p><strong>Sites you allow through Sign in with CKAuth</strong> (in beta): when you press Allow, that site receives the random ID we keep for you on its web address, and only what its consent screen listed: your name, your email address (and that it's confirmed), or both. Nothing is sent before you allow it. You can disconnect a site from your dashboard at any time, and it then gets nothing more from us. It keeps what it already received: to have that deleted, ask the site.</p>
         <p>Beyond them, we share data only when the law requires it, or when it's needed to protect the safety of our users or the service. If CKAuth is ever transferred to someone else, your data would move with it under this policy, and we'd tell you beforehand.</p>
       </>
@@ -153,15 +154,15 @@ const privacySections: Section[] = [
     body: (
       <ul>
         <li><strong>Account data:</strong> for as long as your account exists. When you delete it from your dashboard, or ask us to, we remove it from the live database and delete your photo. The activity log's record of the deletion keeps your email address for one year (see below).</li>
-        <li><strong>Signed-in devices:</strong> until that device signs out, you sign it out from your dashboard, an old sign-in key for it is used again, or its session expires (about a day after it was last used). Ten at most: signing in on an eleventh device removes the one used least recently.</li>
+        <li><strong>Signed-in devices:</strong> until that device signs out, you sign it out from your dashboard, an old sign-in key for it is used again, or its session expires (7 days after it was last used). Ten at most: signing in on an eleventh device removes the one used least recently.</li>
         <li><strong>Unconfirmed sign-ups:</strong> an account whose email was never confirmed is kept until it's confirmed or you ask us to delete it. It can't be used to sign in.</li>
         <li><strong>Backups:</strong> nightly copies of the database, on our server and encrypted at Cloudflare, are kept for at most 14 days, so deleted data disappears from them within 14 days. The one exception: if our backups stop working, we keep the most recent copy until they work again.</li>
         <li><strong>Rate-limit counters:</strong> one hour at most.</li>
         <li><strong>Sign-ins started by another site</strong> (Sign in with CKAuth): the waiting request, with the site's details and what it asked for, is deleted once you answer it. An unanswered one stops working after 10 minutes and is deleted within the following hour.</li>
         <li><strong>Sites you've allowed</strong> through Sign in with CKAuth, and what each may see: until you disconnect the site from your dashboard, change or reset your password (which disconnects them all), or delete your account. The random ID stays until you delete your account, so a site you come back to still recognises you.</li>
         <li><strong>Sign-in codes</strong> for those sites work once, for one minute, and are deleted a day after they expire, so one that turns up again in that time is still recognised as copied. <strong>Refresh tokens</strong> work for 30 days at most and stop after 14 days unused; each is replaced every time it's used, and deleted once it has expired.</li>
-        <li><strong>Email links:</strong> expire after 15 minutes and stop working once used.</li>
-        <li><strong>Activity log:</strong> sign-ins and wrong passwords for 90 days; everything else, such as password and email changes and deletions, for one year. Older records are deleted automatically every day.</li>
+        <li><strong>Email links:</strong> links that confirm your email or reset your password expire after 15 minutes, a link that confirms a change of email after 1 hour, and an invitation from an admin after 72 hours. Each stops working once used.</li>
+        <li><strong>Activity log:</strong> sign-ins, wrong passwords typed at sign-in, and admins confirming their password for 90 days; everything else, such as password and email changes, deletions, and a wrong password or code typed by an admin, for one year. Older records are deleted automatically every day.</li>
         <li><strong>Server logs:</strong> in rotating files of at most 30 MB per service, so the oldest lines are deleted automatically as new ones are written. The cut-down monitoring copy is kept for 180 days, then deleted automatically.</li>
         <li><strong>Emails you send us:</strong> only as long as we need them to answer you.</li>
         <li>We may keep data longer only where the law requires it.</li>
@@ -186,7 +187,7 @@ const privacySections: Section[] = [
           <li><strong>nominate</strong> someone to act for you if you die or can't act yourself.</li>
         </ul>
         <p>If you're in the EU or UK, you can also ask for a copy of your data in a portable format, and object to or ask us to restrict how we use it.</p>
-        <p>You can change your name, email, password and photo, sign out your devices, disconnect sites you allowed, and delete your account yourself from your dashboard. For anything else, email <Email /> from the address on your account, so we know the request is really yours. It's free. We'll reply within 30 days.</p>
+        <p>You can change your name, email, password and photo, sign out your devices, disconnect sites you allowed, and delete your account yourself from your dashboard. For anything else, email <Email /> from the address on your account, so we know the request is really yours. It's free. We'll acknowledge it within 24 hours and resolve it within 15 days.</p>
         <p>If you're not satisfied with our answer, you can complain to the Data Protection Board of India, or to the data protection authority where you live.</p>
       </>
     ),
@@ -209,7 +210,7 @@ const privacySections: Section[] = [
   {
     id: 'contact',
     heading: 'Contact and Grievance Officer',
-    body: <p>Questions, requests and complaints about your data go to our Grievance Officer, {OPERATOR}, at <Email />. We acknowledge every message and reply within 30 days.</p>,
+    body: <p>Questions, requests and complaints about your data go to our Grievance Officer, {OPERATOR}, at <Email />. We acknowledge every message within 24 hours and resolve it within 15 days.</p>,
   },
 ]
 
@@ -221,7 +222,7 @@ export function PrivacyPolicy() {
         <>
           <p><strong>In short:</strong></p>
           <ul>
-            <li>We keep only what's needed to run your account safely: your name, email, a hashed password and an optional photo.</li>
+            <li>We keep only what's needed to run your account safely: your name, email, a hashed password, an optional photo, and security records such as your devices, their IP addresses and your account's activity.</li>
             <li>No ads, no tracking, and we never sell your data.</li>
             <li>You can correct or delete your data at any time from your dashboard, or by emailing us.</li>
           </ul>

@@ -53,6 +53,10 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
   → `/auth/refresh` tells a renewed session (`SESSION_RENEWED`: wait and ask again) from an ended one, whose cookies it clears itself. The page never signs anyone out without a click.
   **Rule:** clean-up code must not call an action that destroys something still in use. When you make an action stronger, look at every caller, not only the one you had in mind.
 
+- **The second factor guarded the new pages, not the old ones.** Admins got a code for signing in and for admin actions. Changing the account's email or password was written earlier and still asked only for the password, although those two decide who can sign in and where a reset link goes.
+  → Both ask an account with a second factor for a code, used up in the same transaction as the change (PR #55).
+  **Rule:** when you add a stronger check, list every action the weaker one still allows, starting with those that change how the account is recovered. A new factor protects nothing that an older page can undo.
+
 - **A rate limit that was safe for servers wasn't safe for browsers.** `/oauth/token` counts failures per IP address. That was fine while only apps' servers called it. Once pages call it too, they share the address with every other page the visitor opens, and a form post needs no permission: 50 junk posts from any site would have locked the visitor out.
   → Requests from an unregistered origin, and images or frames at `/oauth/authorize`, are counted apart.
   **Rule:** when a new kind of caller can reach an endpoint, ask again who else shares its limit's key.
@@ -406,6 +410,10 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
   **Rule:** when a guard and a page can both redirect, give the decision one source, and test the whole journey rather than the page.
 
 ## Process
+
+- **The policy said a day, the server said a week.** The Privacy Policy, the sign-in page and the examples in the docs gave a session about a day. Production's setting was 7 days from the start. The home page also said every email link expires after 15 minutes, which stopped being true when longer links were added.
+  → The words now match the code, and `check-repo.js` compares the stated session length with production's setting (`scripts/checks/session-length.js`).
+  **Rule:** a number the site promises needs one source and a check that compares the two. "Change them together" in a comment isn't a check.
 
 - **The same validation block was pasted into 16 handlers**, along with three copies of the "safe user fields" select and five of the token hash. The frontend parses that validation message to place field errors, and the field list decides what a client may see, so one copy drifting would have broken forms or leaked a column.
   → `parseOrThrow`, `safeUserColumns` and `tokens.ts`, each the only copy.

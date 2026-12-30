@@ -67,7 +67,7 @@ Fixed details:
 | Value | Label |
 |---|---|
 | 1 min | to create an account |
-| 15 min | and every email link expires |
+| 15 min | and a reset link expires |
 | 0 | people who can read a password, not even us |
 
 ---
@@ -88,8 +88,8 @@ Fixed details:
 |---|---|
 | Checks every new account at the door | No account opens until its owner proves the email is theirs. Fake and mistyped addresses stay out. |
 | Stops anyone guessing passwords | Like an ATM after too many wrong PINs, CKAuth blocks repeated wrong tries, even when the attacker keeps switching networks. |
-| Locks passwords away, even from us | Passwords are stored as a one-way code, like valuables in a bank locker. Stolen data is useless to a thief. |
-| Sends links that work only once | Every email link works one time and expires after 15 minutes, just like an OTP. |
+| Locks passwords away, even from us | Passwords are stored as a one-way code, like valuables in a bank locker. A stolen copy can't be read. |
+| Sends links that work only once | Every email link works one time, just like an OTP. Password reset links expire after 15 minutes. |
 | Keeps your user list private | Nobody can find out who has an account. Everyone gets the same answer. |
 | Signs out lost devices for you | When someone changes or resets their password, every other phone and computer is signed out. |
 
@@ -105,10 +105,10 @@ Added 25 Nov 2026. Each claim from the features above, with how we know it. A mi
 
 | Claim | Proof |
 |---|---|
-| Passwords can't be read, even by us | Stored with bcrypt, a one-way code built to be slow to crack, and checked by tests on every release. |
+| Passwords can't be read, even by us | Stored with bcrypt, a one-way code built to be slow to crack, and checked by tests on every server release. |
 | Nobody can find out who has an account | Real and unknown emails get the same answer at the same speed: 54.4 ms vs 54.5 ms, measured under load. |
 | The activity log can't be rewritten | The database itself refuses every edit, even from CKAuth's own server, and deletes an event only once its retention period is over. |
-| Nothing ships unless 270+ tests pass | They cover 96% of the code, and one failure stops a release before it's built. |
+| No server release unless 830+ tests pass | They cover 97% of the server's code, and one failure stops a release before it's built. |
 
 - Link: Read the code and every test on GitHub
 
@@ -153,7 +153,7 @@ Added 25 Nov 2026. Each claim from the features above, with how we know it. A mi
 
 - Eyebrow: Building for clients, or for yourself?
 - Title: Give every project the same strong lock.
-- Body: CKAuth is open source on GitHub, and its README walks through setup. Set it up once, and use it on every site you build.
+- Body: CKAuth is open source on GitHub, and its README walks through setup. Run your own copy, sign-in pages included.
 - Button: View the code on GitHub
 
 ---
@@ -186,7 +186,7 @@ Each answer starts with a short reply in bold, then the detail. On the page, the
 | Question | Short answer | Detail |
 |---|---|---|
 | Who is CKAuth for? | Anyone with users to protect. | Online shops, clinics, tutors, startups, communities and side projects: if people sign in, CKAuth keeps their accounts safe. |
-| Do I need to know how to code? | Today, a developer sets it up. | CKAuth is open source, and a developer can add it to your website by following its README. A no-code way to connect your website is on the way. Until then, you can create an account and try the sign-in your users would see. |
+| Do I need to know how to code? | Today, a developer sets it up. | CKAuth is open source, and a developer can run your own copy by following its README. A no-code way to connect your website is on the way. Until then, you can create an account and try the sign-in your users would see. |
 | Can you see my users' passwords? | No, never. | They're stored as a one-way code that nobody can read, including us. |
 | What do you do with my data? | Only what the service needs. | No ads, no tracking, and we never sell it. *Link:* Read the Privacy Policy |
 | What if someone forgets their password? | They fix it themselves. | An email link lets them choose a new one. No support ticket needed. |

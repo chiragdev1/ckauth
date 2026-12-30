@@ -799,6 +799,17 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 
 ---
 
+## 30 Dec 2026 · Words that match the code
+**In short:** the Privacy Policy, the home page and the docs were read against the code, and corrected where they said something else. Words only: nothing in how CKAuth works changed, and only the web app is deployed.
+
+- **A session lasts 7 days after its last use,** not "about a day". The policy, the sign-in page and the examples now say so, and `check-repo.js` fails when they and production's setting differ.
+- **Email links:** 15 minutes to confirm an account or reset a password, 1 hour to confirm a change of email, 72 hours for an invitation.
+- **The policy also names** Google, since messages to us arrive in a Gmail inbox; every automatic decision; the welcome and "address already in use" emails; and what the activity log keeps about admins.
+- **Requests and complaints** are acknowledged within 24 hours and resolved within 15 days, in the policy as in the Terms.
+- **The home page** no longer suggests adding CKAuth to an existing website, which isn't possible yet: a developer runs their own copy. Its claim about tests is about server releases, the ones the test suite guards.
+
+---
+
 ## Lessons
 Mistakes and the rules learned from them are kept topic by topic in [LEARNINGS.md](LEARNINGS.md).
 

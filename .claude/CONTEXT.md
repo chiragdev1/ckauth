@@ -435,6 +435,9 @@ docs-artifact build (`DOCS_STRICT=1`) → no leftover `TODO(human)`.
   a router is made as `export const xRouter: Router = express.Router()` and never handed to a function or used in another file), both called from `check-repo.js`; `proof-answers.js` (reads CodeQL's SARIF; what counts as an explained finding or a known conformance failure).
 - Backups: `deploy/backup.sh` (dump → restic upload → cleanup by date → check → heartbeat); tests with stand-in commands in
   `scripts/checks/backup.test.js`.
+- Session length: `scripts/checks/session-length.js`, called from `check-repo.js`; `session-length.test.js`. Fails when
+  `legal.tsx` (twice) or `sign-in.tsx` states other days than `REFRESH_TOKEN_EXPIRY` in `deploy/api.env.sample`, or is reworded
+  so the pattern no longer matches.
 - `security.txt` (RFC 9116): `scripts/checks/security-txt.js`, called from `check-repo.js`; `security-txt.test.js`. Fails when
   `frontend/public/.well-known/security.txt` misses a field, expires within 30 days or is over a year out. `frontend/Caddyfile`
   serves it as `text/plain`. `repo.yml`'s Monday run notices the expiry (GitHub stops it after 60 quiet days).
