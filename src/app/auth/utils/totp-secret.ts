@@ -25,7 +25,8 @@ function readKey(value: string | undefined): Buffer | null {
   if(value && /^[0-9a-f]{64}$/i.test(value)) {
     return Buffer.from(value, 'hex')
   }
-  logger.error({setting: 'TOTP_ENCRYPTION_KEY', reason: value ? 'not 64 hexadecimal characters' : 'not set'}, 'totp key unusable, admins with a second factor cannot sign in')
+  // the alerts keep a message of letters and spaces only (scripts/checks/log-messages.js), so the rest is a field
+  logger.error({setting: 'TOTP_ENCRYPTION_KEY', reason: value ? 'not 64 hexadecimal characters' : 'not set', hint: 'admins with a second factor cannot sign in'}, 'totp key unusable')
   return null
 }
 
@@ -56,7 +57,7 @@ export function openTotpSecret(userId: string, sealed: string): Buffer {
       .setAuthTag(bytes.subarray(NONCE_BYTES, NONCE_BYTES + TAG_BYTES))
     return Buffer.concat([decipher.update(bytes.subarray(NONCE_BYTES + TAG_BYTES)), decipher.final()])
   } catch {
-    logger.error({userId}, 'totp secret does not open, was TOTP_ENCRYPTION_KEY changed?')
+    logger.error({userId, hint: 'was TOTP_ENCRYPTION_KEY changed?'}, 'totp secret does not open')
     throw unavailable()
   }
 }

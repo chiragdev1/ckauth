@@ -451,7 +451,7 @@ Any other field (`email`, `role`, …) is refused with `400`, so a profile edit 
 
 > **An account with a [second factor](#post-authsign-in)** confirms the change with a code. A refused request doesn't change the email, sends no link and doesn't use the code up. Setting up or replacing the second factor cancels a change of email that is waiting.
 
-> **No enumeration.** If the new address already has an account, the response is the same; that address gets a "this email already has an account" notice instead of a link, and nothing changes. A new request replaces an earlier one, so only the latest link works. Links last **60 minutes**.
+> **No enumeration.** If the new address already has an account, the response is the same; that address gets a "this email already has an account" notice instead of a link, and nothing changes. A new request replaces an earlier one, so only the latest link works. Links last **60 minutes**; an unconfirmed change is then cleared from the account, usually within the following hour.
 
 **Errors**
 
@@ -494,7 +494,7 @@ The user signs in with the new address from then on. Sessions stay signed in. Th
 
 ### `GET /auth/sessions`
 
-🔒 **Auth required.** Every device signed in to this account, most recently active first.
+🔒 **Auth required.** Every device signed in to this account, most recently active first. A session that has expired is deleted automatically, usually within the following hour.
 
 **Response: `200`**
 

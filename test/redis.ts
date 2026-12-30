@@ -50,6 +50,9 @@ export async function startRedisProxy() {
   const sockets = new Set<net.Socket>()
   let forgotten = false
   let dropNextLoad = false
+  // while frozen, what the app sends is kept and not passed on: connected, and no answer
+  let held: (() => void)[] | null = null
+  let pings = 0
 
   const server = net.createServer((client) => {
     const redis = net.connect(Number(target.port || 6379), target.hostname)
@@ -69,8 +72,14 @@ export async function startRedisProxy() {
       if(loads) {
         forgotten = false
       }
+      pings += sent.match(/\r\nPING\r\n/g)?.length ?? 0
       // a script id redis has never seen, so the NOSCRIPT is its own
-      redis.write(forgotten ? sent.replace(/(EVALSHA\r\n\$40\r\n)[0-9a-f]{40}/g, `$1${'0'.repeat(40)}`) : sent, 'latin1')
+      const pass = () => redis.write(forgotten ? sent.replace(/(EVALSHA\r\n\$40\r\n)[0-9a-f]{40}/g, `$1${'0'.repeat(40)}`) : sent, 'latin1')
+      if(held) {
+        held.push(pass)
+        return
+      }
+      pass()
     })
     redis.on('data', (chunk) => {
       client.write(chunk)
@@ -98,5 +107,15 @@ export async function startRedisProxy() {
     // what a restart does: redis keeps no script
     forgetScripts() { forgotten = true },
     dropNextLoad() { dropNextLoad = true },
+    freeze() { held = [] },
+    thaw() {
+      const waiting = held ?? []
+      held = null
+      for(const pass of waiting) {
+        pass()
+      }
+    },
+    // how many PINGs the app has sent, answered or not
+    pings: () => pings,
   }
 }

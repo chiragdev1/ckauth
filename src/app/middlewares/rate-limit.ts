@@ -39,6 +39,48 @@ if(redisClient) {
   redisClient.connect().catch((error) => logger.error({err: error}, 'could not connect to redis'))
 }
 
+const PING_EVERY_MS = 30 * 1000
+const PING_ANSWER_MS = 5 * 1000
+
+// a redis that is connected but frozen raises no error: commands just wait, and limited requests with them. so it's asked
+// every 30 s, and given 5 s to answer. it only reports; the limiters still fail open as before. called once, by index.ts
+export function watchRedis() {
+  if(!redisClient) {
+    // fine locally. in production it means each process counts on its own, and counts start again at every restart
+    if(process.env.NODE_ENV === 'production') {
+      logger.error('rate limits counted in memory')
+    }
+    return
+  }
+  const notAnswering = (error?: unknown) => logger.error({err: error}, 'redis not answering')
+  let waiting = false
+  setInterval(() => {
+    // the last ping is still unanswered: say so again, and don't queue another behind it
+    if(waiting) {
+      notAnswering()
+      return
+    }
+    waiting = true
+    let reported = false
+    const late = setTimeout(() => {
+      reported = true
+      notAnswering()
+    }, PING_ANSWER_MS).unref()
+    const answered = () => {
+      waiting = false
+      clearTimeout(late)
+    }
+    // both handlers on the ping itself, never .finally(): a rejection left unhandled would end the process (utils/crash.ts)
+    redisClient.ping().then(answered, (error) => {
+      answered()
+      // one line for each check: a ping that was already late has had its line
+      if(!reported) {
+        notAnswering(error)
+      }
+    })
+  }, PING_EVERY_MS).unref()
+}
+
 // stops redis's reconnect loop, which otherwise keeps the process alive; for a clean exit (the tests, a graceful shutdown)
 export function closeRateLimitStore() {
   try {

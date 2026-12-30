@@ -345,6 +345,9 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **A parse error would have logged part of a private key.** `JSON.parse` quotes the start of its input in its message (`"'MIGH…" is not valid JSON`), so logging it, even as a `cause`, writes a piece of whatever was pasted into the setting. Seen while writing the check for `OIDC_EXTRA_PUBLIC_KEYS`, where a private key is the likeliest wrong paste.
   → Every error about a key setting is fixed text that names the setting and the entry, without the original error.
   **Rule:** when a setting or input can hold a secret, never pass on a parser's own message; say which field is wrong, not what it held.
+- **A deploy log was one failed query from printing a password.** `migrate` printed whatever it caught, and a failed query's error holds the SQL and its values. The step that sets the API's database password has that password in its SQL, and a deploy's log is public. A security review found it before it happened.
+  → That step catches its own errors and prints fixed words and Postgres's error code, with no cause.
+  **Rule:** a step that handles a secret catches its own errors.
 
 ## SEO
 

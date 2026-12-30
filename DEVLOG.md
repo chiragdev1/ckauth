@@ -825,6 +825,17 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **The sign-up page says it in words:** creating an account confirms you're at least 18. The API can't know an age nobody gives.
 - **Ages already saved are still read.** The stored user is checked on every request, so the new rule there would have locked an old account out.
 
+## 30 Dec 2026 · Faults that nobody would have heard about
+**In short:** expired personal data is now deleted on time, and a fault that used to stay silent writes a log line the alerts can read.
+
+- **Expired sessions and unconfirmed email changes are deleted every hour.** Until now an expired session stayed until its owner signed in again, which the Privacy Policy didn't say. The clean-up skips a row someone is using, so a session renewed at that moment survives.
+- **A frozen Redis is noticed.** The API asks Redis for an answer every 30 seconds and logs when none comes. It also logs an error if production starts with no Redis at all.
+- **A crash is one JSON line**, with emails and query values cut out, instead of plain text that the log shipper drops.
+- **`deploy.sh` checks the proxy's site file before it goes live.** It used to put the file in place first, so a bad one stayed there until the proxy's next restart, which would have stopped every site on the server.
+- **Time limits in the database:** 30 seconds for a query of the API, 5 seconds for a migration to get a lock. A migration that fails now says which error code it got.
+- **The weekly run checks the site's certificate**, and fails when less than a quarter of its lifetime is left.
+- **`check-repo.js` reads every log message in `src/`**: one the alerts couldn't read, or an alerted one that is no longer logged, fails the check.
+
 ---
 
 ## Lessons

@@ -38,7 +38,7 @@ let loaded: Promise<OidcKeys | null> | null = null
 // process), and retrying would log and re-import a bad key on every hit to the public, unlimited jwks endpoint
 export function loadOidcKeys(): Promise<OidcKeys | null> {
   loaded ??= readKeys(process.env.OIDC_SIGNING_KEY, process.env.OIDC_RSA_SIGNING_KEY, process.env.OIDC_EXTRA_PUBLIC_KEYS).catch((error) => {
-    logger.error({err: error}, 'oidc keys unusable, sign in with ckauth is unavailable')
+    logger.error({err: error, hint: 'sign in with ckauth is unavailable'}, 'oidc keys unusable')
     return null
   })
   return loaded
