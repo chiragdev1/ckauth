@@ -9,6 +9,7 @@ process.env.NODE_ENV = 'production'
 const { captureLogs } = await import('./helpers.js')
 const { logger } = await import('../src/utils/logger.js')
 const { db } = await import('../src/db/index.js')
+const { pendingPhotoDeletionsTable } = await import('../src/db/schema.js')
 
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
@@ -69,4 +70,26 @@ test('every prune runs a minute after start, not at once, then on its own interv
 
 test('at start, production without REDIS_URL says its rate limits are counted in memory, once', () => {
   assert.equal(runs('rate limits counted in memory'), 1)
+})
+
+test('photos waiting to be deleted are tried every 5 minutes', async () => {
+  const tried = () => runs('photo deletion delayed')
+  // imagekit has no key here (test/env.ts), so a try is a warning. each file is new: one that failed waits an hour
+  const waitingPhoto = (fileId: string) => db.insert(pendingPhotoDeletionsTable).values({fileId, nextTryAt: new Date(Date.now() - 1000)})
+  await db.delete(pendingPhotoDeletionsTable)
+  try {
+    await waitingPhoto('one')
+    mock.timers.tick(5 * MINUTE)
+    await wait(() => tried() === 1, 5000)
+    assert.equal(tried(), 1)
+    await waitingPhoto('two')
+    mock.timers.tick(5 * MINUTE - 1)
+    await wait(() => tried() === 2, 200)
+    assert.equal(tried(), 1)
+    mock.timers.tick(1)
+    await wait(() => tried() === 2, 5000)
+    assert.equal(tried(), 2)
+  } finally {
+    await db.delete(pendingPhotoDeletionsTable)
+  }
 })

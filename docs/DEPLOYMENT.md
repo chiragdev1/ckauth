@@ -980,6 +980,8 @@ Migrate matters on a new server: database roles belong to the Postgres server, n
   printf '%s\n' '\.'
   cat <<'SQL'
 insert into audit_events select * from later on conflict (id) do nothing;
+insert into pending_photo_deletions (file_id, next_try_at) select avatar_file_id, now() from users
+  where avatar_file_id is not null and id in (select target_id from later where action in ('account_deleted', 'user_deleted')) on conflict do nothing;
 delete from users where id in (select target_id from later where action in ('account_deleted', 'user_deleted'));
 update users set password = null where id in (select target_id from later where action in ('password_changed', 'password_reset'));
 delete from sessions;
@@ -989,6 +991,8 @@ select action, target_id, details, created_at from later where action in ('email
 SQL
 } | docker compose exec -T db psql -v ON_ERROR_STOP=1 -U ckauth
 ```
+
+Photos still waiting to be deleted (`pending_photo_deletions`) can stay as they are, those of the accounts deleted again here included: the API never deletes a photo somebody uses.
 
 The last query lists changes to redo by hand: roles and second factors with `manage-users` ([Admins](#admins)), and people whose email address went back to the old one. Accounts created since the backup are gone; those people sign up again.
 
@@ -1290,6 +1294,7 @@ cd /opt/edge && docker compose up -d --force-recreate caddy
 | `api` keeps restarting | `docker compose logs api`. Usually a missing `EMAIL_FROM`/`RESEND_API_KEY` or a wrong `POSTGRES_PASSWORD` |
 | `api crashed` in the logs | An error nothing caught. The line holds the error; the API exits and Docker starts it again. Fix the cause the line names |
 | `redis not answering` | Redis is down or frozen (checked every 30 seconds). `docker compose ps redis`, then `docker compose restart redis` |
+| `photo deletion failed` in the logs | ImageKit has refused or not answered for a day or more, so a photo we said we'd delete is still there. The API keeps trying, once a day. If every photo fails, check `IMAGEKIT_PRIVATE_KEY` and ImageKit's status page. If it's one file, delete it yourself in ImageKit's **Media library**: the line's `fileId` names it, and the next try finds it gone and stops. `docker compose exec db psql -U ckauth -c 'select * from pending_photo_deletions'` lists what is waiting. A line that comes once and has no row there is a photo nobody could write down, because the database was failing: delete that one by hand |
 | `rate limits counted in memory` at start | `REDIS_URL` isn't set, so the limits are forgotten at every restart. `deploy/compose.yml` sets it: check the copy in `/opt/ckauth` |
 | The **Performance** workflow's certificate step fails | Caddy isn't renewing the certificate, or the site is down. 🖥️ `cd /opt/edge && docker compose logs caddy`, and check that the DNS record and ports 80 and 443 still reach the server |
 | Disk full | `docker system df`, then `docker image prune -a` (removes images no container uses). Check `du -sh /opt/ckauth/backups` |

@@ -42,7 +42,7 @@ export function SignUp() {
           <span className="flex size-14 items-center justify-center rounded-full bg-primary/10 text-primary">
             <MailCheck className="size-7" />
           </span>
-          <FormAlert kind="info">The link expires in 15 minutes. You'll confirm it with the password you just chose, and then you're straight in.</FormAlert>
+          <FormAlert kind="info">The link expires in 15 minutes. You'll confirm it with the password you chose. Signed up with this address in the last 15 minutes already? If no new email arrives, use the first one or send a new link below, and confirm with the password you chose the first time.</FormAlert>
           <ResendEmail email={sentTo} />
         </div>
       </AuthShell>

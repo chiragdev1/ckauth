@@ -14,6 +14,7 @@ import { checkSpecs } from './checks/specs.js'
 import { checkSecurityTxt } from './checks/security-txt.js'
 import { checkSessionLength } from './checks/session-length.js'
 import { checkLogMessages } from './checks/log-messages.js'
+import { checkPhotoDeletions } from './checks/photo-deletions.js'
 import { breaks } from './proof/break-list.js'
 
 const failures = []
@@ -192,7 +193,11 @@ failures.push(...checkSessionLength({
 // every log message is one the alerts can read, and each they do read is still logged (checks/log-messages.js). read from
 // the folder, so a file not committed yet counts too
 const logSources = readdirSync('src', { recursive: true }).filter(file => file.endsWith('.ts')).map(file => `src/${file}`)
-failures.push(...checkLogMessages(Object.fromEntries(logSources.map(file => [file, readFileSync(file, 'utf8')]))))
+const sources = Object.fromEntries(logSources.map(file => [file, readFileSync(file, 'utf8')]))
+failures.push(...checkLogMessages(sources))
+
+// a photo is deleted only through the module that tries again (checks/photo-deletions.js)
+failures.push(...checkPhotoDeletions(sources))
 
 // the web Caddyfile's @app list must match the routes in app.tsx, or a route gets a 404 (or a noindex goes missing)
 // /dev/… pages are development only (frontend/scripts/check-dist.js fails a build that ships one), so caddy never serves them

@@ -24,7 +24,7 @@ import { recordEvent } from '../app/auth/utils/audit.js'
 import { enrolSecondFactor } from '../app/auth/utils/enrol-second-factor.js'
 import { base32, createTotpSecret, matchingStep, otpauthUrl } from '../app/auth/utils/totp.js'
 import { loadTotpKey } from '../app/auth/utils/totp-secret.js'
-import { deleteImage } from '../utils/imagekit.js'
+import { deletePhoto, queuePhotoDeletion } from '../app/photos/deletions.js'
 
 const usage = 'usage: manage-users role <email> <user|admin> | delete <email> | admins | mfa <email>'
 
@@ -68,7 +68,7 @@ async function deleteUser(rawEmail: string | undefined) {
     if(deleted) {
       await recordEvent(tx, null, {action: auditActions.USER_DELETED, targetId: deleted.id, details: {email}})
     }
-    return deleted
+    return deleted && {...deleted, photo: await queuePhotoDeletion(tx, deleted.avatarFileId)}
   })
 
   if(!user) {
@@ -77,10 +77,10 @@ async function deleteUser(rawEmail: string | undefined) {
 
   console.log(`deleted ${email}`)
 
-  // the row is gone either way; report a leftover file instead of failing
-  if(user.avatarFileId) {
-    await deleteImage(user.avatarFileId).catch((error) => {
-      console.error(`could not delete avatar ${user.avatarFileId} from ImageKit:`, error instanceof Error ? error.message : error)
+  // the row is gone either way, so a leftover file doesn't fail this. one try here; the api does the rest
+  if(user.photo) {
+    await deletePhoto(user.photo).catch((error) => {
+      console.error(`could not delete avatar ${user.avatarFileId} from ImageKit yet, the api will keep trying:`, error instanceof Error ? error.message : error)
     })
   }
 }

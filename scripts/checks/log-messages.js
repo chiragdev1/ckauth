@@ -26,6 +26,8 @@ export const ALERTED = {
   'oauth grant pruning failed': FAULT,
   'session pruning failed': FAULT,
   'email change clearing failed': FAULT,
+  'photo deletion failed': FAULT,
+  'photo retries failed': FAULT,
   'background task failed': FAULT,
   'totp key unusable': FAULT,
   'totp secret does not open': FAULT,

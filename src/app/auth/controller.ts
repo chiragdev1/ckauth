@@ -22,7 +22,8 @@ import { placeOfApp } from '../oauth/app-addresses.js';
 import { disconnectApp, revokeAllApps } from '../oauth/revoke.js';
 import { isOidcEnabled } from '../oidc/enabled.js';
 import { sendAccountDeletedMail, sendAccountExistsMail, sendConfirmEmailChangeMail, sendEmailChangedMail, sendPasswordChangedMail, sendEmailChangeRequestedMail, sendEmailTakenMail, sendNewSignInMail, sendEmailVerificationMail, sendResetPasswordMail, sendSessionReuseMail, sendWelcomeMail } from '../../utils/mail.js';
-import { deleteImage, uploadImage } from '../../utils/imagekit.js';
+import { uploadImage } from '../../utils/imagekit.js';
+import { deletePhotoSoon, deleteUnsavedPhoto, queuePhotoDeletion } from '../photos/deletions.js';
 import { describeDevice } from '../../utils/device.js';
 import { inBackground } from '../../utils/background.js';
 
@@ -137,7 +138,8 @@ export class AuthController {
     .onConflictDoNothing({ target: usersTable.email })
     .returning({ id: usersTable.id })
 
-    // new account: send the verification mail; the user can get a new one by signing up or signing in again if this fails
+    // new account: send the verification mail. if this fails, "resend the email" sends a new link after a minute; signing up
+    // or in again does too, but only once this link has expired
     if(result) {
       sendEmailVerificationMail(email, link).catch((error) => {
         req.log.error({err: error, mail: 'verification', userId: result.id}, 'mail failed')
@@ -714,9 +716,9 @@ export class AuthController {
     const uploadedAvatar = await uploadImage(file.buffer, `${crypto.randomUUID()}.${extension}`, file.mimetype, '/avatars', [`user:${userId}`])
 
     // lock the row so two uploads at the same time can't both read the same old avatar and leave one file orphaned
-    let previousAvatarFileId: string | null
+    let previousPhoto: Awaited<ReturnType<typeof queuePhotoDeletion>>
     try {
-      previousAvatarFileId = await db.transaction(async (tx) => {
+      previousPhoto = await db.transaction(async (tx) => {
         const [userInDb] = await tx.select({avatarFileId: usersTable.avatarFileId}).from(usersTable).where(eq(usersTable.id, userId)).for('update')
 
         if(!userInDb) {
@@ -727,22 +729,16 @@ export class AuthController {
         // if this insert fails, the catch below removes the uploaded file like any other failed save
         await recordEvent(tx, req, {action: auditActions.AVATAR_CHANGED, actorId: userId, targetId: userId, details: {removed: false}})
 
-        return userInDb.avatarFileId
+        return await queuePhotoDeletion(tx, userInDb.avatarFileId)
       })
     } catch (error) {
-      // the db was not updated, so remove the file we just uploaded instead of leaving it unused in ImageKit
-      deleteImage(uploadedAvatar.fileId).catch((deleteError) => {
-        req.log.error({err: deleteError, fileId: uploadedAvatar.fileId}, 'unused avatar delete failed')
-      })
+      // the save failed, so remove the file we just uploaded instead of leaving it unused in ImageKit
+      deleteUnsavedPhoto(req.log, userId, uploadedAvatar.fileId)
       throw error
     }
 
     // the new avatar is saved, so a failure to delete the old one shouldn't fail the upload
-    if(previousAvatarFileId) {
-      deleteImage(previousAvatarFileId).catch((error) => {
-        req.log.error({err: error, fileId: previousAvatarFileId}, 'old avatar delete failed')
-      })
-    }
+    deletePhotoSoon(req.log, previousPhoto)
 
     return ApiResponse.ok(res, 'Avatar uploaded successfully', {avatarUrl: uploadedAvatar.url})
   }
@@ -751,7 +747,7 @@ export class AuthController {
     const userId = (req.user as any)?.id
 
     // lock the row, like upload does, so a removal racing an upload can't leave a file nobody points at
-    const previousAvatarFileId = await db.transaction(async (tx) => {
+    const removedPhoto = await db.transaction(async (tx) => {
       const [userInDb] = await tx.select({avatarFileId: usersTable.avatarFileId, avatarUrl: usersTable.avatarUrl}).from(usersTable).where(eq(usersTable.id, userId)).for('update')
 
       if(!userInDb) {
@@ -764,15 +760,11 @@ export class AuthController {
         await recordEvent(tx, req, {action: auditActions.AVATAR_CHANGED, actorId: userId, targetId: userId, details: {removed: true}})
       }
 
-      return userInDb.avatarFileId
+      return await queuePhotoDeletion(tx, userInDb.avatarFileId)
     })
 
     // the db no longer points at the file, so a failed delete leaves only an unused file, never a broken avatar
-    if(previousAvatarFileId) {
-      deleteImage(previousAvatarFileId).catch((error) => {
-        req.log.error({err: error, fileId: previousAvatarFileId}, 'removed avatar delete failed')
-      })
-    }
+    deletePhotoSoon(req.log, removedPhoto)
 
     // removing an avatar that's already gone is still a success, so a double click or a retry isn't an error
     return ApiResponse.ok(res, 'Avatar removed successfully', {avatarUrl: null})
@@ -844,7 +836,7 @@ export class AuthController {
       if(deleted) {
         await recordEvent(tx, req, {action: auditActions.ACCOUNT_DELETED, actorId: deleted.id, targetId: deleted.id, details: {email: deleted.email}})
       }
-      return deleted
+      return deleted && {...deleted, photo: await queuePhotoDeletion(tx, deleted.avatarFileId)}
     })
 
     if(!deletedUser) {
@@ -860,11 +852,7 @@ export class AuthController {
     clearSessionCookies(res)
 
     // the account is already gone, so a failure to remove the photo or send the mail shouldn't fail the request
-    if(deletedUser.avatarFileId) {
-      deleteImage(deletedUser.avatarFileId).catch((error) => {
-        req.log.error({err: error, fileId: deletedUser.avatarFileId}, 'deleted account avatar delete failed')
-      })
-    }
+    deletePhotoSoon(req.log, deletedUser.photo)
 
     // authenticateToken only lets verified users through, so this address is known to be theirs
     sendAccountDeletedMail(deletedUser.email, deletedUser.firstName, `${getFrontendUrl()}/privacy`, 'user').catch((error) => {

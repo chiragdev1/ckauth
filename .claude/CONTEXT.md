@@ -221,6 +221,12 @@ keys `ipKey`/`emailKey`/`emailFromKey`/`browserOrEmailFromKey`/`userKey`/`client
 without it an `Origin` other than `FRONTEND_URL`'s, is a 403; neither header passes; test `cross-site`). A new cookie-authenticated
 router is mounted behind it; `/oauth/token`, `/revoke`, `/userinfo` (called by other sites on purpose) are not.
 
+**`src/app/photos/deletions.ts`**: the only way a photo is deleted. `queuePhotoDeletion(tx, fileId)` in the transaction that lets go
+of it (replaced, removed, account deleted by its owner, an admin or `manage-users`), then `deletePhotoSoon(log, pending)` after the
+commit; `deleteUnsavedPhoto(log, userId, fileId)` for an upload whose save failed; `retryPhotoDeletions(log)` every 5 minutes: a
+claim with a 5-minute lease, hourly for a day, then daily for good (`photo deletion delayed`, then `photo deletion failed`). Every
+write matches the row as claimed, so its times are JS dates, never `now()`. A photo a person uses is never deleted.
+
 **`src/utils/`**: `api-error.ts` (`ApiError.badRequest/unauthorized/forbidden/notFound/conflict/internal`),
 `api-response.ts` (`ok`, `created`), `inserted-row.ts` (`insertedRow(rows, what)`: the `.returning()` row or
 `ApiError.internal`, so the never-empty check isn't an uncovered branch in each caller), `validate.ts` (`parseOrThrow`, the one error format), `logger.ts` (pino),
@@ -231,7 +237,7 @@ email-change prunes; `src/db/index.ts`'s `createDatabase` makes both pools: the 
 `mail.ts` [93] (Resend client at import; `outbox` + `MAIL_TRANSPORT=memory`; `@mail-fails.test` fails on purpose;
 one `sendXMail` per email, 50–91), `emails.ts` [174] (`emails.<name>(...)` → `{subject, content}`),
 `email-layout.ts` [206] (`EmailContent`, `EmailIcon`, `emailThemes`, `renderEmailHtml` 78, `renderEmailText` 178),
-`imagekit.ts` (`uploadImage`, `deleteImage`, lazy client), `device.ts` (`describeDevice(userAgent)`).
+`imagekit.ts` (`uploadImage`, `deleteImage`, lazy client; `deleteImage` is called only by `src/app/photos/deletions.ts`), `device.ts` (`describeDevice(userAgent)`).
 
 **`src/db/`**: `schema.ts` [120], `index.ts` (`db` from `DATABASE_URL`), `migrate.ts` (production migrations, then `ckauth_api`'s login; `test/migrate.test.ts` runs it as its own process).
 **`src/scripts/`**: `manage-users.ts` [193] (promote/demote/delete admins, `mfa` sets up a second factor; the only path to either),
@@ -244,7 +250,7 @@ test/dev only: MAIL_TRANSPORT, LOG_LEVEL, TEST_DATABASE_URL.
 
 ## 4. Data model
 
-`src/db/schema.ts`. Five account tables, then six for Sign in with CKAuth (OIDC, from line ~126):
+`src/db/schema.ts`. Six account tables (`pending_photo_deletions` is last in the file), then six for Sign in with CKAuth (OIDC, from line ~126):
 
 | Table (line) | Key columns | Notes |
 |---|---|---|
@@ -252,6 +258,7 @@ test/dev only: MAIL_TRANSPORT, LOG_LEVEL, TEST_DATABASE_URL.
 | `sessions` (60) | id, userId → users cascade, refreshTokenHash unique, previousRefreshTokenHash (the one replaced at the last renewal; null before the first), userAgent, ipAddress, reauthenticatedAt (sudo mode), mfaVerifiedAt (a code was accepted when it started; null otherwise), lastUsedAt, expiresAt | one row per device; delete row = sign out |
 | `user_totp` | PK userId → users cascade, secret (encrypted), lastUsedStep, failedAttempts (0 to 5), lockedUntil (set exactly at 5), createdAt | admins only. A table of its own, so no select on `users` can return the secret. Lock order everywhere: `users` → `user_totp` → `sessions` |
 | `audit_events` (86) | action varchar(40), actorId, targetId (no FKs), details jsonb, source 'api'/'cli', ipAddress, requestId | append-only; pruned by retention |
+| `pending_photo_deletions` (last) | PK fileId, attempts, nextTryAt, createdAt (when it was let go of) | no user and no FK, so it outlives the account; the row goes once the file is gone |
 | `referral_visits` (114) | PK (day, source), visits | no IP/user |
 | `oauth_clients` (139) | id uuid = public client_id, name, type `oauth_client_type`, secretHash + previousSecretHash/ExpiresAt, redirectUris[], postLogoutRedirectUris[], allowedScopes `oauth_scope[]`, allowedOrigins[], sector, idTokenAlg `oauth_id_token_alg`, status `oauth_client_status`, registeredBy → users set null | checks: secret matches type, sha256 hex, old secret always expires, ≥1 redirect, openid allowed, origins only for public, lowercase sector. `test/oauth-schema.test.ts` pins its exact column list (rule 27) |
 | `oauth_requests` (182) | id (the `continue=` id), clientId → clients cascade, browserBindingHash, redirectUri, scopes, state, nonce, codeChallenge, prompt, maxAge, expiresAt | ≤ 10 min; consumed with DELETE … RETURNING; challenge is S256 format (43 base64url) |
@@ -266,8 +273,8 @@ OIDC tables use `timestamptz` (the account tables don't) and enums from `src/app
 (`sql\`now() + interval …\``), never a JS `Date`. Signing keys aren't a table: the private keys are `OIDC_SIGNING_KEY`
 and `OIDC_RSA_SIGNING_KEY`, and each public JWK and `kid` is derived from them (`keys.ts`).
 
-Migrations: `drizzle/<timestamp>_<name>/migration.sql` (+ snapshot.json), 22 so far, newest
-`20261229141526_slim_pyro` (`oauth_clients.id_token_alg`, enum `oauth_id_token_alg`, default `ES256` for good; the register endpoint always names its value). Config: `drizzle.config.js`.
+Migrations: `drizzle/<timestamp>_<name>/migration.sql` (+ snapshot.json), 23 so far, newest
+`20261230113354_pending_photo_deletions`; before it `20261229141526_slim_pyro` (`oauth_clients.id_token_alg`, enum `oauth_id_token_alg`, default `ES256` for good; the register endpoint always names its value). Config: `drizzle.config.js`.
 
 ## 5. Frontend file map
 
@@ -383,7 +390,7 @@ commit the PNGs (check-dist compares the embedded SHA-256) → `docs/BRAND.md` "
 | what a reset or change of password does to requests in flight, and to what was waiting | password-races (held compares, held row locks) |
 | answering before the database is touched (forgot, resend, wrong password) | answer-first |
 | sign-in counts, the known-browser cookie, the two mailing routes' counts | sign-in-limits |
-| avatar upload | upload-avatar |
+| avatar upload | upload-avatar; photos deleted and tried again (a fake ImageKit over http): photo-deletions |
 | every limiter | rate-limits, sign-in-limits, and both again with counts in a real Redis (`-redis`); Redis down: redis-down; starting late or restarting: redis-restarts; frozen (the 30 s check): redis-watch; production without `REDIS_URL`: redis-missing |
 | expired sessions and email changes; when the prunes run | prune, prune-schedule |
 | a crash's one log line | crash |
