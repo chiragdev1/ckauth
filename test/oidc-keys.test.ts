@@ -331,9 +331,10 @@ async function assertUnavailable(breakIt: () => void, reason: RegExp, keys: {sec
     requests.restore()
   }
   assert.ok(requests.lines.length >= 5, 'the request lines were not caught')
-  const entries = log.entries().filter((entry) => /^oidc keys unusable/.test(entry.msg))
+  const entries = log.entries().filter((entry) => entry.msg === 'oidc keys unusable')
   assert.equal(entries.length, 1, 'one line, not one per request')
   assert.equal(entries[0].level, 'error')
+  assert.equal(entries[0].hint, 'sign in with ckauth is unavailable')
   assert.match(entries[0].err.message, reason)
   assertNothingPrivate([...log.lines, ...requests.lines].join('\n'), keys)
 }
