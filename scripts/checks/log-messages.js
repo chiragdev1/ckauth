@@ -14,6 +14,7 @@ const FAULT = ['error', 'fatal']
 export const ALERTED = {
   'server started': ANY, // ApiRestarting
   'mail failed': ['error'], // MailFailing
+  'security notice not delivered': ['error'], // SecurityNoticeLost
   'redis error': ['error'], // RedisDown, with the next three
   'could not connect to redis': ['error'],
   'rate limit not counted': ['error'],
@@ -26,6 +27,9 @@ export const ALERTED = {
   'oauth grant pruning failed': FAULT,
   'session pruning failed': FAULT,
   'email change clearing failed': FAULT,
+  'failed email not saved': FAULT,
+  'email retries failed': FAULT,
+  'failed email pruning failed': FAULT,
   'photo deletion failed': FAULT,
   'photo retries failed': FAULT,
   'background task failed': FAULT,

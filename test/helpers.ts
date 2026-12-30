@@ -10,8 +10,9 @@ import { pino, type Logger } from 'pino'
 import { createExpressApplication } from '../src/app/index.js'
 import { withAuditMaintenance } from '../src/app/auth/utils/audit.js'
 import { db } from '../src/db/index.js'
-import { auditEventsTable, oauthClientsTable, oauthCodesTable, oauthConsentsTable, oauthRefreshTokensTable, oauthRequestsTable, oauthSubjectsTable, pendingPhotoDeletionsTable, referralVisitsTable, sessionsTable, usersTable, userTotpTable } from '../src/db/schema.js'
+import { auditEventsTable, oauthClientsTable, oauthCodesTable, oauthConsentsTable, oauthRefreshTokensTable, oauthRequestsTable, oauthSubjectsTable, failedEmailsTable, pendingPhotoDeletionsTable, referralVisitsTable, sessionsTable, usersTable, userTotpTable } from '../src/db/schema.js'
 import { outbox } from '../src/utils/mail.js'
+import { forgetWaitingLinks } from '../src/app/mail/deliver.js'
 import { settled } from '../src/utils/background.js'
 import { createTotpSecret, stepAt, totpCode } from '../src/app/auth/utils/totp.js'
 import { loadTotpKey, sealTotpSecret } from '../src/app/auth/utils/totp-secret.js'
@@ -39,11 +40,12 @@ export async function startApp() {
 export async function resetDatabase() {
   // nothing left over from the last test may write into this one
   await settled()
+  forgetWaitingLinks()
   // the activity log refuses a truncate unless the transaction opts in (withAuditMaintenance)
-  // pending_photo_deletions has no foreign key, so nothing else would empty it
+  // failed_emails and pending_photo_deletions have no foreign key, so nothing else would empty them
   // postgres refuses to truncate a table others reference unless they're in the same statement, so a new table with a
   // foreign key to users (or to oauth_clients) must be added here
-  await withAuditMaintenance((tx) => tx.execute(sql`truncate table ${auditEventsTable}, ${pendingPhotoDeletionsTable}, ${referralVisitsTable}, ${sessionsTable}, ${userTotpTable}, ${oauthRequestsTable}, ${oauthCodesTable}, ${oauthConsentsTable}, ${oauthRefreshTokensTable}, ${oauthSubjectsTable}, ${oauthClientsTable}, ${usersTable}`))
+  await withAuditMaintenance((tx) => tx.execute(sql`truncate table ${auditEventsTable}, ${failedEmailsTable}, ${pendingPhotoDeletionsTable}, ${referralVisitsTable}, ${sessionsTable}, ${userTotpTable}, ${oauthRequestsTable}, ${oauthCodesTable}, ${oauthConsentsTable}, ${oauthRefreshTokensTable}, ${oauthSubjectsTable}, ${oauthClientsTable}, ${usersTable}`))
   outbox.length = 0
 }
 

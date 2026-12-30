@@ -16,7 +16,7 @@ import { checkCode, PasswordReplaced, withFactor } from '../auth/utils/second-fa
 import { createTempToken } from '../auth/utils/tokens.js';
 import { safeUserColumns } from '../auth/utils/user-columns.js';
 import { deletePhotoSoon, queuePhotoDeletion } from '../photos/deletions.js';
-import { sendAccountDeletedMail, sendInviteMail } from '../../utils/mail.js';
+import { deliver } from '../mail/deliver.js'
 
 // what the user sees about themselves, plus activity
 const adminUserFields = {
@@ -190,11 +190,9 @@ export class AdminController {
       throw ApiError.conflict('A user with this email already exists')
     }
 
-    // the admin can delete and re-invite if the mail never arrives
+    // tried again for a few minutes. if it never arrives, the admin can delete and re-invite
     const setPasswordUrl = `${getFrontendUrl()}/reset-password?token=${token}&invite=1`
-    sendInviteMail(email, firstName, setPasswordUrl, INVITE_LINK_LIFETIME_MS / (60 * 60 * 1000)).catch((error) => {
-      req.log.error({err: error, mail: 'invite', userId: invited.id}, 'mail failed')
-    })
+    deliver(req.log, {kind: 'invite', to: email, userId: invited.id, details: {firstName}, link: {url: setPasswordUrl, tokenHash: hashedToken}})
 
     return ApiResponse.created(res, 'Invite sent', invited)
   }
@@ -238,9 +236,7 @@ export class AdminController {
 
     // only a verified address is known to belong to the person; an unconfirmed one may be someone else's inbox
     if(deletedUser.emailVerified) {
-      sendAccountDeletedMail(deletedUser.email, deletedUser.firstName, `${getFrontendUrl()}/privacy`).catch((error) => {
-        req.log.error({err: error, mail: 'account-deleted', userId: deletedUser.id}, 'mail failed')
-      })
+      deliver(req.log, {kind: 'account-deleted', to: deletedUser.email, userId: deletedUser.id, details: {firstName: deletedUser.firstName, deletedBy: 'admin'}})
     }
 
     return ApiResponse.ok(res, 'User deleted successfully', {id: deletedUser.id})

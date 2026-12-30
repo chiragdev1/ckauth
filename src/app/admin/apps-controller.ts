@@ -6,7 +6,8 @@ import { oauthClientsTable, usersTable } from '../../db/schema.js'
 import { ApiError } from '../../utils/api-error.js'
 import { ApiResponse } from '../../utils/api-response.js'
 import { insertedRow } from '../../utils/inserted-row.js'
-import { sendAppChangedMail } from '../../utils/mail.js'
+import { deliver } from '../mail/deliver.js'
+import { inBackground } from '../../utils/background.js'
 import { parseOrThrow } from '../../utils/validate.js'
 import { recordEvent } from '../auth/utils/audit.js'
 import { auditActions, getFrontendUrl, userRolesEnum } from '../auth/utils/constants.js'
@@ -100,17 +101,19 @@ function listed(lists: Record<string, string[]>) {
 // every admin hears about a change that gives an app more (A22), so one stolen admin account can't do it quietly. after the
 // commit, and never in the way of the answer
 function tellAdmins(req: Request, app: {id: string, name: string}, change: string, added: string[] = []) {
-  const send = async () => {
-    const admins = await db.select({id: usersTable.id, email: usersTable.email, firstName: usersTable.firstName}).from(usersTable)
-      .where(and(eq(usersTable.role, userRolesEnum.ADMIN), eq(usersTable.emailVerified, true)))
-    for(const admin of admins) {
-      sendAppChangedMail(admin.email, admin.firstName, {appName: app.name, change, added, changedBy: adminOf(req).email, appsUrl: `${getFrontendUrl()}/admin/apps`}).catch((error) => {
-        req.log.error({err: error, mail: 'app-changed', userId: admin.id, clientId: app.id}, 'mail failed')
-      })
+  const log = req.log.child({clientId: app.id})
+  inBackground(log, {task: 'tell-admins'}, async () => {
+    try {
+      const admins = await db.select({id: usersTable.id, email: usersTable.email, firstName: usersTable.firstName}).from(usersTable)
+        .where(and(eq(usersTable.role, userRolesEnum.ADMIN), eq(usersTable.emailVerified, true)))
+      for(const admin of admins) {
+        deliver(log, {kind: 'app-changed', to: admin.email, userId: admin.id, details: {firstName: admin.firstName, appName: app.name, change, added, changedBy: adminOf(req).email}})
+      }
+    } catch (error) {
+      // no address, so nothing to save and try again: this line is the only trace of the notice
+      log.error({err: error, mail: 'app-changed'}, 'mail failed')
+      log.error({mail: 'app-changed'}, 'security notice not delivered')
     }
-  }
-  send().catch((error) => {
-    req.log.error({err: error, mail: 'app-changed', clientId: app.id}, 'mail failed')
   })
 }
 

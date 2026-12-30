@@ -15,25 +15,27 @@ import { outbox } from '../../utils/mail.js'
 export const devRouter: Router = express.Router()
 
 const site = getFrontendUrl()
+// the moment every sample tells about
+const when = new Date()
 const link = (path: string) => `${site}${path}?token=${'0'.repeat(64)}`
 
 const samples: Record<string, () => Email> = {
   'verification': () => emails.verification(link('/verify-email')),
   'welcome': () => emails.welcome('Ada'),
   'reset-password': () => emails.resetPassword('Ada', link('/reset-password')),
-  'account-exists': () => emails.accountExists('Ada', `${site}/sign-in`, `${site}/forgot-password`),
+  'account-exists': () => emails.accountExists('Ada', `${site}/sign-in`, `${site}/forgot-password`, when),
   'invite': () => emails.invite('Ada', `${link('/reset-password')}&invite=1`, 72),
-  'account-deleted': () => emails.accountDeleted('Ada', `${site}/privacy`, 'user'),
-  'new-sign-in': () => emails.newSignIn('Ada', 'Chrome on Windows', '203.0.113.7', `${site}/dashboard#devices`, `${site}/forgot-password`),
-  'session-reuse': () => emails.sessionReuse('Ada', 'Chrome on Windows', '203.0.113.7', `${site}/forgot-password`),
-  'password-changed': () => emails.passwordChanged('Ada', 'changed', `${site}/forgot-password`),
-  'mfa-enrolled': () => emails.mfaEnrolled('Ada', false, `${site}/privacy`),
-  'mfa-locked': () => emails.mfaLocked('Ada', 15, `${site}/forgot-password`),
-  'app-changed': () => emails.appChanged('Ada', {appName: 'Corner Shop', change: 'was registered', added: ['https://shop.example/callback'], changedBy: 'grace@example.com', appsUrl: `${site}/admin/apps`}),
+  'account-deleted': () => emails.accountDeleted('Ada', `${site}/privacy`, 'user', when),
+  'new-sign-in': () => emails.newSignIn('Ada', 'Chrome on Windows', '203.0.113.7', `${site}/dashboard#devices`, `${site}/forgot-password`, when),
+  'session-reuse': () => emails.sessionReuse('Ada', 'Chrome on Windows', '203.0.113.7', `${site}/forgot-password`, when),
+  'password-changed': () => emails.passwordChanged('Ada', 'changed', `${site}/forgot-password`, 0, when),
+  'mfa-enrolled': () => emails.mfaEnrolled('Ada', false, `${site}/privacy`, when),
+  'mfa-locked': () => emails.mfaLocked('Ada', 15, `${site}/forgot-password`, when),
+  'app-changed': () => emails.appChanged('Ada', {appName: 'Corner Shop', change: 'was registered', added: ['https://shop.example/callback'], changedBy: 'grace@example.com', appsUrl: `${site}/admin/apps`}, when),
   'confirm-email-change': () => emails.confirmEmailChange('Ada', link('/confirm-email'), 60),
-  'email-change-requested': () => emails.emailChangeRequested('Ada', 'ada@newmail.example', `${site}/forgot-password`),
-  'email-changed': () => emails.emailChanged('Ada', 'ada@newmail.example', `${site}/privacy`),
-  'email-taken': () => emails.emailTaken(),
+  'email-change-requested': () => emails.emailChangeRequested('Ada', 'ada@newmail.example', `${site}/forgot-password`, `${site}/privacy`, when),
+  'email-changed': () => emails.emailChanged('Ada', 'ada@newmail.example', `${site}/privacy`, when),
+  'email-taken': () => emails.emailTaken(when),
 }
 
 const previewQueryModel = z.object({
@@ -56,7 +58,7 @@ devRouter.get('/emails/:id', (req: Request, res: Response) => {
     throw ApiError.notFound('No such email or theme')
   }
   // the page shows it in an iframe; html, not the usual json envelope
-  return res.type('html').send(renderEmailHtml(sample().content, query.data.theme))
+  return res.type('html').send(renderEmailHtml(sample().content, when, query.data.theme))
 })
 
 const outboxQueryModel = z.object({to: z.string().min(1)})

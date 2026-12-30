@@ -14,6 +14,7 @@ import { checkSpecs } from './checks/specs.js'
 import { checkSecurityTxt } from './checks/security-txt.js'
 import { checkSessionLength } from './checks/session-length.js'
 import { checkLogMessages } from './checks/log-messages.js'
+import { checkEmailSending } from './checks/email-sending.js'
 import { checkPhotoDeletions } from './checks/photo-deletions.js'
 import { breaks } from './proof/break-list.js'
 
@@ -198,6 +199,9 @@ failures.push(...checkLogMessages(sources))
 
 // a photo is deleted only through the module that tries again (checks/photo-deletions.js)
 failures.push(...checkPhotoDeletions(sources))
+
+// an email is sent only through deliver(), which tries again (checks/email-sending.js)
+failures.push(...checkEmailSending(sources))
 
 // the web Caddyfile's @app list must match the routes in app.tsx, or a route gets a 404 (or a noindex goes missing)
 // /dev/… pages are development only (frontend/scripts/check-dist.js fails a build that ships one), so caddy never serves them

@@ -196,6 +196,7 @@ src/
 │   │   ├── models.ts           # Zod schemas for request bodies
 │   │   ├── middleware.ts       # authenticateToken (reads the access token cookie), authorizeRoles
 │   │   └── utils/              # JWT helpers, cookie options, frontend URL, user roles
+│   ├── mail/                   # Sends every email, saves the ones that fail and tries again
 │   ├── photos/                 # Deletes photos nobody uses any more, and tries again when ImageKit fails
 │   ├── admin/                  # /admin endpoints: stats, list, add and delete users, activity log (admins only)
 │   └── middlewares/
@@ -267,7 +268,7 @@ The one list of known gaps; other docs link here. These are planned but not done
 - **Malformed or oversized (over 50 KB) JSON bodies return `500`** instead of `400`/`413`, because the error handler only recognises `ApiError` (the JSON parser's own errors carry `status` 400/413).
 - **Rate limits fail open.** If Redis is unreachable, requests pass (`passOnStoreError`) and the error is logged; `disableOfflineQueue` makes that immediate (without it, every limited request waited about 5 s). A Redis that is connected but frozen isn't covered: a limited request waits for its answer. The API does notice it: every 30 seconds it sends Redis a `PING` ("are you there?"), and logs `redis not answering` if no answer comes within 5. See `test/redis-down.test.ts` and `test/redis-watch.test.ts`.
 - **A new browser can be mistaken for a known one.** The "New sign-in" email is skipped when the account already has a live session with the same user agent, and two people's browsers can send identical ones. So a sign-in from someone else's matching Chrome may send no email. It still appears in the device list and the activity log.
-- **Failed emails aren't retried.** The failure is logged, and a verification or reset link can be requested again, but a security notice such as "New sign-in" is lost.
+- **A bounced email isn't noticed.** An email Resend can't take is tried again (a link for about 3 minutes, a security notice for 22 hours), and a lost security notice is an error in the logs. But an email that Resend accepted and the inbox then refused looks like a sent one. A restart between an action and the first try at its email also loses that email.
 - **Only admins have MFA** (multi-factor authentication: a six-digit code as well as the password). Ordinary users can't turn it on yet. A code can still be passed on by a fake sign-in page within its 30 seconds; passkeys would stop that, and aren't built. Someone who knows an admin's password can keep the code entry locked, 15 minutes at a time, until the password is changed.
 - **Password rules are older than today's advice.** Six characters are enough (OWASP ASVS asks for eight), and a new password isn't checked against lists of leaked ones.
 - **Only the first 72 bytes of a password count.** That is bcrypt's limit. The check allows 72 *characters*, and a Hindi letter or an emoji takes 3 or 4 bytes, so the end of a long password in those scripts is ignored.

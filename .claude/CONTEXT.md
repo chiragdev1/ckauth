@@ -221,6 +221,14 @@ keys `ipKey`/`emailKey`/`emailFromKey`/`browserOrEmailFromKey`/`userKey`/`client
 without it an `Origin` other than `FRONTEND_URL`'s, is a 403; neither header passes; test `cross-site`). A new cookie-authenticated
 router is mounted behind it; `/oauth/token`, `/revoke`, `/userinfo` (called by other sites on purpose) are not.
 
+**`src/app/mail/`**: the only way an email is sent (`check-repo.js`, `scripts/checks/email-sending.js`). `kinds.ts`: the 16 kinds, each
+with its class (`link`, `notice`, `courtesy`), what its text needs, and what must still be true later (`needs`). `deliver.ts`:
+`deliver(log, mail)` makes the first try (`mail failed` once, at `error`), saves a failure in `failed_emails`, and tries links again
+from memory after 10, 40 and 160 s (500 at most; the token's hash must still be the person's). `retry.ts`: `retryEmails(log)`
+every minute for notices (22 h, 25 h after a quota) and courtesy emails (20 min); it never sends a link, it marks one whose process
+died `failed`. `failed-emails.ts`: one try, the schedule (`nextTry`), `pruneFailedEmails()` hourly. A lost notice logs `security notice
+not delivered`. A changed text gets a new idempotency key, saved before it's used. Every write matches id, attempts and key.
+
 **`src/app/photos/deletions.ts`**: the only way a photo is deleted. `queuePhotoDeletion(tx, fileId)` in the transaction that lets go
 of it (replaced, removed, account deleted by its owner, an admin or `manage-users`), then `deletePhotoSoon(log, pending)` after the
 commit; `deleteUnsavedPhoto(log, userId, fileId)` for an upload whose save failed; `retryPhotoDeletions(log)` every 5 minutes: a
@@ -235,7 +243,7 @@ write matches the row as claimed, so its times are JS dates, never `now()`. A ph
 email-change prunes; `src/db/index.ts`'s `createDatabase` makes both pools: the API's `db`, statements stopped at 30 s, and
 `createMigrationDatabase()`, one connection, 5 s `lock_timeout`, no statement limit),
 `mail.ts` [93] (Resend client at import; `outbox` + `MAIL_TRANSPORT=memory`; `@mail-fails.test` fails on purpose;
-one `sendXMail` per email, 50–91), `emails.ts` [174] (`emails.<name>(...)` → `{subject, content}`),
+`sendEmail` is one try, 20 s at most, rejecting with a `MailError` whose `reason` is ours, never Resend's words), `emails.ts` [174] (`emails.<name>(...)` → `{subject, content}`),
 `email-layout.ts` [206] (`EmailContent`, `EmailIcon`, `emailThemes`, `renderEmailHtml` 78, `renderEmailText` 178),
 `imagekit.ts` (`uploadImage`, `deleteImage`, lazy client; `deleteImage` is called only by `src/app/photos/deletions.ts`), `device.ts` (`describeDevice(userAgent)`).
 
@@ -250,7 +258,7 @@ test/dev only: MAIL_TRANSPORT, LOG_LEVEL, TEST_DATABASE_URL.
 
 ## 4. Data model
 
-`src/db/schema.ts`. Six account tables (`pending_photo_deletions` is last in the file), then six for Sign in with CKAuth (OIDC, from line ~126):
+`src/db/schema.ts`. Seven account tables (`pending_photo_deletions` and `failed_emails` are last in the file), then six for Sign in with CKAuth (OIDC, from line ~126):
 
 | Table (line) | Key columns | Notes |
 |---|---|---|
@@ -258,7 +266,8 @@ test/dev only: MAIL_TRANSPORT, LOG_LEVEL, TEST_DATABASE_URL.
 | `sessions` (60) | id, userId → users cascade, refreshTokenHash unique, previousRefreshTokenHash (the one replaced at the last renewal; null before the first), userAgent, ipAddress, reauthenticatedAt (sudo mode), mfaVerifiedAt (a code was accepted when it started; null otherwise), lastUsedAt, expiresAt | one row per device; delete row = sign out |
 | `user_totp` | PK userId → users cascade, secret (encrypted), lastUsedStep, failedAttempts (0 to 5), lockedUntil (set exactly at 5), createdAt | admins only. A table of its own, so no select on `users` can return the secret. Lock order everywhere: `users` → `user_totp` → `sessions` |
 | `audit_events` (86) | action varchar(40), actorId, targetId (no FKs), details jsonb, source 'api'/'cli', ipAddress, requestId | append-only; pruned by retention |
-| `pending_photo_deletions` (last) | PK fileId, attempts, nextTryAt, createdAt (when it was let go of) | no user and no FK, so it outlives the account; the row goes once the file is gone |
+| `pending_photo_deletions` (near the end) | PK fileId, attempts, nextTryAt, createdAt (when it was let go of) | no user and no FK, so it outlives the account; the row goes once the file is gone |
+| `failed_emails` (last) | id, kind, userId (no FK; null for `email-taken`), toEmail, details jsonb (never a link), status retrying/failed, reason, attempts, idempotencyKey, occurredAt, firstTryAt, nextTryAt | no FK, so deleting an account doesn't delete its warnings; gone when sent, 8 days at most |
 | `referral_visits` (114) | PK (day, source), visits | no IP/user |
 | `oauth_clients` (139) | id uuid = public client_id, name, type `oauth_client_type`, secretHash + previousSecretHash/ExpiresAt, redirectUris[], postLogoutRedirectUris[], allowedScopes `oauth_scope[]`, allowedOrigins[], sector, idTokenAlg `oauth_id_token_alg`, status `oauth_client_status`, registeredBy → users set null | checks: secret matches type, sha256 hex, old secret always expires, ≥1 redirect, openid allowed, origins only for public, lowercase sector. `test/oauth-schema.test.ts` pins its exact column list (rule 27) |
 | `oauth_requests` (182) | id (the `continue=` id), clientId → clients cascade, browserBindingHash, redirectUri, scopes, state, nonce, codeChallenge, prompt, maxAge, expiresAt | ≤ 10 min; consumed with DELETE … RETURNING; challenge is S256 format (43 base64url) |
@@ -273,8 +282,8 @@ OIDC tables use `timestamptz` (the account tables don't) and enums from `src/app
 (`sql\`now() + interval …\``), never a JS `Date`. Signing keys aren't a table: the private keys are `OIDC_SIGNING_KEY`
 and `OIDC_RSA_SIGNING_KEY`, and each public JWK and `kid` is derived from them (`keys.ts`).
 
-Migrations: `drizzle/<timestamp>_<name>/migration.sql` (+ snapshot.json), 23 so far, newest
-`20261230113354_pending_photo_deletions`; before it `20261229141526_slim_pyro` (`oauth_clients.id_token_alg`, enum `oauth_id_token_alg`, default `ES256` for good; the register endpoint always names its value). Config: `drizzle.config.js`.
+Migrations: `drizzle/<timestamp>_<name>/migration.sql` (+ snapshot.json), 24 so far, newest
+`20261230122112_failed_emails`; before it `20261230113354_pending_photo_deletions` and before it `20261229141526_slim_pyro` (`oauth_clients.id_token_alg`, enum `oauth_id_token_alg`, default `ES256` for good; the register endpoint always names its value). Config: `drizzle.config.js`.
 
 ## 5. Frontend file map
 
@@ -348,9 +357,9 @@ The files that must move together. Each list is in the order you'd edit them.
 `legal.tsx` "What we collect" + `PRIVACY_UPDATED` → `docs/API.md` (`GET/PATCH /auth/me`) → `test/account.test.ts`.
 
 **New email**: `src/utils/emails.ts` (content) → `email-layout.ts` `EmailIcon` if a new icon → icon SVG in
-`frontend/email-icons/` + `frontend/scripts/email-icons.mjs` → PNG in `frontend/public/email/` → `sendXMail` in
-`mail.ts` → call it fire-and-forget (`.catch(error => req.log.error(...))`) after the transaction → sample in
-`src/app/dev/routes.ts` `samples` → `test/emails.test.ts` + `test/mail-failure.test.ts`.
+`frontend/email-icons/` + `frontend/scripts/email-icons.mjs` → PNG in `frontend/public/email/` → a kind in
+`src/app/mail/kinds.ts` → `deliver(req.log, {kind, …})` after the transaction → sample in
+`src/app/dev/routes.ts` `samples` → `every` in `test/failed-emails.test.ts` + `test/mail-failure.test.ts`.
 
 **New frontend route**: page in `pages/` (with `useDocumentTitle`) → lazy import + route inside the `RouteError`
 pathless route in `app.tsx` → `frontend/Caddyfile` `@app` list (check-repo fails otherwise) → if an email links to it,
@@ -391,6 +400,7 @@ commit the PNGs (check-dist compares the embedded SHA-256) → `docs/BRAND.md` "
 | answering before the database is touched (forgot, resend, wrong password) | answer-first |
 | sign-in counts, the known-browser cookie, the two mailing routes' counts | sign-in-limits |
 | avatar upload | upload-avatar; photos deleted and tried again (a fake ImageKit over http): photo-deletions |
+| emails that fail | failed-emails (the real Resend client on the fake network of `test/resend.ts`), mail-failure |
 | every limiter | rate-limits, sign-in-limits, and both again with counts in a real Redis (`-redis`); Redis down: redis-down; starting late or restarting: redis-restarts; frozen (the 30 s check): redis-watch; production without `REDIS_URL`: redis-missing |
 | expired sessions and email changes; when the prunes run | prune, prune-schedule |
 | a crash's one log line | crash |

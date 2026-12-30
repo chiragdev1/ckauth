@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { boolean, check, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
 import { availableUserRoles, userRolesEnum } from "../app/auth/utils/constants.js";
 import { idTokenAlgs, oauthClientStatuses, oauthClientTypes, oidcScopes } from "../app/oidc/constants.js";
+import { failedEmailStatuses, mailReasons } from "../app/mail/constants.js";
 
 // a postgres enum, so the database itself rejects any role that isn't in the list
 export const userRoleEnum = pgEnum('user_role', availableUserRoles)
@@ -386,4 +387,31 @@ export const pendingPhotoDeletionsTable = pgTable('pending_photo_deletions', {
   createdAt: tstz('created_at').notNull().defaultNow(),
 }, (table) => [
   index('pending_photo_deletions_next_try_at_idx').on(table.nextTryAt),
+])
+
+const oneOf = (column: string, values: readonly string[]) => sql.raw(`${column} in (${values.map((value) => `'${value}'`).join(', ')})`)
+
+// emails that didn't go out (src/app/mail/deliver.ts), kept 8 days at most. what the text needs, never a link, a token or the
+// provider's own words. user_id has no foreign key on purpose: a thief who deletes the account must not delete the warning too
+export const failedEmailsTable = pgTable('failed_emails', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  kind: varchar('kind', {length: 40}).notNull(),
+  userId: uuid('user_id'),
+  // the address the first try used. never the account's current one
+  toEmail: varchar('to_email', {length: 322}).notNull(),
+  details: jsonb('details').$type<Record<string, unknown>>().notNull(),
+  status: varchar('status', {length: 10, enum: failedEmailStatuses}).notNull(),
+  reason: varchar('reason', {length: 20, enum: mailReasons}).notNull(),
+  attempts: integer('attempts').notNull().default(1),
+  idempotencyKey: uuid('idempotency_key').notNull(),
+  occurredAt: tstz('occurred_at').notNull(),
+  firstTryAt: tstz('first_try_at').notNull(),
+  nextTryAt: tstz('next_try_at'),
+  createdAt: tstz('created_at').notNull().defaultNow(),
+}, (table) => [
+  check('failed_emails_status', oneOf('status', failedEmailStatuses)),
+  check('failed_emails_reason', oneOf('reason', mailReasons)),
+  check('failed_emails_next_try', sql`(${table.status} = 'retrying') = (${table.nextTryAt} is not null)`),
+  index('failed_emails_next_try_at_idx').on(table.nextTryAt).where(sql`${table.status} = 'retrying'`),
+  index('failed_emails_created_at_idx').on(table.createdAt),
 ])

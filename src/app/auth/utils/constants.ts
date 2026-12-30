@@ -33,6 +33,9 @@ export const MFA_LOCK_MS = 15 * 60 * 1000
 // invite links last longer than reset links (15 minutes), because the person didn't ask for the mail and may open it days later
 export const INVITE_LINK_LIFETIME_MS = 72 * 60 * 60 * 1000
 
+// the link to a new address: longer than the 15-minute links, since that inbox may be one the person checks less often
+export const EMAIL_CHANGE_LINK_MS = 60 * 60 * 1000
+
 // every kind of audit event (the admin panel's activity log); the zod filter in admin/models.ts is built from these values.
 // a varchar, not a postgres enum, so adding an action needs no migration
 export const auditActions = {

@@ -1,7 +1,9 @@
 import type { EmailContent } from "./email-layout.js"
 
 // what every email says, kept apart from how it looks (email-layout.ts) and how it's sent (mail.ts), so the dev-only
-// preview (src/app/dev) can render each one with sample values without sending anything
+// preview (src/app/dev) can render each one with sample values without sending anything.
+// when is always passed in: an email that failed is written again hours later, and has to say when the thing happened, in
+// the same words as the first time
 export type Email = {subject: string, content: EmailContent}
 
 // an app that uses sign in with ckauth, and what an admin just did to it: "was registered"
@@ -55,13 +57,13 @@ export const emails = {
     }}
   },
 
-  accountExists(firstName: string, signinUrl: string, forgotPasswordUrl: string): Email {
+  accountExists(firstName: string, signinUrl: string, forgotPasswordUrl: string, when: Date): Email {
     return {subject: 'You already have an account', content: {
       icon: 'account-exists', tone: 'neutral',
       title: 'You already have an account',
       preheader: `Someone tried to sign up for ${appName()} with this email.`,
       greeting: `Hi ${firstName},`,
-      paragraphs: [`Someone just tried to sign up for ${appName()} with this email address, but an account already exists for it. If that was you, you can sign in instead.`],
+      paragraphs: [`Someone tried to sign up for ${appName()} with this email address (${when.toUTCString()}), but an account already exists for it. If that was you, you can sign in instead.`],
       button: {label: 'Sign in', url: signinUrl},
       secondary: {text: 'Forgot your password?', label: 'Reset it here', url: forgotPasswordUrl},
       footnote: `Wasn't you? You can safely ignore this email - no changes were made to your account.`,
@@ -83,7 +85,7 @@ export const emails = {
   },
 
   // sent after an account is deleted, by an admin or by its owner, so a deletion nobody expected doesn't go unnoticed
-  accountDeleted(firstName: string, contactUrl: string, deletedBy: 'admin' | 'user'): Email {
+  accountDeleted(firstName: string, contactUrl: string, deletedBy: 'admin' | 'user', when: Date): Email {
     return {subject: `Your ${appName()} account was deleted`, content: {
       icon: 'deleted', tone: 'neutral',
       title: `Your ${appName()} account was deleted`,
@@ -91,8 +93,8 @@ export const emails = {
       greeting: `Hi ${firstName},`,
       paragraphs: [
         deletedBy === 'admin'
-          ? `An administrator deleted your ${appName()} account. Your profile, password and sessions have been removed, and you've been signed out everywhere.`
-          : `Your ${appName()} account was deleted from your account page, as you asked. Your profile, password, photo and sessions have been removed.`,
+          ? `An administrator deleted your ${appName()} account (${when.toUTCString()}). Your profile, password and sessions have been removed, and you've been signed out everywhere.`
+          : `Your ${appName()} account was deleted from your account page, as you asked (${when.toUTCString()}). Your profile, password, photo and sessions have been removed.`,
         deletedBy === 'admin'
           ? `If you think this was a mistake, contact us using the details at ${contactUrl}. You can also create a new account at any time.`
           : `If you didn't do this, someone knew your password: contact us using the details at ${contactUrl}. You can create a new account at any time.`,
@@ -102,14 +104,14 @@ export const emails = {
   },
 
   // sent when an account is signed in on a browser it has no other session on, so a stranger with the password is noticed
-  newSignIn(firstName: string, device: string, ipAddress: string | null, devicesUrl: string, resetUrl: string, when = new Date()): Email {
+  newSignIn(firstName: string, device: string, ipAddress: string | null, devicesUrl: string, resetUrl: string, when: Date): Email {
     return {subject: `New sign-in to your ${appName()} account`, content: {
       icon: 'new-sign-in', tone: 'alert',
       title: `New sign-in to your ${appName()} account`,
-      preheader: `Your account was just signed in on ${device}.`,
+      preheader: `Your account was signed in on ${device}.`,
       greeting: `Hi ${firstName},`,
       paragraphs: [
-        `Your ${appName()} account was just signed in on ${device}${ipAddress ? ` from the IP address ${ipAddress}` : ''} (${when.toUTCString()}).`,
+        `Your ${appName()} account was signed in on ${device}${ipAddress ? ` from the IP address ${ipAddress}` : ''} (${when.toUTCString()}).`,
         `If this was you, there's nothing to do. If it wasn't, sign that device out from your dashboard and change your password straight away.`,
       ],
       button: {label: 'Review your devices', url: devicesUrl},
@@ -119,7 +121,7 @@ export const emails = {
   },
 
   // after a replaced sign-in key came back and its session was ended. calm on purpose: a dropped connection looks the same
-  sessionReuse(firstName: string, device: string, ipAddress: string | null, resetUrl: string, when = new Date()): Email {
+  sessionReuse(firstName: string, device: string, ipAddress: string | null, resetUrl: string, when: Date): Email {
     return {subject: 'We signed one of your devices out', content: {
       icon: 'new-sign-in', tone: 'alert',
       title: 'We signed one of your devices out',
@@ -136,11 +138,11 @@ export const emails = {
 
   // after a password change or reset, so a change the owner didn't make doesn't go unnoticed: whoever made it already
   // knew the old password or had the inbox, and the owner's other devices were just signed out without a word
-  passwordChanged(firstName: string, how: 'changed' | 'reset', resetUrl: string, appsDisconnected = 0, when = new Date()): Email {
+  passwordChanged(firstName: string, how: 'changed' | 'reset', resetUrl: string, appsDisconnected: number, when: Date): Email {
     return {subject: `Your ${appName()} password was ${how}`, content: {
       icon: 'reset', tone: 'alert',
       title: `Your ${appName()} password was ${how}`,
-      preheader: `Your ${appName()} password was just ${how}, and other devices were signed out.`,
+      preheader: `Your ${appName()} password was ${how}, and other devices were signed out.`,
       greeting: `Hi ${firstName},`,
       paragraphs: [
         how === 'changed'
@@ -156,7 +158,7 @@ export const emails = {
   },
 
   // an admin's second factor was set up or replaced on the server. it never contains the secret or a code
-  mfaEnrolled(firstName: string, replaced: boolean, contactUrl: string, when = new Date()): Email {
+  mfaEnrolled(firstName: string, replaced: boolean, contactUrl: string, when: Date): Email {
     const what = replaced ? 'replaced' : 'set up'
     return {subject: `Your ${appName()} sign-in code was ${what}`, content: {
       icon: 'reset', tone: 'alert',
@@ -173,14 +175,14 @@ export const emails = {
   },
 
   // five wrong codes in a row, each sent with the right password: whoever typed them knows it
-  mfaLocked(firstName: string, lockedMinutes: number, resetUrl: string, when = new Date()): Email {
+  mfaLocked(firstName: string, lockedMinutes: number, resetUrl: string, when: Date): Email {
     return {subject: `Five wrong codes on your ${appName()} account`, content: {
       icon: 'new-sign-in', tone: 'alert',
       title: 'Five wrong codes',
       preheader: 'They were typed after your correct password, so someone may know it.',
       greeting: `Hi ${firstName},`,
       paragraphs: [
-        `Your ${appName()} password was typed correctly, followed by five wrong codes in a row (${when.toUTCString()}). None of them was accepted, and codes are refused for the next ${lockedMinutes} minutes.`,
+        `Your ${appName()} password was typed correctly, followed by five wrong codes in a row (${when.toUTCString()}). None of them was accepted, and codes were refused for ${lockedMinutes} minutes from then.`,
         `If that was you, wait and try again with the code your app shows then. If it wasn't, reset your password now: without it, nobody can get as far as the code.`,
       ],
       button: {label: 'Reset your password', url: resetUrl},
@@ -189,7 +191,7 @@ export const emails = {
   },
 
   // to every admin, whenever an app is given more: if one admin's account was stolen, the others hear about it
-  appChanged(firstName: string, {appName: app, change, added, changedBy, appsUrl}: AppChange, when = new Date()): Email {
+  appChanged(firstName: string, {appName: app, change, added, changedBy, appsUrl}: AppChange, when: Date): Email {
     return {subject: `${app} ${change} in Sign in with ${appName()}`, content: {
       icon: 'new-sign-in', tone: 'alert',
       title: `An app ${change}`,
@@ -220,44 +222,44 @@ export const emails = {
   },
 
   // to the current address, the moment a change is requested, so the owner hears about it before it can take effect
-  emailChangeRequested(firstName: string, newEmail: string, resetUrl: string): Email {
+  emailChangeRequested(firstName: string, newEmail: string, resetUrl: string, contactUrl: string, when: Date): Email {
     return {subject: 'A change of email was requested', content: {
       icon: 'email-change-requested', tone: 'alert',
       title: 'A change of email was requested',
       preheader: `Someone asked to move your ${appName()} account to another email address.`,
       greeting: `Hi ${firstName},`,
       paragraphs: [
-        `Someone signed in to your ${appName()} account and asked to change its email to ${newEmail}. It changes only if that address confirms it.`,
-        `If this wasn't you, someone knows your password: reset it now, which signs every device out.`,
+        `Someone signed in to your ${appName()} account and asked to change its email to ${newEmail} (${when.toUTCString()}). It changes only if that address confirms it.`,
+        `If this wasn't you, someone knows your password: reset it now, which signs every device out. If the email has already changed, a reset link no longer comes to this inbox: contact us using the details at ${contactUrl}.`,
       ],
       button: {label: 'Reset your password', url: resetUrl},
-      footnote: `You're receiving this because this is the email on your ${appName()} account.`,
+      footnote: `You're receiving this because this was the email on your ${appName()} account.`,
     }}
   },
 
   // to the old address once the change is done, so a change nobody expected doesn't go unnoticed
-  emailChanged(firstName: string, newEmail: string, contactUrl: string): Email {
+  emailChanged(firstName: string, newEmail: string, contactUrl: string, when: Date): Email {
     return {subject: `Your ${appName()} email was changed`, content: {
       icon: 'email-change', tone: 'neutral',
       title: `Your ${appName()} email was changed`,
       preheader: `Your ${appName()} account now uses a different email address.`,
       greeting: `Hi ${firstName},`,
       paragraphs: [
-        `Your ${appName()} account's email is now ${newEmail}. You'll sign in with that address from now on, and this one will no longer get account emails.`,
+        `Your ${appName()} account's email was changed to ${newEmail} (${when.toUTCString()}). From then on you sign in with that address, and account emails go there.`,
         `If you didn't do this, contact us straight away using the details at ${contactUrl}.`,
       ],
-      footnote: 'This is the last account email sent to this address.',
+      footnote: `We send this to the old address every time an account's email changes.`,
     }}
   },
 
   // to an address that already has an account, instead of a link: same response to the requester, so nothing is revealed
-  emailTaken(): Email {
+  emailTaken(when: Date): Email {
     return {subject: `This email already has a ${appName()} account`, content: {
       icon: 'email-taken', tone: 'neutral',
       title: `This email already has a ${appName()} account`,
       preheader: 'Someone tried to move another account to this address.',
       greeting: 'Hi,',
-      paragraphs: [`Someone asked to change their ${appName()} account's email to this address. It already belongs to an account, so nothing was changed.`],
+      paragraphs: [`Someone asked to change their ${appName()} account's email to this address (${when.toUTCString()}). It already belongs to an account, so nothing was changed.`],
       footnote: `No action is needed. If you didn't expect this, you can ignore it.`,
     }}
   },
