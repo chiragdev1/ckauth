@@ -76,7 +76,7 @@ Sessions use two **`httpOnly` cookies** that the API sets on sign-in and on emai
 | Cookie | Purpose | Lifetime |
 |---|---|---|
 | `access_token` | Proves who the user is on every request | Short (`ACCESS_TOKEN_EXPIRY`, e.g. 15 min) |
-| `refresh_token` | Gets a new access token when the old one expires | Longer (`REFRESH_TOKEN_EXPIRY`, e.g. 1 day) |
+| `refresh_token` | Gets a new access token when the old one expires | Longer (`REFRESH_TOKEN_EXPIRY`, 7 days in production) |
 
 A third cookie, `known_browser` (`__Host-known_browser` in production), says that this browser has been signed in to an account before. It is **not** a session and signs nobody in: all it does is pick which [rate limit](#rate-limits) counts a sign-in, so that someone guessing passwords elsewhere can't lock the owner out. It holds a random ID, a keyed hash of the email address (not the address) and a mark that changes when the password does (never the password), is `httpOnly`, lasts 180 days and is kept when you sign out. It counts only while the password it was set for is still the account's. It is set by a successful sign-in, a verified email, a password reset or change, and by a refresh that finds none for the account's address and current password. After an email or password change it stops counting until it is set again.
 

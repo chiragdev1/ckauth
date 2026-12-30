@@ -40,7 +40,7 @@ const en = {
     reassurance: ['Free during early access', 'No card required', 'Ready in under a minute'],
     stats: [
       { value: '1 min', label: 'to create an account' },
-      { value: '15 min', label: 'and every email link expires' },
+      { value: '15 min', label: 'and a reset link expires' },
       { value: '0', label: 'people who can read a password, not even us' },
     ],
   },
@@ -62,8 +62,8 @@ const en = {
     items: [
       { title: 'Checks every new account at the door', body: 'No account opens until its owner proves the email is theirs. Fake and mistyped addresses stay out.' },
       { title: 'Stops anyone guessing passwords', body: 'Like an ATM after too many wrong PINs, CKAuth blocks repeated wrong tries, even when the attacker keeps switching networks.' },
-      { title: 'Locks passwords away, even from us', body: 'Passwords are stored as a one-way code, like valuables in a bank locker. Stolen data is useless to a thief.' },
-      { title: 'Sends links that work only once', body: 'Every email link works one time and expires after 15 minutes, just like an OTP.' },
+      { title: 'Locks passwords away, even from us', body: 'Passwords are stored as a one-way code, like valuables in a bank locker. A stolen copy can\'t be read.' },
+      { title: 'Sends links that work only once', body: 'Every email link works one time, just like an OTP. Password reset links expire after 15 minutes.' },
       { title: 'Keeps your user list private', body: 'Nobody can find out who has an account. Everyone gets the same answer.' },
       { title: 'Signs out lost devices for you', body: 'When someone changes or resets their password, every other phone and computer is signed out.' },
     ],
@@ -74,10 +74,10 @@ const en = {
     title: 'How we know it\'s safe',
     verified: `Verified ${proofNumbers.verified}`,
     items: [
-      { claim: 'Passwords can\'t be read, even by us', proof: 'Stored with bcrypt, a one-way code built to be slow to crack, and checked by tests on every release.' },
+      { claim: 'Passwords can\'t be read, even by us', proof: 'Stored with bcrypt, a one-way code built to be slow to crack, and checked by tests on every server release.' },
       { claim: 'Nobody can find out who has an account', proof: 'Real and unknown emails get the same answer at the same speed: 54.4\u00a0ms vs 54.5\u00a0ms, measured under load.' },
       { claim: 'The activity log can\'t be rewritten', proof: 'The database itself refuses every edit, even from CKAuth\'s own server, and deletes an event only once its retention period is over.' },
-      { claim: `Nothing ships unless ${proofNumbers.tests}+ tests pass`, proof: `They cover ${proofNumbers.linesCovered}% of the code, and one failure stops a release before it's built.` },
+      { claim: `No server release unless ${proofNumbers.tests}+ tests pass`, proof: `They cover ${proofNumbers.linesCovered}% of the server's code, and one failure stops a release before it's built.` },
     ],
     link: 'Read the code and every test on GitHub',
   },
@@ -107,7 +107,7 @@ const en = {
   developers: {
     eyebrow: 'Building for clients, or for yourself?',
     title: 'Give every project the same strong lock.',
-    body: 'CKAuth is open source on GitHub, and its README walks through setup. Set it up once, and use it on every site you build.',
+    body: 'CKAuth is open source on GitHub, and its README walks through setup. Run your own copy, sign-in pages included.',
     button: 'View the code on GitHub',
   },
   pricing: {
@@ -127,7 +127,7 @@ const en = {
     title: 'Frequently asked questions',
     items: [
       { q: 'Who is CKAuth for?', lead: 'Anyone with users to protect.', a: 'Online shops, clinics, tutors, startups, communities and side projects: if people sign in, CKAuth keeps their accounts safe.' },
-      { q: 'Do I need to know how to code?', lead: 'Today, a developer sets it up.', a: 'CKAuth is open source, and a developer can add it to your website by following its README. A no-code way to connect your website is on the way. Until then, you can create an account and try the sign-in your users would see.' },
+      { q: 'Do I need to know how to code?', lead: 'Today, a developer sets it up.', a: 'CKAuth is open source, and a developer can run your own copy by following its README. A no-code way to connect your website is on the way. Until then, you can create an account and try the sign-in your users would see.' },
       { q: 'Can you see my users\' passwords?', lead: 'No, never.', a: 'They\'re stored as a one-way code that nobody can read, including us.' },
       { q: 'What do you do with my data?', lead: 'Only what the service needs.', a: 'No ads, no tracking, and we never sell it.', link: { to: '/privacy', label: 'Read the Privacy Policy' } },
       { q: 'What if someone forgets their password?', lead: 'They fix it themselves.', a: 'An email link lets them choose a new one. No support ticket needed.' },

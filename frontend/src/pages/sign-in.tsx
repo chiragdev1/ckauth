@@ -112,7 +112,7 @@ export function SignIn() {
       <form ref={form.formRef} onSubmit={form.onSubmit} noValidate className="space-y-5">
         {state?.notice && !form.formError && <FormAlert kind="success">{state.notice}</FormAlert>}
         {sessionEnded && !state?.notice && !form.formError && (
-          <FormAlert kind="info">You've been signed out on this device. That happens when you sign it out from another device, change your password, or haven't used it for a day. Sign in again to continue.</FormAlert>
+          <FormAlert kind="info">You've been signed out on this device. That happens when you sign it out from another device, change or reset your password, haven't used it for 7 days, or when we end a session to protect your account. Sign in again to continue.</FormAlert>
         )}
         {continueId && user && !form.formError && (
           <FormAlert kind="info">The site asked you to confirm it's you, so enter your password again. You're signed in as {user.email}; you can also sign in to a different account.</FormAlert>

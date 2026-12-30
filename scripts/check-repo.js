@@ -12,6 +12,7 @@ import { checkSecondFactorEnrolment } from './checks/second-factor.js'
 import { checkUnlimitedRoutes } from './checks/unlimited-routes.js'
 import { checkSpecs } from './checks/specs.js'
 import { checkSecurityTxt } from './checks/security-txt.js'
+import { checkSessionLength } from './checks/session-length.js'
 import { breaks } from './proof/break-list.js'
 
 const failures = []
@@ -179,6 +180,13 @@ const backupDays = Number(readFileSync('deploy/backup.sh', 'utf8').match(/^KEEP_
 if(!(backupDays < policyDays)) {
   failures.push(`deploy/backup.sh keeps backups ${backupDays} days; it must be fewer than the ${policyDays} the privacy policy promises (frontend/src/pages/legal.tsx)`)
 }
+
+// the session length the policy and the sign-in page state is production's (checks/session-length.js)
+failures.push(...checkSessionLength({
+  env: readFileSync('deploy/api.env.sample', 'utf8'),
+  policy: readFileSync('frontend/src/pages/legal.tsx', 'utf8'),
+  signIn: readFileSync('frontend/src/pages/sign-in.tsx', 'utf8'),
+}))
 
 // the web Caddyfile's @app list must match the routes in app.tsx, or a route gets a 404 (or a noindex goes missing)
 // /dev/… pages are development only (frontend/scripts/check-dist.js fails a build that ships one), so caddy never serves them
