@@ -16,7 +16,7 @@ const NEW = '# the new ckauth site\n'
 const OTHER = '# another site on this server\n'
 
 // validate fails on a file with BROKEN in it; FAIL names what else fails (reload1, reload2, prune); KILL_AT_RELOAD sends
-// deploy.sh a TERM during that reload, and restore-killed in FAIL sends one while the old file is put back. it writes down what it was asked and what the files held at the time
+// deploy.sh a TERM during that reload, and KILL_AT_RESTORE names the signal sent while the old file is put back. it writes down what it was asked and what the files held at the time
 const docker = `#!/usr/bin/env bash
 echo "docker $*" >> "$CALLS"
 case "$*" in
@@ -42,7 +42,7 @@ esac
 `
 const mv = `#!/usr/bin/env bash
 case ",$FAIL," in *",restore,"*) case "$*" in *"/previous "*) exit 1 ;; esac ;; esac
-case ",$FAIL," in *",restore-killed,"*) case "$*" in *"/previous "*) kill -TERM "$PPID" ;; esac ;; esac
+if [ -n "$KILL_AT_RESTORE" ]; then case "$*" in *"/previous "*) kill -s "$KILL_AT_RESTORE" "$PPID" ;; esac; fi
 exec /bin/mv "$@"
 `
 
@@ -76,10 +76,10 @@ const read = (path) => readFileSync(path, 'utf8')
 const seen = (name) => read(join(dir, 'seen', name))
 const leftovers = () => readdirSync(sites).filter((name) => name.startsWith('.check'))
 
-function deploy({ fail = '', kill = '', service = 'api' } = {}) {
+function deploy({ fail = '', kill = '', killRestore = '', service = 'api' } = {}) {
   const env = {
     PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: dir, APP_DIR: join(dir, 'app'), EDGE_DIR: join(dir, 'edge'),
-    CALLS: join(dir, 'calls'), SEEN: join(dir, 'seen'), CONTAINER_CADDYFILE: join(dir, 'container-caddyfile'), FAIL: fail, KILL_AT_RELOAD: kill,
+    CALLS: join(dir, 'calls'), SEEN: join(dir, 'seen'), CONTAINER_CADDYFILE: join(dir, 'container-caddyfile'), FAIL: fail, KILL_AT_RELOAD: kill, KILL_AT_RESTORE: killRestore,
   }
   // the deploy user's umask must not matter: caddy has to be able to read what it's given
   const result = spawnSync('bash', ['-c', 'umask 077; exec bash "$0" "$@"', script, service, SHA], { encoding: 'utf8', env, timeout: 30_000 })
@@ -163,14 +163,18 @@ describe('deploy.sh', () => {
     assert.deepEqual(leftovers(), [])
   })
 
-  test('killed while the old file is being put back: the clean-up still finishes', () => {
-    const { ok, output, reloads } = deploy({ fail: 'reload1,restore-killed' })
-    assert.ok(!ok)
-    assert.equal(read(live), OLD)
-    assert.equal(reloads, 2)
-    assert.match(output, /the one before is back/)
-    assert.deepEqual(leftovers(), [])
-  })
+  // HUP and PIPE are what a closed ssh connection causes. no INT: bash drops one sent while a command that then ends well is
+  // running, so its test could never fail
+  for (const signal of ['HUP', 'TERM', 'PIPE']) {
+    test(`${signal} while the old file is being put back: the clean-up still finishes`, () => {
+      const { ok, output, reloads } = deploy({ fail: 'reload1', killRestore: signal })
+      assert.ok(!ok)
+      assert.equal(read(live), OLD)
+      assert.equal(reloads, 2)
+      assert.match(output, /the one before is back/)
+      assert.deepEqual(leftovers(), [])
+    })
+  }
 
   test('removing old images fails after a good reload: the new file stays', () => {
     const { ok, reloads } = deploy({ fail: 'prune' })
