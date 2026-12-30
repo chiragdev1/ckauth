@@ -22,8 +22,8 @@ A stolen admin password must not be enough to register an app that collects peop
 | M10 | End all the account's sessions and email it when a second factor is set up or replaced. Record `mfa_enrolled` |
 | M11 | Remove it when an admin is made an ordinary user |
 | M12 | Keep it through a password reset or change |
-| M13 | Ask for a code as well as the password to change the account's email or password, with the answers of M4 to M6. The code is used up in the same transaction as the change, so a refused change costs neither the code nor a try. The dashboard shows the code box only once the API asks for it (added 30 Dec 2026) |
-| M14 | Cancel a change of email that is waiting when a second factor is set up or replaced (M10), and save nothing if the account's email changed while the command waited for a code (added 30 Dec 2026) |
+| M13 | Ask for a code as well as the password to change the account's email or password, with the answers of M4 to M6. The code is used up in the same transaction as the change, so a refused change costs neither the code nor a try. The dashboard shows the code box only once the API asks for it |
+| M14 | Cancel a change of email that is waiting when a second factor is set up or replaced (M10), and save nothing if the account's email changed while the command waited for a code |
 
 ## It must not
 

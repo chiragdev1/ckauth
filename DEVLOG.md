@@ -795,7 +795,7 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **A refused change costs nothing:** the code is used up in the same transaction (a group of writes that succeed or fail together) as the change it allows.
 - **The dashboard asks only when the API does.** The code box appears in the form that's already open, keeps what was typed, and takes the focus.
 - **Setting up a second factor cancels a change of email that is waiting,** as a new password already did.
-- **The email about five wrong codes** no longer speaks of signing in, since codes are asked for in more places.
+- **The email about five wrong codes** speaks of codes, not of signing in.
 
 ---
 

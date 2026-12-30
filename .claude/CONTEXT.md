@@ -77,7 +77,7 @@ Controller line = where `handleX` starts. "Audit" is the `auditActions` key writ
 | DELETE /auth/avatar | handleDeleteAvatar (738) | uploadAvatarPerUser | none | AVATAR_CHANGED tx `{removed:true}` (only if a photo existed) | none | dashboard.tsx ProfileCard | account | 647 |
 | PATCH /auth/me | handleUpdateProfile (769) | none | updateProfilePayloadModel | PROFILE_UPDATED tx (`profileChangeDetails`) | none | dashboard.tsx EditProfileForm | account | 377 |
 | DELETE /auth/me | handleDeleteAccount (801) | deleteAccountPerUser (failures only) | deleteAccountPayloadModel | ACCOUNT_DELETED tx | AccountDeleted('user') | dashboard.tsx DeleteAccountCard | account | 406 |
-| POST /auth/change-email | handleChangeEmail (876) | changeEmailPerUser | changeEmailPayloadModel (+ `code` for a second factor) | EMAIL_CHANGE_REQUESTED tx (the same for a taken address), MFA_FAILED / MFA_LOCKED db | ConfirmEmailChange (new) + EmailChangeRequested (old), or EmailTaken | dashboard.tsx ChangeEmailForm | account, second-factor, password-races | 434 |
+| POST /auth/change-email | handleChangeEmail (877) | changeEmailPerUser | changeEmailPayloadModel (+ `code` for a second factor) | EMAIL_CHANGE_REQUESTED tx (the same for a taken address), MFA_FAILED / MFA_LOCKED db | ConfirmEmailChange (new) + EmailChangeRequested (old), or EmailTaken | dashboard.tsx ChangeEmailForm | account, second-factor, password-races | 434 |
 | POST /auth/confirm-email/:token | handleConfirmEmailChange (937) | confirmEmailChangePerIp | confirmEmailChangePayloadModel | EMAIL_CHANGED tx | EmailChanged (old address) | pages/confirm-email.tsx | account | 464 |
 | POST /auth/resend-verification | handleResendVerification (996) | resendVerificationPerIp, resendVerificationPerEmailFrom, resendVerificationPerEmail | resendVerificationPayloadModel | none | EmailVerification | components/resend-email.tsx | account | 661 |
 | GET /admin/stats | handleStats (admin 61) | none | none | none | none | lib/admin.ts useAdminData | admin, metrics | 1193 |
@@ -125,7 +125,7 @@ Lines in brackets are file sizes, so you know whether to read the whole file.
   `existingPasswordModel` (21); payload models from 27 on; `reqUserModel` (48) is what `authenticateToken` builds.
 - `middleware.ts` [83]: `authenticateToken` (22; pinned `HS256`, reads the user and session row every request, 401 if
   the session row is gone, 403 if unverified), `authorizeRoles` (72).
-- `utils/second-factor.ts` [143] (an admin's code, spec 06): `checkCode(req, res, user, code, 'sign_in' | 'sudo' | 'email_change' | 'password_change')` takes a try in Postgres, then compares; null
+- `utils/second-factor.ts` [150] (an admin's code, spec 06): `checkCode(req, res, user, code, 'sign_in' | 'sudo' | 'email_change' | 'password_change')` takes a try in Postgres, then compares; null
   when the account has no second factor. `withFactor(checked, {id, password, lock?}, work)` locks the account (`FOR SHARE`, or `lock: 'no key update'` when `work` writes that row: raising it later deadlocks) while the compared hash is still its password (else
   `PasswordReplaced`), then uses the code up in the transaction that does `work`.
   `utils/totp.ts` [61] (RFC 6238 with node:crypto: `totpCode`, `matchingStep`, `base32`, `otpauthUrl`), `utils/totp-secret.ts` [71] (AES-256-GCM, `loadTotpKey` once

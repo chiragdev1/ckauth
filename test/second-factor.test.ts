@@ -48,7 +48,8 @@ async function whileEnrolling(userId: string, meanwhile: () => Promise<{status: 
     await other.query('select 1 from users where id = $1 for update', [userId])
     await other.query('insert into user_totp (user_id, secret, last_used_step) values ($1, $2, 0)', [userId, sealTotpSecret(loadTotpKey()!, userId, createTotpSecret())])
     const running = meanwhile()
-    await new Promise((resolve) => setTimeout(resolve, 300))
+    // until it waits for the account, so it has already looked for a second factor and found none
+    await untilBlocked(1)
     await other.query('delete from sessions where user_id = $1', [userId])
     await other.query('commit')
     return await running
