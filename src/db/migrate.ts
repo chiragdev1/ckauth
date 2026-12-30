@@ -33,9 +33,21 @@ async function setApiRolePassword() {
     throw new Error("API_DB_PASSWORD must be at least 32 hex characters (openssl rand -hex 32)")
   }
   // ALTER ROLE can't take a bind parameter, so postgres quotes the value itself with format's %L
-  const statement = await db.execute<{sql: string}>(sql`select format('ALTER ROLE ckauth_api WITH LOGIN PASSWORD %L', ${password}::text) as sql`)
-  await db.execute(sql.raw(statement.rows[0]!.sql))
+  try {
+    const statement = await db.execute<{sql: string}>(sql`select format('ALTER ROLE ckauth_api WITH LOGIN PASSWORD %L', ${password}::text) as sql`)
+    await db.execute(sql.raw(statement.rows[0]!.sql))
+  } catch (error) {
+    // fixed words and the error's code, never the error itself or a cause: main() prints whatever this throws
+    throw new Error(`could not set ckauth_api's login (${errorCode(error)})`)
+  }
   console.log("ckauth_api login set")
+}
+
+// the short code postgres or node gives an error, e.g. 42501 or ECONNRESET; drizzle keeps the original error in cause
+function errorCode(error: unknown) {
+  const {code, cause} = (error ?? {}) as {code?: unknown, cause?: {code?: unknown}}
+  const found = code ?? cause?.code
+  return typeof found === "string" && /^[A-Z0-9_]{1,20}$/.test(found) ? found : "no code"
 }
 
 main()
