@@ -151,7 +151,7 @@ Plain definitions of the terms used across CKAuth's docs ([README](../README.md)
 
 **Magic bytes.** The first bytes of a file, which reveal its real type (a PNG always starts with the same bytes). CKAuth trusts these, not the file name or the type the browser claims.
 
-**TOTP (time-based one-time password).** The six-digit codes from an authenticator app (RFC 6238). The app and the server share a secret, and each works out the same code from it and the current time, so the phone needs no connection. A new code appears every 30 seconds. CKAuth asks its admins for one, accepts each once, and stores the secret encrypted.
+**TOTP (time-based one-time password).** The six-digit codes from an authenticator app (RFC 6238). The app and the server share a secret, and each works out the same code from it and the current time, so the phone needs no connection. A new code appears every 30 seconds. CKAuth asks its admins for one at sign-in, before admin changes, and to change their own email or password, accepts each once, and stores the secret encrypted.
 
 **Second factor.** The second thing asked for besides the password; in CKAuth, an admin's TOTP code. **Enrolling** is setting one up: the secret goes into the app, and a first code proves that it works.
 

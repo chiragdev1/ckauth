@@ -55,7 +55,7 @@ Every response has the same shape.
 }
 ```
 
-A few errors also carry a **`code`**, a stable name for the reason that a client can act on without reading the message (messages are written for people and may change). The ones about signing in and the admin pages: `MFA_REQUIRED`, `MFA_INVALID`, `MFA_LOCKED` and `MFA_UNAVAILABLE` ([sign-in](#post-authsign-in)), `MFA_ENROLL_REQUIRED` ([admin endpoints](#admin-endpoints)) and `REAUTH_REQUIRED` ([`POST /admin/reauth`](#post-adminreauth)). Others are listed with their endpoint.
+A few errors also carry a **`code`**, a stable name for the reason that a client can act on without reading the message (messages are written for people and may change). The ones about signing in, changing the email or password, and the admin pages: `MFA_REQUIRED`, `MFA_INVALID`, `MFA_LOCKED` and `MFA_UNAVAILABLE` ([sign-in](#post-authsign-in)), `MFA_ENROLL_REQUIRED` ([admin endpoints](#admin-endpoints)) and `REAUTH_REQUIRED` ([`POST /admin/reauth`](#post-adminreauth)). Others are listed with their endpoint.
 
 ```json
 { "success": false, "message": "Confirm your password to continue", "code": "REAUTH_REQUIRED" }
@@ -283,7 +283,7 @@ Signs the user in and sets the session cookies.
 | `429` | `Too many wrong codes. Try again in 15 minutes. …`, with `"code": "MFA_LOCKED"` and `Retry-After` | Five wrong codes in a row. No code is accepted until then, not even a right one. |
 | `503` | `"code": "MFA_UNAVAILABLE"` | The server can't check codes, because its `TOTP_ENCRYPTION_KEY` is missing or isn't the one the second factor was saved with. Nothing is used up. Accounts without a second factor aren't affected. |
 
-> **The second factor of an admin.** Admins sign in with a password and a six-digit code ([TOTP](GLOSSARY.md#sign-in-and-security), RFC 6238: a new one every 30 seconds, and one step early or late is accepted). It is set up only on the server ([DEPLOYMENT.md](DEPLOYMENT.md#the-second-factor-of-an-admin)): no endpoint sets up, shows or removes one. A wrong password gets the same `401` whether or not the account has one. Tries are counted per account in the database, so they are limited even when Redis is down, and sign-in and [`POST /admin/reauth`](#post-adminreauth) share the count. The code answers above don't use up any of the [counts of failed attempts](#rate-limits).
+> **The second factor of an admin.** Admins sign in with a password and a six-digit code ([TOTP](GLOSSARY.md#sign-in-and-security), RFC 6238: a new one every 30 seconds, and one step early or late is accepted). It is set up only on the server ([DEPLOYMENT.md](DEPLOYMENT.md#the-second-factor-of-an-admin)): no endpoint sets up, shows or removes one. A wrong password gets the same `401` whether or not the account has one. Tries are counted per account in the database, so they are limited even when Redis is down, and sign-in, [`POST /admin/reauth`](#post-adminreauth), [change email](#post-authchange-email) and [change password](#post-authchange-password) share the count. The code answers above don't use up any of the [counts of failed attempts](#rate-limits).
 
 > **New-device email.** When the browser signing in has no other live session on this account (judged by its user agent), the owner is emailed "New sign-in to your account", naming the browser and IP with a link to the device list. Signing in again on the same browser sends nothing. The user agent is a hint, not proof: a different device that sends the same one is treated as known, so no email goes out (see [known limitations](../README.md#known-limitations)).
 
@@ -441,12 +441,15 @@ Any other field (`email`, `role`, …) is refused with `400`, so a profile edit 
 |---|---|---|
 | `newEmail` | string | Required, valid email, not the current one. Trimmed and lowercased like sign-up. |
 | `password` | string | Required. Asked again, so a stolen session alone can't move the account to another inbox. |
+| `code` | string | Optional: the six digits an admin's authenticator app shows. Spaces are ignored. Leave it out until the API asks for it; for an account without a second factor it is ignored |
 
 **Response: `200`**
 
 ```json
 { "success": true, "message": "Check new@example.com for a link to confirm it", "data": null }
 ```
+
+> **An account with a [second factor](#post-authsign-in)** confirms the change with a code. A refused request doesn't change the email, sends no link and doesn't use the code up. Setting up or replacing the second factor cancels a change of email that is waiting.
 
 > **No enumeration.** If the new address already has an account, the response is the same; that address gets a "this email already has an account" notice instead of a link, and nothing changes. A new request replaces an earlier one, so only the latest link works. Links last **60 minutes**.
 
@@ -455,8 +458,12 @@ Any other field (`email`, `role`, …) is refused with `400`, so a profile edit 
 | Status | Message |
 |---|---|
 | `400` | `Invalid input fields: …` / `Password is incorrect` / `That is already your email` |
-| `429` | 5 requests in an hour |
+| `429` | 5 requests in an hour, counting the one that was asked for a code |
 | `401` | `Session has ended`: also when the password was reset or changed elsewhere while this request was being checked. Nothing is sent or changed. |
+| `403` | `Enter the six-digit code from your authenticator app`, with `"code": "MFA_REQUIRED"`: the password is right and this account has a second factor. Show a field for the code, then send everything again with `code`. It isn't a wrong code, so it takes none of the five tries |
+| `403` | `"code": "MFA_INVALID"`: a wrong or already used code. Each code works once, so wait for the app to show the next one |
+| `429` | `"code": "MFA_LOCKED"` with `Retry-After`: 5 wrong codes in a row, counted together with [sign-in](#post-authsign-in) and [`POST /admin/reauth`](#post-adminreauth) |
+| `503` | `"code": "MFA_UNAVAILABLE"`: the server can't check codes, as at [sign-in](#post-authsign-in) |
 | `401` / `403` | Same as [`GET /auth/me`](#get-authme) |
 
 ---
@@ -747,6 +754,7 @@ Sets a new password. `:token` comes from the `?token=` in the reset link. Afterw
 |---|---|---|
 | `currentPassword` | string | Required |
 | `newPassword` | string | Required, 6–72 characters, different from `currentPassword` |
+| `code` | string | Optional: the six digits an admin's authenticator app shows. Spaces are ignored. Leave it out until the API asks for it; for an account without a second factor it is ignored |
 
 **Response: `200`** (sets new cookies, and `known_browser` for the new password)
 
@@ -756,12 +764,19 @@ Sets a new password. `:token` comes from the `?token=` in the reset link. Afterw
 
 > **Other devices are signed out**, and this one stays signed in. **Every app is disconnected** (`appsDisconnected` says how many): each one asks for permission again at the next sign-in. A waiting change of email and an unused password reset link are cancelled.
 
+> **An account with a [second factor](#post-authsign-in)** confirms the change with a code, and the new session counts as started with that code. [Sudo mode](#post-adminreauth) ends with the change. A refused request changes nothing and signs nobody out. With codes locked, the [reset by email](#post-authforgot-password) still works.
+
 **Errors**
 
 | Status | Message |
 |---|---|
 | `400` | `Invalid input fields: …` / `Current password is incorrect` |
 | `401` | `Session has ended`: also when the password was reset or changed elsewhere while this request was being checked. Nothing is changed. |
+| `403` | `Enter the six-digit code from your authenticator app`, with `"code": "MFA_REQUIRED"`: the password is right and this account has a second factor. Show a field for the code, then send everything again with `code`. It isn't a wrong code, so it takes none of the five tries |
+| `403` | `"code": "MFA_INVALID"`: a wrong or already used code. Each code works once, so wait for the app to show the next one |
+| `429` | `"code": "MFA_LOCKED"` with `Retry-After`: 5 wrong codes in a row, counted together with [sign-in](#post-authsign-in) and [`POST /admin/reauth`](#post-adminreauth) |
+| `503` | `"code": "MFA_UNAVAILABLE"`: the server can't check codes, as at [sign-in](#post-authsign-in) |
+| `429` | 5 requests in 15 minutes, counting the one that was asked for a code. See [Rate limits](#rate-limits) |
 | `401` / `403` | Same as [`GET /auth/me`](#get-authme) |
 
 ---
@@ -1297,7 +1312,7 @@ The log is **append-only**: the database refuses to edit any event, and refuses 
 | `account_deleted` | `DELETE /auth/me` | the user → themselves | `email`, kept since the account is gone |
 | `admin_reauth` / `admin_reauth_failed` | `POST /admin/reauth`: password and code right / password wrong | the admin → themselves | |
 | `mfa_enrolled` | `manage-users mfa` on the server set up or replaced a second factor | none → the admin | `replaced`: whether there was one before; `sessionsEnded`: devices signed out |
-| `mfa_failed` | a wrong code after the right password. A right code used a second time records nothing | none at sign-in, the admin in sudo mode → the admin | `where`: `sign_in` or `sudo`; never the code |
+| `mfa_failed` | a wrong code after the right password. A right code used a second time records nothing | none at sign-in, otherwise the admin → the admin | `where`: `sign_in`, `sudo`, `email_change` or `password_change`; never the code |
 | `mfa_locked` | the fifth wrong code in a row; no code is accepted for 15 minutes, and the admin is emailed once | as `mfa_failed` | `where` |
 | `user_invited` | `POST /admin/users` | the admin → the new account | |
 | `user_deleted` | `DELETE /admin/users/:id`, or `manage-users delete` on the server | the admin (none from the server) → the account | `email`, kept since the account is gone |

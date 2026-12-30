@@ -74,7 +74,9 @@ export const resetPasswordPayloadModel = z.object({
 
 export const changePasswordPayloadModel = z.object({
   currentPassword: existingPasswordModel,
-  newPassword: newPasswordModel
+  newPassword: newPasswordModel,
+  // only for an account with a second factor, as at sign-in
+  code: totpCodeModel.optional()
 }).refine(data => data.currentPassword !== data.newPassword, {
   message: 'New password must be different from the current password',
   path: ['newPassword']
@@ -109,7 +111,9 @@ export const clientIdParamsModel = z.object({
 // the password again, like deleting: a stolen session alone mustn't be able to move the account to another inbox
 export const changeEmailPayloadModel = z.object({
   newEmail: emailModel,
-  password: existingPasswordModel
+  password: existingPasswordModel,
+  // only for an account with a second factor, as at sign-in
+  code: totpCodeModel.optional()
 })
 
 export const confirmEmailChangePayloadModel = z.object({

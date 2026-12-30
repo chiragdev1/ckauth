@@ -137,6 +137,29 @@ describe('a reset that lands after the password was compared', () => {
     assert.equal(mailsTo(user.email).some(({subject}) => /verify/i.test(subject)), false)
   })
 
+  for(const [what, path, body] of [
+    ['email', '/auth/change-email', (password: string) => ({newEmail: 'elsewhere@ckauth.test', password})],
+    ['password', '/auth/change-password', (password: string) => ({currentPassword: password, newPassword: 'another-secret-9'})],
+  ] as const) {
+    test(`refuses a change of ${what} with a right code, and leaves the code unused`, async () => {
+      const admin = await createAdmin()
+      const browser = await signIn(baseUrl, admin)
+      const code = await freshCode(admin)
+
+      afterCompare(() => reset(admin.id))
+      const response = await browser.post(path, {...body(admin.password), code})
+
+      assert.equal(response.status, 401)
+      assert.equal(response.body.message, 'Session has ended')
+      assert.deepEqual(response.setCookies, [])
+      assert.equal((await userById(admin.id)).pendingEmail, null)
+      assert.equal((await eventsNamed('password_changed')).length + (await eventsNamed('email_change_requested')).length, 0)
+      const [factor] = await db.select().from(userTotpTable).where(eq(userTotpTable.userId, admin.id))
+      assert.equal(factor!.lastUsedStep, 0, 'the code was used up')
+      assert.equal(factor!.failedAttempts, 0, 'the try was not given back')
+    })
+  }
+
   test('refuses a password change', async () => {
     const user = await createUser()
     const browser = await signIn(baseUrl, user)
@@ -236,6 +259,54 @@ describe('a reset that lands after the password was compared', () => {
     assert.equal(response.status, 404)
     assert.deepEqual(response.setCookies, [])
     assert.deepEqual(await sessionsOf(user.id), [])
+  })
+})
+
+describe('a change of email confirmed after the password was compared', () => {
+  async function confirmedMeanwhile(ask: (user: {email: string}) => string) {
+    const user = await createUser()
+    const browser = await signIn(baseUrl, user)
+    const link = await requestEmailChange(browser, 'first@ckauth.test', user.password)
+    const earlierMails = mailsTo(user.email).length
+
+    afterCompare(async () => {
+      assert.equal((await new Client(baseUrl).post(`/auth/confirm-email/${link}`)).status, 200)
+    })
+    const response = await browser.post('/auth/change-email', {newEmail: ask(user), password: user.password})
+    // the old address hears that it was replaced, and nothing after that
+    return {user, response, laterMails: mailsTo(user.email).slice(earlierMails)}
+  }
+
+  test('warns the address the account has now, not the one it had', async () => {
+    const {response, laterMails} = await confirmedMeanwhile(() => 'second@ckauth.test')
+
+    assert.equal(response.status, 200)
+    assert.equal(laterMails.length, 1)
+    assert.match(lastMailTo('first@ckauth.test').text, /change its email to second@ckauth\.test/)
+  })
+
+  test('compares the new address with the one the account has now', async () => {
+    const {response} = await confirmedMeanwhile(() => 'first@ckauth.test')
+
+    assert.equal(response.status, 400)
+    assert.equal(response.body.message, 'That is already your email')
+  })
+})
+
+describe('a change of email confirmed while a new password is being checked', () => {
+  test('the notice of the new password goes to the address the account has now', async () => {
+    const user = await createUser()
+    const browser = await signIn(baseUrl, user)
+    const link = await requestEmailChange(browser, 'first@ckauth.test', user.password)
+
+    afterCompare(async () => {
+      assert.equal((await new Client(baseUrl).post(`/auth/confirm-email/${link}`)).status, 200)
+    })
+    const response = await browser.post('/auth/change-password', {currentPassword: user.password, newPassword: 'another-secret-9'})
+
+    assert.equal(response.status, 200)
+    assert.match(lastMailTo('first@ckauth.test').subject, /password/i)
+    assert.equal(mailsTo(user.email).some(({subject}) => /password/i.test(subject)), false)
   })
 })
 

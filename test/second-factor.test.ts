@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, mock, test } from 'node:test'
+import bcrypt from 'bcrypt'
 import pg from 'pg'
 import { eq } from 'drizzle-orm'
 
@@ -13,10 +14,13 @@ import { loadTotpKey, resetTotpKeyForTests, sealTotpSecret } from '../src/app/au
 import { db } from '../src/db/index.js'
 import { auditEventsTable, sessionsTable, userTotpTable, usersTable } from '../src/db/schema.js'
 import { logger } from '../src/utils/logger.js'
-import { captureLogs, Client, codeFrom, createAdmin, createUser, freshCode, giveSecondFactor, lastMailTo, mailsTo, resetDatabase, sessionsOf, signIn, startApp, tokenFrom } from './helpers.js'
+import { captureLogs, Client, codeFrom, createAdmin, createUser, findUser, freshCode, giveSecondFactor, lastMailTo, mailsTo, resetDatabase, sessionsOf, signIn, signUp, startApp, tokenFrom } from './helpers.js'
+import { untilBlocked } from './oidc-app.js'
+import { outbox } from '../src/utils/mail.js'
 
-// a code from an authenticator app at an admin's sign-in, through the real api (docs/specs/06-admin-mfa.md; "row" is its
-// "Pass or fail" table). rows 5 and 13 are in second-factor-redis-down.test.ts, the set-up command in manage-users.test.ts
+// a code from an authenticator app at an admin's sign-in and when changing the email or password, through the real api
+// (docs/specs/06-admin-mfa.md; "row" is its "Pass or fail" table). rows 5 and 13 are in second-factor-redis-down.test.ts, the
+// set-up command in manage-users.test.ts
 
 const baseUrl = await startApp()
 
@@ -33,6 +37,34 @@ function wrongCode(secret: Buffer, nth = 0) {
   const right = new Set([-3, -2, -1, 0, 1, 2, 3].map((away) => codeFrom(secret, away)))
   const wrong = Array.from({length: 20}, (_, index) => String(111111 + index)).filter((code) => !right.has(code))
   return wrong[nth]!
+}
+
+// what enrolSecondFactor does, on a connection that hasn't committed yet
+async function whileEnrolling(userId: string, meanwhile: () => Promise<{status: number, body: any, setCookies: string[]}>) {
+  const other = new pg.Client({connectionString: process.env.DATABASE_URL})
+  await other.connect()
+  try {
+    await other.query('begin')
+    await other.query('select 1 from users where id = $1 for update', [userId])
+    await other.query('insert into user_totp (user_id, secret, last_used_step) values ($1, $2, 0)', [userId, sealTotpSecret(loadTotpKey()!, userId, createTotpSecret())])
+    const running = meanwhile()
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    await other.query('delete from sessions where user_id = $1', [userId])
+    await other.query('commit')
+    return await running
+  } finally {
+    await other.end()
+  }
+}
+
+const realKey = process.env.TOTP_ENCRYPTION_KEY!
+const useKey = (value: string | undefined) => {
+  if(value === undefined) {
+    delete process.env.TOTP_ENCRYPTION_KEY
+  } else {
+    process.env.TOTP_ENCRYPTION_KEY = value
+  }
+  resetTotpKeyForTests()
 }
 
 describe('signing in with a second factor', () => {
@@ -218,7 +250,8 @@ describe('five wrong codes', () => {
     assert.equal((await eventsNamed('mfa_locked')).length, 1)
     assert.equal(mailsTo(admin.email).length, 1)
     const mail = lastMailTo(admin.email)
-    assert.match(mail.subject, /wrong sign-in codes/)
+    assert.match(mail.subject, /wrong codes/)
+    assert.match(mail.text, /None of them was accepted/)
     assert.match(mail.text, /\/forgot-password/)
   })
 
@@ -332,7 +365,7 @@ describe('everything under /admin', () => {
   test('row 11: after a password change, /admin works on that device and nowhere else', async () => {
     const admin = await createAdmin()
     const [here, elsewhere] = [await signIn(baseUrl, admin), await signIn(baseUrl, admin)]
-    assert.equal((await here.post('/auth/change-password', {currentPassword: admin.password, newPassword: 'another-password'})).status, 200)
+    assert.equal((await here.post('/auth/change-password', {currentPassword: admin.password, newPassword: 'another-password', code: await freshCode(admin)})).status, 200)
 
     assert.equal((await here.get('/admin/stats')).status, 200)
     assert.equal((await elsewhere.get('/admin/stats')).status, 401)
@@ -397,15 +430,6 @@ describe('sudo mode', () => {
 })
 
 describe('TOTP_ENCRYPTION_KEY', () => {
-  const realKey = process.env.TOTP_ENCRYPTION_KEY!
-  const useKey = (value: string | undefined) => {
-    if(value === undefined) {
-      delete process.env.TOTP_ENCRYPTION_KEY
-    } else {
-      process.env.TOTP_ENCRYPTION_KEY = value
-    }
-    resetTotpKeyForTests()
-  }
   afterEach(() => useKey(realKey))
 
   test('rows 8 and 14: wrong, missing, short or malformed, the api starts, others sign in, and admins with a second factor can\'t', async () => {
@@ -437,24 +461,6 @@ describe('TOTP_ENCRYPTION_KEY', () => {
 })
 
 describe('setting it up while other things happen', () => {
-  // what enrolSecondFactor does, on a connection that hasn't committed yet
-  async function whileEnrolling(userId: string, meanwhile: () => Promise<{status: number, body: any, setCookies: string[]}>) {
-    const other = new pg.Client({connectionString: process.env.DATABASE_URL})
-    await other.connect()
-    try {
-      await other.query('begin')
-      await other.query('select 1 from users where id = $1 for update', [userId])
-      await other.query('insert into user_totp (user_id, secret, last_used_step) values ($1, $2, 0)', [userId, sealTotpSecret(loadTotpKey()!, userId, createTotpSecret())])
-      const running = meanwhile()
-      await new Promise((resolve) => setTimeout(resolve, 300))
-      await other.query('delete from sessions where user_id = $1', [userId])
-      await other.query('commit')
-      return await running
-    } finally {
-      await other.end()
-    }
-  }
-
   test('a sign-in that found no second factor a moment earlier gets no session', async () => {
     const admin = await createUser({role: 'admin'})
     const response = await whileEnrolling(admin.id, () => attempt(new Client(baseUrl), admin))
@@ -473,7 +479,7 @@ describe('setting it up while other things happen', () => {
       await other.query('begin')
       await other.query('select 1 from users where id = $1 for key share', [admin.id])
       await other.query("insert into sessions (user_id, refresh_token_hash, expires_at) values ($1, $2, now() + interval '1 day')", [admin.id, 'a'.repeat(64)])
-      const enrolling = enrolSecondFactor(loadTotpKey()!, admin.id, createTotpSecret(), stepAt(Date.now()))
+      const enrolling = enrolSecondFactor(loadTotpKey()!, admin.id, createTotpSecret(), stepAt(Date.now()), admin.email)
       await new Promise((resolve) => setTimeout(resolve, 300))
       await other.query('commit')
       assert.equal((await enrolling).sessionsEnded, 1)
@@ -491,6 +497,19 @@ describe('setting it up while other things happen', () => {
     assert.deepEqual(await sessionsOf(admin.id), [])
   })
 
+  // startSession refuses by itself, whoever calls it
+  test('confirming the email gives an account with a second factor no session', async () => {
+    const token = await signUp(baseUrl, 'unconfirmed@ckauth.test', 'secret123')
+    const user = (await findUser('unconfirmed@ckauth.test'))!
+    await giveSecondFactor(user.id)
+    const response = await new Client(baseUrl).post(`/auth/verify-email/${token}`, {password: 'secret123'})
+
+    assert.equal(response.status, 403)
+    assert.equal(response.body.code, 'MFA_REQUIRED')
+    assert.deepEqual(response.setCookies, [])
+    assert.deepEqual(await sessionsOf(user.id), [])
+  })
+
   test('a code checked against a secret that is then replaced is refused', async () => {
     const admin = await createAdmin()
     const code = await freshCode(admin)
@@ -498,7 +517,7 @@ describe('setting it up while other things happen', () => {
     // the replacement lands between the check and the sign-in's own transaction, the first one of that request
     const swapped = mock.method(db, 'transaction', async (work: Parameters<typeof transaction>[0]) => {
       swapped.mock.restore()
-      await enrolSecondFactor(loadTotpKey()!, admin.id, createTotpSecret(), stepAt(Date.now()) - 5)
+      await enrolSecondFactor(loadTotpKey()!, admin.id, createTotpSecret(), stepAt(Date.now()) - 5, admin.email)
       return transaction(work)
     })
     const response = await attempt(new Client(baseUrl), admin, code)
@@ -517,5 +536,255 @@ describe('setting it up while other things happen', () => {
     broken.mock.restore()
     assert.equal((await factorOf(admin.id))?.failedAttempts, 0)
     assert.equal((await attempt(new Client(baseUrl), admin, code)).status, 200)
+  })
+})
+
+describe('changing the email or password', () => {
+  const NEW_PASSWORD = 'another-password'
+  // each change: its route, what the activity log calls the place a code was typed, and a body that would do it
+  const changes = [
+    {path: '/auth/change-email', where: 'email_change', body: (password: string) => ({newEmail: 'moved@ckauth.test', password})},
+    {path: '/auth/change-password', where: 'password_change', body: (password: string) => ({currentPassword: password, newPassword: NEW_PASSWORD})},
+  ]
+  const [emailChange, passwordChange] = changes as [typeof changes[number], typeof changes[number]]
+
+  const send = (client: Client, change: typeof emailChange, {password}: {password: string}, code?: string) => client.post(change.path, {...change.body(password), ...(code !== undefined && {code})})
+  const userRow = async (id: string) => (await db.select().from(usersTable).where(eq(usersTable.id, id)))[0]!
+  const reauth = (client: Client, password: string, code: string) => client.post('/admin/reauth', {password, code})
+  const canWrite = async (client: Client) => (await client.delete('/admin/users/00000000-0000-4000-8000-000000000000')).status === 404
+
+  // everything a refused change must leave alone
+  const stateOf = async (userId: string) => ({
+    user: await userRow(userId),
+    sessions: await sessionsOf(userId),
+    events: await db.select().from(auditEventsTable),
+    mails: outbox.length,
+    factor: await factorOf(userId),
+  })
+
+  // signed in here and on one other device
+  async function signedIn() {
+    const admin = await createAdmin()
+    const [here] = [await signIn(baseUrl, admin), await signIn(baseUrl, admin)]
+    return {admin, here}
+  }
+
+  test('without a code nothing changes, nothing is counted and no cookie is set', async () => {
+    for(const change of changes) {
+      const {admin, here} = await signedIn()
+      const before = await stateOf(admin.id)
+      const response = await send(here, change, admin)
+
+      assert.equal(response.status, 403, change.path)
+      assert.equal(response.body.code, 'MFA_REQUIRED')
+      assert.deepEqual(response.setCookies, [])
+      assert.deepEqual(await stateOf(admin.id), before, change.path)
+    }
+  })
+
+  test('a wrong code takes a try and is recorded against the person who typed it, and a malformed one takes none', async () => {
+    for(const change of changes) {
+      const {admin, here} = await signedIn()
+      const before = await stateOf(admin.id)
+
+      const malformed = await send(here, change, admin, '12345')
+      assert.equal(malformed.status, 400, change.path)
+      assert.match(malformed.body.message, /^Invalid input fields: code: /)
+      assert.deepEqual(await stateOf(admin.id), before)
+
+      const response = await send(here, change, admin, wrongCode(admin.secret))
+      assert.equal(response.status, 403)
+      assert.equal(response.body.code, 'MFA_INVALID')
+      assert.deepEqual(response.setCookies, [])
+      assert.equal((await factorOf(admin.id))?.failedAttempts, 1)
+      assert.deepEqual(await userRow(admin.id), before.user)
+      assert.deepEqual(await sessionsOf(admin.id), before.sessions)
+      assert.equal(outbox.length, before.mails)
+      const recorded = (await db.select().from(auditEventsTable)).filter(({id}) => !before.events.some((event) => event.id === id))
+      assert.deepEqual(recorded.map(({action, actorId, targetId, details}) => ({action, actorId, targetId, details})), [{action: 'mfa_failed', actorId: admin.id, targetId: admin.id, details: {where: change.where}}])
+    }
+  })
+
+  test('a code already used is refused, and costs no try', async () => {
+    for(const change of changes) {
+      const {admin, here} = await signedIn()
+      const code = codeFrom(admin.secret)
+      await db.update(userTotpTable).set({lastUsedStep: stepAt(Date.now())}).where(eq(userTotpTable.userId, admin.id))
+      const before = await stateOf(admin.id)
+      const response = await send(here, change, admin, code)
+
+      assert.equal(response.body.code, 'MFA_INVALID', change.path)
+      assert.deepEqual(await stateOf(admin.id), before, change.path)
+    }
+  })
+
+  test('the right code makes the change, and is used up by it', async () => {
+    for(const change of changes) {
+      const {admin, here} = await signedIn()
+      const code = await freshCode(admin)
+      assert.equal((await send(here, change, admin, code)).status, 200, change.path)
+
+      const factor = await factorOf(admin.id)
+      assert.ok(factor!.lastUsedStep > 0, 'the code was not used up')
+      assert.equal(factor!.failedAttempts, 0)
+      const password = change === passwordChange ? NEW_PASSWORD : admin.password
+      assert.equal((await reauth(here, password, code)).body.code, 'MFA_INVALID')
+    }
+    assert.equal((await eventsNamed('password_changed')).length, 1)
+    assert.equal((await eventsNamed('email_change_requested')).length, 1)
+  })
+
+  test('a wrong password answers as at any account, and uses neither the code nor a try', async () => {
+    const user = await createUser()
+    const browser = await signIn(baseUrl, user)
+    for(const change of changes) {
+      const {admin, here} = await signedIn()
+      // taken before the snapshot: asking for one forgets which codes were used, which the snapshot would see
+      const code = await freshCode(admin)
+      const before = await stateOf(admin.id)
+      const wrong = {password: 'not-the-password'}
+      const [ordinary, response] = [await send(browser, change, wrong), await send(here, change, wrong, code)]
+
+      assert.equal(response.status, 400, change.path)
+      assert.deepEqual(response.body, ordinary.body)
+      assert.deepEqual(response.setCookies, [])
+      assert.deepEqual(await stateOf(admin.id), before)
+    }
+  })
+
+  test('the five tries are the ones sign-in and sudo mode use: once gone, the right code is refused everywhere', async () => {
+    const {admin, here} = await signedIn()
+    const mails = mailsTo(admin.email).length
+    const answers = [
+      await send(here, emailChange, admin, wrongCode(admin.secret, 0)),
+      await send(here, passwordChange, admin, wrongCode(admin.secret, 1)),
+      await reauth(here, admin.password, wrongCode(admin.secret, 2)),
+      await send(here, emailChange, admin, wrongCode(admin.secret, 3)),
+      await send(here, passwordChange, admin, wrongCode(admin.secret, 4)),
+    ]
+    assert.deepEqual(answers.map(({body}) => body.code), [...Array(4).fill('MFA_INVALID'), 'MFA_LOCKED'])
+
+    for(const change of changes) {
+      const response = await send(here, change, admin, await freshCode(admin))
+      assert.equal(response.status, 429, change.path)
+      assert.equal(response.body.code, 'MFA_LOCKED')
+      assert.ok(Number(response.headers.get('retry-after')) > 890)
+    }
+    assert.equal((await reauth(here, admin.password, await freshCode(admin))).body.code, 'MFA_LOCKED')
+    assert.equal((await userRow(admin.id)).pendingEmail, null)
+    assert.equal(mailsTo(admin.email).length, mails + 1)
+    assert.equal((await eventsNamed('mfa_locked'))[0]?.details?.where, 'password_change')
+    assert.deepEqual((await eventsNamed('mfa_failed')).map(({details}) => details?.where).sort(), ['email_change', 'email_change', 'password_change', 'password_change', 'sudo'])
+  })
+
+  test('a change refused after a right code uses nothing up', async () => {
+    const {admin, here} = await signedIn()
+    const code = await freshCode(admin)
+    const refused = await here.post('/auth/change-email', {newEmail: admin.email, password: admin.password, code})
+
+    assert.equal(refused.status, 400)
+    assert.equal(refused.body.message, 'That is already your email')
+    const factor = await factorOf(admin.id)
+    assert.equal(factor?.lastUsedStep, 0, 'the code was used up')
+    assert.equal(factor?.failedAttempts, 0, 'the try was not given back')
+    assert.equal((await send(here, emailChange, admin, code)).status, 200)
+  })
+
+  test('a new password that can\'t be hashed costs neither the code nor a try', async () => {
+    const {admin, here} = await signedIn()
+    const code = await freshCode(admin)
+    const before = await stateOf(admin.id)
+    const broken = mock.method(bcrypt, 'hash', async () => { throw new Error('no memory left') })
+    try {
+      assert.equal((await send(here, passwordChange, admin, code)).status, 500)
+    } finally {
+      broken.mock.restore()
+    }
+    assert.deepEqual(await stateOf(admin.id), before)
+  })
+
+  test('two requests at once with one code: exactly one makes the change', async () => {
+    for(const change of changes) {
+      const {admin, here} = await signedIn()
+      const code = await freshCode(admin)
+      const answers = await Promise.all([send(here.clone(), change, admin, code), send(here.clone(), change, admin, code)])
+
+      assert.equal(answers.filter(({status}) => status === 200).length, 1, `${change.path}: ${answers.map(({status}) => status)}`)
+      assert.ok(answers.every(({status}) => status < 500))
+      assert.equal((await factorOf(admin.id))?.failedAttempts, 0)
+    }
+  })
+
+  // held from outside until both wait for the account, so they really meet inside it: a lock taken weakly first and raised
+  // for the write would deadlock here
+  test('two changes waiting for the account at once both get an answer', async () => {
+    for(const [change, expected] of [[emailChange, [200, 200]], [passwordChange, [200, 401]]] as const) {
+      const user = await createUser()
+      const browser = await signIn(baseUrl, user)
+      let running: ReturnType<typeof send>[] = []
+      await db.transaction(async (tx) => {
+        await tx.select().from(usersTable).where(eq(usersTable.id, user.id)).for('update')
+        running = [send(browser.clone(), change, user), send(browser.clone(), change, user)]
+        await untilBlocked(2)
+      })
+
+      const answers = await Promise.all(running)
+      assert.deepEqual(answers.map(({status}) => status).sort(), expected, change.path)
+    }
+  })
+
+  test('a second factor set up while the change was being checked stops the change of email', async () => {
+    const admin = await createUser({role: 'admin'})
+    const client = await signIn(baseUrl, admin)
+    const response = await whileEnrolling(admin.id, () => send(client, emailChange, admin))
+
+    assert.equal(response.status, 403)
+    assert.equal(response.body.code, 'MFA_REQUIRED')
+    assert.equal((await userRow(admin.id)).pendingEmail, null)
+    assert.equal((await eventsNamed('email_change_requested')).length, 0)
+  })
+
+  test('the session after a password change is marked with the code just typed, and sudo mode has ended', async () => {
+    const {admin, here} = await signedIn()
+    const signedInAt = new Date(Date.now() - 60 * 60 * 1000)
+    await db.update(sessionsTable).set({mfaVerifiedAt: signedInAt}).where(eq(sessionsTable.userId, admin.id))
+    assert.equal((await reauth(here, admin.password, await freshCode(admin))).status, 200)
+    assert.equal(await canWrite(here), true)
+
+    assert.equal((await send(here, passwordChange, admin, await freshCode(admin))).status, 200)
+
+    const [session] = await sessionsOf(admin.id)
+    assert.ok(Date.now() - session!.mfaVerifiedAt!.getTime() < 60_000, 'not marked with the new code')
+    assert.equal((await here.get('/admin/stats')).status, 200)
+    assert.equal(await canWrite(here), false)
+  })
+
+  test('an account without a second factor changes both without a code, and one it sends is ignored', async () => {
+    for(const change of changes) {
+      const user = await createUser()
+      const browser = await signIn(baseUrl, user)
+      assert.equal((await send(browser, change, user, '123456')).status, 200, change.path)
+      assert.equal((await sessionsOf(user.id))[0]?.mfaVerifiedAt, null)
+    }
+  })
+
+  test('codes that can\'t be checked answer 503, and nothing changes', async () => {
+    const {admin, here} = await signedIn()
+    const code = await freshCode(admin)
+    const before = await stateOf(admin.id)
+    useKey(randomBytes(32).toString('hex'))
+    const log = captureLogs(logger)
+    try {
+      for(const change of changes) {
+        const response = await send(here, change, admin, code)
+        assert.equal(response.status, 503, change.path)
+        assert.equal(response.body.code, 'MFA_UNAVAILABLE')
+        assert.deepEqual(response.setCookies, [])
+      }
+    } finally {
+      log.restore()
+      useKey(realKey)
+    }
+    assert.deepEqual(await stateOf(admin.id), before)
   })
 })

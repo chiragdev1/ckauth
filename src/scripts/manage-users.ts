@@ -9,7 +9,8 @@
 //   delete <email>              delete a user and their avatar (no email is sent, unlike a delete from /admin)
 //   admins                      list every admin, and whether each has a second factor
 //   mfa <email>                 set up an admin's second factor, or replace it (a lost phone). it asks for a code, so in
-//                               production run it with docker exec -it. signs the admin out everywhere
+//                               production run it with docker exec -it. signs the admin out everywhere and cancels a
+//                               change of email that is waiting
 import { once } from 'node:events'
 import { createInterface } from 'node:readline/promises'
 import { eq } from 'drizzle-orm'
@@ -128,7 +129,7 @@ Nothing is saved until a code from the app works. Clear this terminal afterwards
 `)
 
   const step = await askForCode(secret)
-  const {replaced, sessionsEnded} = await enrolSecondFactor(key, user.id, secret, step)
+  const {replaced, sessionsEnded} = await enrolSecondFactor(key, user.id, secret, step, user.email)
   console.log(`second factor ${replaced ? 'replaced' : 'set up'} for ${email}. ${sessionsEnded} signed-in device(s) were signed out`)
   console.log('sign in again with the password and the next code the app shows: the one just typed is used up')
 
