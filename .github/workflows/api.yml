@@ -34,7 +34,7 @@ jobs:
   check:
     if: ${{ !inputs.tag }}
     runs-on: ubuntu-latest
-    # a throwaway postgres for the tests, reached on localhost; the suite creates and migrates its own database in it
+    # a throwaway postgres and redis for the tests, reached on localhost; the suite creates and migrates its own database
     services:
       postgres:
         image: postgres:17
@@ -44,6 +44,14 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
