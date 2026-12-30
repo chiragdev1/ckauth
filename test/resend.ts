@@ -56,7 +56,7 @@ function answer(options: RequestInit): Promise<Response> {
 export function useFakeResend() {
   process.env.MAIL_TRANSPORT = 'resend'
   mock.method(globalThis, 'fetch', (url: string | URL | Request, options: RequestInit = {}) =>
-    String(url).startsWith('https://api.resend.com') ? answer(options) : realFetch(url, options))
+    new URL(url instanceof Request ? url.url : url).origin === 'https://api.resend.com' ? answer(options) : realFetch(url, options))
   // outside production the client prints every error
   mock.method(console, 'error', () => {})
 }

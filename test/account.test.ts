@@ -236,7 +236,7 @@ describe('changing email', () => {
     assert.equal(confirmed.status, 200)
     assert.equal((await findUser('new@ckauth.test'))?.pendingEmail, null)
     assert.equal(await findUser('old@ckauth.test'), undefined)
-    assert.match(lastMailTo('old@ckauth.test').text, /now new@ckauth\.test/)
+    assert.match(lastMailTo('old@ckauth.test').text, /was changed to new@ckauth\.test/)
     assert.equal((await client.get('/auth/me')).body.data.email, 'new@ckauth.test')
 
     assert.equal((await new Client(baseUrl).post(`/auth/confirm-email/${token}`)).status, 404)
