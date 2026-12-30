@@ -4,7 +4,7 @@ import * as jose from 'jose'
 import { ApiError } from '../../utils/api-error.js'
 import { oidcScopes } from '../oidc/constants.js'
 import { oidcIssuer } from '../oidc/controller.js'
-import { OIDC_SIGNING_ALG, ownKeyForKid } from '../oidc/keys.js'
+import { ACCESS_TOKEN_ALG, ownKeyForKid } from '../oidc/keys.js'
 import type { OidcScope } from './authorize-params.js'
 import { uuidFormat } from './grant.js'
 import { ACCESS_TOKEN_LIFETIME_SECONDS } from './issue-tokens.js'
@@ -74,7 +74,8 @@ function presentedToken(req: Request) {
 }
 
 // verifies the access token and sets res.locals.oauthClient (for the per-app rate limit, as at /token) and
-// res.locals.accessToken. rule 14: es256 only, the key named by our kid only (never a key the token points at: jose never
+// res.locals.accessToken. rule 14: es256 only, so nothing signed with the rsa key is ever an access token whatever its typ
+// says; the key named by our kid only (never a key the token points at: jose never
 // follows jku, x5u or jwk), typ at+jwt so an id token can't pass, and aud = the issuer so a token meant for another
 // api can't either. no clock tolerance: ckauth both signs and checks, on one clock
 export async function authenticateAccessToken(req: Request, res: Response, next: NextFunction) {
@@ -85,7 +86,7 @@ export async function authenticateAccessToken(req: Request, res: Response, next:
   let payload: jose.JWTPayload
   try {
     ({payload} = await jose.jwtVerify(token, keyForKid, {
-      algorithms: [OIDC_SIGNING_ALG],
+      algorithms: [ACCESS_TOKEN_ALG],
       typ: 'at+jwt',
       issuer,
       audience: issuer,

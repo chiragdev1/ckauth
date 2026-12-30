@@ -105,6 +105,7 @@ describe('a server started with a secret setting that is wrong', () => {
   const MARK = 'hunter2secretvalue'
   const withPassword = (scheme: string, rest: string) => `${scheme}://ckauth:${MARK}@${rest}`
   const key = generateKeyPairSync('ec', {namedCurve: 'P-256'}).privateKey.export({type: 'pkcs8', format: 'pem'}) as string
+  const rsaKey = generateKeyPairSync('rsa', {modulusLength: 2048}).privateKey.export({type: 'pkcs8', format: 'pem'}) as string
   const privateJwk = JSON.stringify([{kty: 'EC', crv: 'P-256', x: 'x', y: 'y', d: MARK}])
   const settings: [setting: string, how: string, value: string][] = [
     ['DATABASE_URL', 'a password postgres refuses', withPassword('postgres', '127.0.0.1:1/ckauth')],
@@ -114,6 +115,8 @@ describe('a server started with a secret setting that is wrong', () => {
     ['REDIS_URL', 'the wrong kind of address', withPassword('https', 'redis.example')],
     ['OIDC_SIGNING_KEY', 'not a key', MARK],
     ['OIDC_SIGNING_KEY', 'cut short', key.slice(0, 120) + MARK],
+    ['OIDC_RSA_SIGNING_KEY', 'not a key', MARK],
+    ['OIDC_RSA_SIGNING_KEY', 'cut short', rsaKey.slice(0, 120) + MARK],
     ['OIDC_EXTRA_PUBLIC_KEYS', 'not json', `{"d": "${MARK}"`],
     ['OIDC_EXTRA_PUBLIC_KEYS', 'a private key', privateJwk],
     ['TOTP_ENCRYPTION_KEY', 'not a key', MARK],
@@ -124,7 +127,7 @@ describe('a server started with a secret setting that is wrong', () => {
     ['IMAGEKIT_PRIVATE_KEY', 'not a key', MARK],
   ]
   const good = {
-    ACCESS_TOKEN_SECRET_KEY: `${MARK}-access`, REFRESH_TOKEN_SECRET_KEY: `${MARK}-refresh`, TOTP_ENCRYPTION_KEY: randomBytes(32).toString('hex'), OIDC_SIGNING_KEY: key, OIDC_EXTRA_PUBLIC_KEYS: '',
+    ACCESS_TOKEN_SECRET_KEY: `${MARK}-access`, REFRESH_TOKEN_SECRET_KEY: `${MARK}-refresh`, TOTP_ENCRYPTION_KEY: randomBytes(32).toString('hex'), OIDC_SIGNING_KEY: key, OIDC_RSA_SIGNING_KEY: rsaKey, OIDC_EXTRA_PUBLIC_KEYS: '',
   }
 
   // the whole program, as docker starts it: what it writes before its logger exists counts as well
@@ -150,7 +153,7 @@ describe('a server started with a secret setting that is wrong', () => {
       await Promise.all(settings.slice(index, index + 3).map(async ([setting, how, value]) => {
         const output = await start({[setting]: value})
         assert.ok(output.length > 0, `${setting}, ${how}: it said nothing at all`)
-        const secrets = [MARK, good.TOTP_ENCRYPTION_KEY, ...key.split('\n').slice(1, -2)]
+        const secrets = [MARK, good.TOTP_ENCRYPTION_KEY, ...key.split('\n').slice(1, -2), ...rsaKey.split('\n').slice(1, -2)]
         assert.ok(!secrets.some((secret) => output.includes(secret)), `${setting}, ${how}: the value is in its output:\n${output.replaceAll(MARK, '<the value>').slice(0, 1500)}`)
         assert.deepEqual(findSecrets(output), [], `${setting}, ${how}`)
       }))

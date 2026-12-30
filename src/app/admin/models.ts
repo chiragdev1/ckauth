@@ -3,7 +3,7 @@ import { emailModel, existingPasswordModel, firstNameModel, lastNameModel, totpC
 import { availableAuditActions } from '../auth/utils/constants.js'
 import { addressIssues, MAX_ADDRESSES } from '../oauth/app-addresses.js'
 import { uuidFormat } from '../oauth/grant.js'
-import { oauthClientTypes, oidcScopes } from '../oidc/constants.js'
+import { idTokenAlgs, oauthClientTypes, oidcScopes } from '../oidc/constants.js'
 
 // query strings are always text, so coerce the numbers; limit is capped so one request can't read the whole table
 const pageQueryModel = z.object({
@@ -66,6 +66,9 @@ export const registerAppPayloadModel = z.object({
   redirectUris: redirectUrisModel,
   postLogoutRedirectUris: addressListModel.default([]),
   scopes: scopesModel,
+  // rs256 unless the admin picks es256: it's what a library expects when nobody sets anything (docs/specs/09-rs256.md).
+  // the column's own default is es256, so the insert always names this
+  idTokenAlg: z.enum(idTokenAlgs).default('RS256'),
   // the answer to HOST_IN_USE
   sharesHost: z.boolean().default(false),
 }).strict()
@@ -77,6 +80,7 @@ export const updateAppPayloadModel = z.object({
   redirectUris: redirectUrisModel.optional(),
   postLogoutRedirectUris: addressListModel.optional(),
   scopes: scopesModel.optional(),
+  idTokenAlg: z.enum(idTokenAlgs).optional(),
 }).strict()
 
 export const renewSecretPayloadModel = z.object({

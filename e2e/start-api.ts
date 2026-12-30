@@ -29,9 +29,10 @@ process.env.REFRESH_TOKEN_SECRET_KEY = 'e2e-refresh-secret'
 process.env.ACCESS_TOKEN_EXPIRY = '15m'
 process.env.REFRESH_TOKEN_EXPIRY = '1d'
 
-// sign in with ckauth (behind its kill switch in production), with a throwaway signing key for this run
+// sign in with ckauth (behind its kill switch in production), with throwaway signing keys for this run
 process.env.OIDC_ENABLED = 'true'
 process.env.OIDC_SIGNING_KEY = generateKeyPairSync('ec', {namedCurve: 'P-256'}).privateKey.export({type: 'pkcs8', format: 'pem'}) as string
+process.env.OIDC_RSA_SIGNING_KEY = generateKeyPairSync('rsa', {modulusLength: 2048}).privateKey.export({type: 'pkcs8', format: 'pem'}) as string
 
 // the same for the tests, which run manage-users themselves (admin-code.spec.ts)
 process.env.TOTP_ENCRYPTION_KEY = E2E_TOTP_KEY

@@ -1,6 +1,6 @@
 import type {Request, Response} from 'express'
-import { getPublishedJwks, OIDC_SIGNING_ALG } from './keys.js'
-import { oidcScopes } from './constants.js'
+import { getPublishedJwks } from './keys.js'
+import { idTokenAlgs, oidcScopes } from './constants.js'
 import { getFrontendUrl } from '../auth/utils/constants.js'
 
 // the issuer is the site's own origin (https://ckauth.chiragdev.com in production): clients compare the id token's
@@ -35,7 +35,8 @@ export class OidcController {
       code_challenge_methods_supported: ['S256'],
       // a different sub for each app's sector, never one shared id (docs/OIDC.md, pairwise sub)
       subject_types_supported: ['pairwise'],
-      id_token_signing_alg_values_supported: [OIDC_SIGNING_ALG],
+      // each app is set to one of these, rs256 unless an admin picked another (docs/specs/09-rs256.md)
+      id_token_signing_alg_values_supported: idTokenAlgs,
       // confidential clients send their secret in the Authorization header; public clients send none and rely on pkce.
       // client_secret_post is left out: one way per client type means one code path to get right
       token_endpoint_auth_methods_supported: ['client_secret_basic', 'none'],

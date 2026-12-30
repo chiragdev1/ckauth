@@ -6,8 +6,9 @@ import { oauthRefreshTokensTable } from '../../db/schema.js'
 import { insertedRow } from '../../utils/inserted-row.js'
 import { createTempToken } from '../auth/utils/tokens.js'
 import type { Executor } from '../auth/utils/sessions.js'
+import type { IdTokenAlg } from '../oidc/constants.js'
 import { oidcIssuer } from '../oidc/controller.js'
-import { OIDC_SIGNING_ALG, type SigningKey } from '../oidc/keys.js'
+import { ACCESS_TOKEN_ALG, type SigningKeys } from '../oidc/keys.js'
 import type { OidcScope } from './authorize-params.js'
 
 // docs/OIDC.md, "Tokens and their fields". the id token is read once, at sign-in; the access token is a bearer token,
@@ -46,40 +47,39 @@ export function scopeClaims(scopes: readonly OidcScope[], user: TokenUser) {
   }
 }
 
-// the id token (oidc core 2) and the access token (rfc 9068), both es256 with the key's kid. their typ headers differ
-// (JWT and at+jwt), and so do their audiences (the app, and ckauth itself, the only api that reads them today: docs/OIDC.md,
-// "Open decisions"), so neither can pass as the other (rule 14)
-export async function signTokens(key: SigningKey, grant: SignedGrant) {
+// the id token (oidc core 2) and the access token (rfc 9068), each with its key's kid. the id token is signed with the
+// app's own algorithm (idTokenAlg, from the app that just proved itself); the access token always with es256. their typ
+// headers differ (JWT and at+jwt), and so do their audiences (the app, and ckauth itself, the only api that reads them
+// today: docs/OIDC.md, "Open decisions"), so neither can pass as the other (rule 14)
+export async function signTokens(keys: SigningKeys, idTokenAlg: IdTokenAlg, grant: SignedGrant) {
   const issuer = oidcIssuer()
   const now = Math.floor(Date.now() / 1000)
+  // the header and the key always name the same algorithm
+  const sign = (token: jose.SignJWT, alg: IdTokenAlg, typ: 'JWT' | 'at+jwt') => token.setProtectedHeader({alg, kid: keys[alg].kid, typ}).sign(keys[alg].privateKey)
 
-  const idToken = await new jose.SignJWT({
+  const idToken = new jose.SignJWT({
     auth_time: unixSeconds(grant.authTime),
     ...(grant.nonce !== null ? {nonce: grant.nonce} : {}),
     ...scopeClaims(grant.scopes, grant.user),
   })
-    .setProtectedHeader({alg: OIDC_SIGNING_ALG, kid: key.kid, typ: 'JWT'})
     .setIssuer(issuer)
     .setSubject(grant.subject)
     .setAudience(grant.clientId)
     .setIssuedAt(now)
     .setExpirationTime(now + ID_TOKEN_LIFETIME_SECONDS)
-    .sign(key.privateKey)
 
   // no profile data in it: it says who and what for, and /userinfo answers the rest from the database (rule 19). gid names
   // the consent behind it, so /userinfo can tell that consent from one withdrawn and given again: an opaque random id,
   // which tells the app nothing it doesn't know already (that this person allowed it)
-  const accessToken = await new jose.SignJWT({client_id: grant.clientId, scope: grant.scopes.join(' '), gid: grant.grantId})
-    .setProtectedHeader({alg: OIDC_SIGNING_ALG, kid: key.kid, typ: 'at+jwt'})
+  const accessToken = new jose.SignJWT({client_id: grant.clientId, scope: grant.scopes.join(' '), gid: grant.grantId})
     .setIssuer(issuer)
     .setSubject(grant.subject)
     .setAudience(issuer)
     .setIssuedAt(now)
     .setExpirationTime(now + ACCESS_TOKEN_LIFETIME_SECONDS)
     .setJti(crypto.randomUUID())
-    .sign(key.privateKey)
 
-  return {idToken, accessToken}
+  return {idToken: await sign(idToken, idTokenAlg, 'JWT'), accessToken: await sign(accessToken, ACCESS_TOKEN_ALG, 'at+jwt')}
 }
 
 type RefreshGrant = {

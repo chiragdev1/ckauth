@@ -20,6 +20,8 @@ All under `/admin`, so only admins who signed in with a code. Every write also n
 | `POST /admin/apps/:id/secret` | New secret. The old one keeps working for `0`, `24` (default) or `168` hours |
 | `POST /admin/apps/:id/disable`, `…/enable` | The off switch, and back |
 
+> **Replaced by [spec 09](09-rs256.md)** (29 Dec 2026): registering and changing an app also take `idTokenAlg`, how its ID tokens are signed.
+
 ## Behaviour
 
 ### What an admin may enter

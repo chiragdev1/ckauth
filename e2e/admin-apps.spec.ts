@@ -207,6 +207,44 @@ test('a lost answer: the page says to renew, warns about the older secret, and a
   expect(await sidewaysScroll(page)).toBe(0)
 })
 
+test('spec 09, row 15: how ID tokens are signed is chosen, saved and seen on the card', async ({page, verifiedUser}) => {
+  const host = newHost()
+  const {confirm} = await adminOnApps(page, verifiedUser)
+  await fillForm(page, host, `https://${host}/cb`)
+  const choices = page.getByRole('group', {name: 'How its ID tokens are signed'})
+  const rs256 = choices.getByRole('radio', {name: /^RS256/})
+  const es256 = choices.getByRole('radio', {name: /^ES256/})
+  await expect(rs256).toBeChecked()
+  await es256.check()
+  await register(page).click()
+  await confirm()
+  await page.getByRole('dialog').getByRole('button', {name: 'Done'}).click()
+  await page.getByRole('button', {name: 'Close without copying'}).click()
+
+  const mine = card(page, host)
+  const stored = () => query('select id_token_alg from oauth_clients where sector = $1', [host])
+  await expect(mine.getByText('Signed with ES256', {exact: true})).toBeVisible()
+  expect(await stored()).toEqual([{id_token_alg: 'ES256'}])
+
+  // the form opens on what the app has, not on the default
+  await mine.getByRole('button', {name: /^Edit/}).click()
+  await expect(es256).toBeChecked()
+  await rs256.check()
+  await mine.getByRole('button', {name: 'Save'}).click()
+  await expect(mine.getByText('Signed with RS256', {exact: true})).toBeVisible()
+  await expect(mine.getByRole('button', {name: 'Save'})).toHaveCount(0)
+  expect(await stored()).toEqual([{id_token_alg: 'RS256'}])
+
+  await page.reload()
+  await expect(mine.getByText('Signed with RS256', {exact: true})).toBeVisible()
+  await mine.getByRole('button', {name: /^Edit/}).click()
+  await expect(rs256).toBeChecked()
+
+  // and the log says what it was and what it is
+  await page.goto('/admin')
+  await expect(page.getByText(`changed the app ${host} (ID tokens now signed with RS256, was ES256)`)).toBeVisible()
+})
+
 test('only admins see the page', async ({page, verifiedUser}) => {
   await page.goto('/sign-in')
   await page.getByLabel('Email').fill(verifiedUser.email)

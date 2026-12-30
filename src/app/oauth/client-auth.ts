@@ -5,11 +5,12 @@ import { and, eq, sql } from 'drizzle-orm'
 import { db } from '../../db/index.js'
 import { oauthClientsTable } from '../../db/schema.js'
 import { hashToken } from '../auth/utils/tokens.js'
+import type { IdTokenAlg } from '../oidc/constants.js'
 import { uuidFormat } from './grant.js'
 import { formParam, TokenError } from './token-errors.js'
 
 // the app calling /token, once it has proved who it is. set on res.locals for the per-app rate limit and the handler
-export type AuthenticatedClient = {id: string, type: 'confidential' | 'public', sector: string, allowedOrigins: string[]}
+export type AuthenticatedClient = {id: string, type: 'confidential' | 'public', sector: string, allowedOrigins: string[], idTokenAlg: IdTokenAlg}
 
 export function clientOf(res: Response): AuthenticatedClient {
   return res.locals.oauthClient as AuthenticatedClient
@@ -84,6 +85,7 @@ export async function authenticateClient(req: Request, res: Response, next: Next
       type: oauthClientsTable.type,
       sector: oauthClientsTable.sector,
       allowedOrigins: oauthClientsTable.allowedOrigins,
+      idTokenAlg: oauthClientsTable.idTokenAlg,
       secretHash: oauthClientsTable.secretHash,
       // the old secret of a rotation counts only until its end date, by the database clock (rule 8)
       previousSecretHash: sql<string | null>`case when ${oauthClientsTable.previousSecretExpiresAt} > now() then ${oauthClientsTable.previousSecretHash} end`,
@@ -104,6 +106,6 @@ export async function authenticateClient(req: Request, res: Response, next: Next
     throw clientFailed()
   }
 
-  res.locals.oauthClient = {id: client.id, type: client.type, sector: client.sector, allowedOrigins: client.allowedOrigins} satisfies AuthenticatedClient
+  res.locals.oauthClient = {id: client.id, type: client.type, sector: client.sector, allowedOrigins: client.allowedOrigins, idTokenAlg: client.idTokenAlg} satisfies AuthenticatedClient
   next()
 }

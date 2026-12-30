@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
-import type { Request } from 'express'
+import type { Request, Response } from 'express'
 import type { LevelWithSilent } from 'pino'
 import { pinoHttp } from 'pino-http'
 
@@ -21,9 +21,16 @@ export function routeOf(req: Request) {
   return path.replace(/[^/]{32,}/g, ':redacted').slice(0, 200) || '/'
 }
 
+// the name of the rate limit that refused this request, if one did (rate-limit.ts sets it). optional because not every
+// response here is express's
+function limitOf(res: ServerResponse) {
+  return (res as Response).locals?.rateLimit as string | undefined
+}
+
 // the fields of the one line written per request, built when the response finishes, once routing and
 // authenticateToken have run. an allow-list: pino-http's default serializer would log every header, cookies included
 export function requestFields(req: Request, res: ServerResponse, responseTime: number) {
+  const limit = limitOf(res)
   return {
     method: req.method,
     route: routeOf(req),
@@ -31,6 +38,7 @@ export function requestFields(req: Request, res: ServerResponse, responseTime: n
     ms: responseTime,
     ip: req.ip,
     userId: (req.user as any)?.id,
+    ...(limit !== undefined && {limit}),
   }
 }
 
@@ -42,8 +50,9 @@ export function logLevelFor(req: Request, res: ServerResponse, err?: Error): Lev
   }
   const route = routeOf(req)
   // a rate limit means someone is retrying hard, and a refused /admin request means someone is probing it, which is
-  // what an attack looks like. other 403s are ordinary (an unverified sign-in, the sudo-mode prompt)
-  if(res.statusCode === 429 || (res.statusCode === 403 && route.startsWith('/admin'))) {
+  // what an attack looks like. other 403s are ordinary (an unverified sign-in, the sudo-mode prompt). a limit's refusal isn't
+  // always a 429: /oauth/authorize and /oauth/logout answer it with a redirect
+  if(limitOf(res) !== undefined || res.statusCode === 429 || (res.statusCode === 403 && route.startsWith('/admin'))) {
     return 'warn'
   }
   // every anonymous visit asks /auth/me and then /auth/refresh and gets a 401 from both (a known gap in CLAUDE.md);

@@ -140,6 +140,9 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 
 ## Config & tooling
 
+- **A key that loads isn't always a key that works.** An RSA private key with one bit wrong imported without an error, and signed ID tokens nobody could check.
+  → Each signing key now signs once and is checked with its own public half as it loads.
+  **Rule:** prove a key or credential by using it once at startup, not by parsing it.
 - **`toISOString()` gave the wrong date.** The docs-page schedule used it for "today", which is UTC, so late evenings counted as tomorrow.
   → Dates are built from local parts.
   **Rule:** for a date a person reads, use local time; `toISOString()` is UTC.
@@ -432,6 +435,9 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **Checks that could pass without checking.** The proof of Sign in with CKAuth planted a fake secret to show its scanner worked, but the script went on whether or not it was found. A crashed part of the mutation run, and a scan of a page that never answered, would also have looked fine. An independent review found them.
   → Each now fails when it has seen nothing, and was seen to fail.
   **Rule:** for every check, take away the thing it looks at. If it stays green, it isn't a check. In a shell script, `! command` never stops the script, and a pipe hides the first command's failure without `pipefail`.
+- **A test that a check was never given.** Mutation testing changes the code in small ways and counts the changes no test notices. It runs a list of test files kept by hand, and the new RS256 tests weren't on it. So it reported a change as unnoticed although a test for it existed.
+  → The file is on the list, and a repo check fails when an OAuth or OIDC test is neither listed nor left out by name.
+  **Rule:** when a check reports a gap, first look at what the check was given. A list kept by hand needs a check that it's complete.
 - **An exception was wider than its reason.** A scanner's false alarm was silenced for a whole file, so a real one in the same file would have been silenced too.
   → Exceptions now name the exact number, or the exact condition.
   **Rule:** an exception covers the case that was read, and nothing that comes later.

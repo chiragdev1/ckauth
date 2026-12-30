@@ -219,9 +219,11 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 
 **Single sign-on (SSO).** Signing in once and being signed in to many apps. With OIDC, it works because the provider remembers your session.
 
-**Asymmetric signing (ES256 / RS256).** Signing with a private key that only the provider has, and checking with a public key anyone can have. ES256 uses elliptic curves, RS256 uses RSA. CKAuth's own session tokens use **HS256**, a single shared secret that both signs and checks; that's fine inside one server but can't be handed to other apps.
+**Asymmetric signing (ES256 / RS256).** Signing with a private key that only the provider has, and checking with a public key anyone can have. ES256 uses elliptic curves, RS256 uses RSA. In Sign in with CKAuth each app's ID tokens use one of the two (RS256 by default), and access tokens always use ES256. CKAuth's own session tokens use **HS256**, a single shared secret that both signs and checks; that's fine inside one server but can't be handed to other apps.
 
-**PEM / PKCS #8.** PEM is the text format for keys: base64 text between a "BEGIN PRIVATE KEY" header line and an "END PRIVATE KEY" footer line. PKCS #8 is the standard layout of the private key inside it. `OIDC_SIGNING_KEY` holds one, written on a single line with `\n` where the line breaks were.
+**PEM / PKCS #8.** PEM is the text format for keys: base64 text between a "BEGIN PRIVATE KEY" header line and an "END PRIVATE KEY" footer line. PKCS #8 is the standard layout of the private key inside it. `OIDC_SIGNING_KEY` (ES256) and `OIDC_RSA_SIGNING_KEY` (RS256) each hold one, written on a single line with `\n` where the line breaks were.
+
+**RSA key size and exponent.** An RSA key's size is counted in bits (CKAuth takes 2048 to 4096). Its *exponent* is a small public number used when checking a signature; 65537 is the usual one, and the only one CKAuth takes.
 
 **Algorithm confusion.** An attack on verifiers that let the token choose its own algorithm: the attacker signs an HS256 token using the public key as if it were the shared secret. Prevented by always naming the accepted algorithm.
 

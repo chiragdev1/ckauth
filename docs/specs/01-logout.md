@@ -24,6 +24,8 @@ An app that signed someone out can send them to CKAuth to sign out there too, th
 | L10 | With no valid return address: end on CKAuth's own "You're signed out" message, with a link to the home page |
 | L11 | With nobody signed in: skip the question. Go straight back only if **a valid hint** proved the app and the browser sent no session cookie (a cookie that matches no session may be one that is being renewed, so the page decides); otherwise show "You're signed out" with a button back to the app |
 
+> **Replaced by [spec 09](09-rs256.md)** (29 Dec 2026): in L5, a hint signed with RS256 is accepted as well as ES256.
+
 **The API behind the page** (JSON, called through `lib/api.ts`):
 
 - `GET /oauth/logout/request?client_id&post_logout_redirect_uri` → `{app: {name, host} | null, signedInAs: email | null}`. The app is `null` unless both values are valid, so the endpoint can't be used to look up app names. `no-store`; reads the session like `/oauth/authorize`, so an expired access token doesn't matter. Answers only CKAuth's own pages, so another site can't use up its limit.

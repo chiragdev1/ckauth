@@ -12,7 +12,7 @@ import { browserBindingCookieName } from '../src/app/oauth/browser.js'
 import { handleAuthorizeFailure } from '../src/app/oauth/controller.js'
 import { formToGet } from '../src/app/oauth/form-post.js'
 import { pruneExpiredOauthRequests } from '../src/app/oauth/prune.js'
-import { getPublishedJwks, getSigningKey } from '../src/app/oidc/keys.js'
+import { getPublishedJwks, getSigningKeys } from '../src/app/oidc/keys.js'
 import { insertedRow } from '../src/utils/inserted-row.js'
 import { routeOf } from '../src/app/middlewares/request-logger.js'
 import { allowRequest, Client, createUser, resetDatabase, sessionsOf, sha256, signIn, startApp } from './helpers.js'
@@ -835,7 +835,7 @@ describe('row 9: an address any program on the device can claim always asks (rfc
 describe('row 10: prompt=none with an id_token_hint answers for that person only', () => {
   type Hint = {claims?: jose.JWTPayload, header?: Partial<jose.JWTHeaderParameters>, key?: CryptoKey | Uint8Array, age?: number}
   async function hintFor(clientId: string, sub: string, {claims = {}, header = {}, key, age = 0}: Hint = {}) {
-    const signing = await getSigningKey()
+    const signing = (await getSigningKeys()).ES256
     const now = Math.floor(Date.now() / 1000) - age
     return new jose.SignJWT({iss: ISSUER, sub, aud: clientId, iat: now, exp: now + 300, ...claims})
       .setProtectedHeader({alg: 'ES256', kid: signing.kid, typ: 'JWT', ...header}).sign(key ?? signing.privateKey)
@@ -867,7 +867,7 @@ describe('row 10: prompt=none with an id_token_hint answers for that person only
   test('a hint that isn\'t a valid id token for this app: login_required', async () => {
     const {clientId, browser, raviSub} = await twoPeople()
     const sameSector = await registerApp({name: 'Sister'})
-    const [jwk] = await getPublishedJwks()
+    const jwk = (await getPublishedJwks()).find(({alg}) => alg === 'ES256')
     const good = await hintFor(clientId, raviSub)
     const hints = {
       'another app\'s, with the same sub': await hintFor(sameSector, raviSub),

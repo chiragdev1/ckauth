@@ -6,7 +6,7 @@ import * as jose from 'jose'
 
 import { createExpressApplication } from '../src/app/index.js'
 import { isOidcEnabled } from '../src/app/oidc/enabled.js'
-import { getSigningKey, resetSigningKeyForTests } from '../src/app/oidc/keys.js'
+import { getSigningKeys, resetSigningKeyForTests } from '../src/app/oidc/keys.js'
 import { oidcIssuer } from '../src/app/oidc/controller.js'
 import { createUser, resetDatabase, signIn, startApp } from './helpers.js'
 
@@ -49,13 +49,13 @@ describe('GET /.well-known/openid-configuration', () => {
     assert.equal(JSON.parse(body).issuer, 'http://ckauth.test')
   })
 
-  test('offers only the safe options: code + pkce s256, pairwise ids, es256, iss on responses', async () => {
+  test('offers only the safe options: code + pkce s256, pairwise ids, rs256 or es256, iss on responses', async () => {
     const {body} = await getJson('/.well-known/openid-configuration')
     assert.deepEqual(body.response_types_supported, ['code'])
     assert.deepEqual(body.response_modes_supported, ['query'])
     assert.deepEqual(body.code_challenge_methods_supported, ['S256'])
     assert.deepEqual(body.subject_types_supported, ['pairwise'])
-    assert.deepEqual(body.id_token_signing_alg_values_supported, ['ES256'])
+    assert.deepEqual(body.id_token_signing_alg_values_supported, ['RS256', 'ES256'])
     // exactly these: no implicit, no password, no client_secret_post
     assert.deepEqual(body.grant_types_supported, ['authorization_code', 'refresh_token'])
     assert.deepEqual(body.token_endpoint_auth_methods_supported, ['client_secret_basic', 'none'])
@@ -89,24 +89,23 @@ describe('GET /.well-known/openid-configuration', () => {
 })
 
 describe('GET /.well-known/jwks.json', () => {
-  test('publishes one public es256 key, with its thumbprint as kid and no private part', async () => {
+  test('publishes one public key per algorithm, rs256 first, with its thumbprint as kid and no private part', async () => {
     const {status, headers, body} = await getJson('/.well-known/jwks.json')
     assert.equal(status, 200)
     assert.equal(headers.get('cache-control'), 'public, max-age=300')
-    assert.equal(body.keys.length, 1)
-    const [key] = body.keys
-    assert.equal(key.kty, 'EC')
-    assert.equal(key.crv, 'P-256')
-    assert.equal(key.alg, 'ES256')
-    assert.equal(key.use, 'sig')
-    assert.equal(key.d, undefined)
-    const {kid: _kid, alg: _alg, use: _use, ...bare} = key
-    assert.equal(key.kid, await jose.calculateJwkThumbprint(bare, 'sha256'))
+    assert.deepEqual(body.keys.map((key: jose.JWK) => [key.kty, key.alg, key.use, key.crv]), [['RSA', 'RS256', 'sig', undefined], ['EC', 'ES256', 'sig', 'P-256']])
+    for(const key of body.keys) {
+      for(const field of ['d', 'p', 'q', 'dp', 'dq', 'qi']) {
+        assert.equal(key[field], undefined, field)
+      }
+      const {kid: _kid, alg: _alg, use: _use, ...bare} = key
+      assert.equal(key.kid, await jose.calculateJwkThumbprint(bare, 'sha256'))
+    }
   })
 
   test('verifies what the private key signs, and only with es256', async () => {
     const {body} = await getJson('/.well-known/jwks.json')
-    const {kid, privateKey} = await getSigningKey()
+    const {kid, privateKey} = (await getSigningKeys()).ES256
     const token = await new jose.SignJWT({hello: 'world'}).setProtectedHeader({alg: 'ES256', kid}).sign(privateKey)
     const jwks = jose.createLocalJWKSet(body)
     const {payload} = await jose.jwtVerify(token, jwks, {algorithms: ['ES256']})

@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
 import { availableUserRoles, userRolesEnum } from "../app/auth/utils/constants.js";
-import { oauthClientStatuses, oauthClientTypes, oidcScopes } from "../app/oidc/constants.js";
+import { idTokenAlgs, oauthClientStatuses, oauthClientTypes, oidcScopes } from "../app/oidc/constants.js";
 
 // a postgres enum, so the database itself rejects any role that isn't in the list
 export const userRoleEnum = pgEnum('user_role', availableUserRoles)
@@ -187,6 +187,7 @@ const invisibleChars = '[\\u0001-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u202a-\\
 export const oauthScopeEnum = pgEnum('oauth_scope', oidcScopes)
 export const oauthClientTypeEnum = pgEnum('oauth_client_type', oauthClientTypes)
 export const oauthClientStatusEnum = pgEnum('oauth_client_status', oauthClientStatuses)
+export const oauthIdTokenAlgEnum = pgEnum('oauth_id_token_alg', idTokenAlgs)
 
 // a registered app. only an admin registers one (sudo mode, audited); its id is the public client_id
 export const oauthClientsTable = pgTable('oauth_clients', {
@@ -208,6 +209,11 @@ export const oauthClientsTable = pgTable('oauth_clients', {
   allowedOrigins: text('allowed_origins').array().default(sql`'{}'`).notNull(),
   // the host every redirect uri shares, lowercase; decides the pairwise sub (rule 7)
   sector: varchar('sector', {length: 253}).notNull(),
+
+  // what this app's id tokens are signed with. the default is es256 for good: an api from before this column leaves it out
+  // and signs with es256, so its apps are recorded truthfully. a new app gets rs256 from the register endpoint, which
+  // always names the value
+  idTokenAlg: oauthIdTokenAlgEnum('id_token_alg').default('ES256').notNull(),
 
   status: oauthClientStatusEnum('status').default('active').notNull(),
   // accountability: which admin registered it. the audit log keeps the full history, so a deleted admin leaves null

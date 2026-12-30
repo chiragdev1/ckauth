@@ -25,6 +25,18 @@ describe('mutationReasons', () => {
   })
 })
 
+describe('the tests it runs', () => {
+  // the ones stryker.config.js leaves out on purpose: slow proofs, or a count of the whole program's output
+  const leftOut = ['oauth-authorize-fuzz', 'oidc-generated', 'oidc-log-search', 'oidc-races']
+
+  // a test it isn't given can't catch anything, and the change it would have caught looks like one nobody checks
+  test('every oauth and oidc test is on its list, or left out on purpose', () => {
+    const all = readdirSync(join(root, 'test')).filter(file => /^(oauth|oidc).*\.test\.ts$/.test(file)).map(file => `test/${file}`)
+    const listed = config.tap.testFiles.filter(file => /^test\/(oauth|oidc)/.test(file))
+    assert.deepEqual([...listed, ...leftOut.map(name => `test/${name}.test.ts`)].sort(), all.sort())
+  })
+})
+
 describe('the job', () => {
   let repo, git
   before(() => {

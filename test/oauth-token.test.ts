@@ -428,6 +428,21 @@ describe('the code exchange (docs/OIDC.md, step 6)', () => {
     assert.equal((await exchange(got)).status, 200)
   })
 
+  test('without the RSA key alone: 503 before the code is spent, though the app is on ES256', async () => {
+    const got = await codeFor()
+    const key = process.env.OIDC_RSA_SIGNING_KEY
+    process.env.OIDC_RSA_SIGNING_KEY = ''
+    resetSigningKeyForTests()
+    try {
+      assertTokenError(await exchange(got), 503, 'temporarily_unavailable')
+    } finally {
+      process.env.OIDC_RSA_SIGNING_KEY = key
+      resetSigningKeyForTests()
+    }
+    assert.equal((await codeRow(got.code))?.usedAt, null)
+    assert.equal((await exchange(got)).status, 200)
+  })
+
   test('a database fault is a json 500 server_error, and nothing is half-issued', async () => {
     const got = await codeFor()
     await db.execute(sql`create function fail_oauth_subject() returns trigger language plpgsql as $$ begin raise exception 'test fault'; end $$`)

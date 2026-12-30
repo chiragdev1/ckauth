@@ -7,6 +7,7 @@ import { describeError } from './validation.ts'
 // the apps that may use sign in with ckauth, for admins (docs/API.md, "Apps"; docs/specs/04-admin-apps.md)
 
 export type AppType = 'confidential' | 'public'
+export type IdTokenAlg = 'RS256' | 'ES256'
 
 export type RegisteredApp = Required<AppPlace> & {
   clientId: string
@@ -17,6 +18,8 @@ export type RegisteredApp = Required<AppPlace> & {
   postLogoutRedirectUris: string[]
   allowedOrigins: string[]
   scopes: string[]
+  // the algorithm its id tokens are signed with
+  idTokenAlg: IdTokenAlg
   createdAt: string
   updatedAt: string | null
   // how many people allow it, never who
@@ -38,7 +41,7 @@ export type Work = <T>(request: () => Promise<T>) => Promise<T>
 
 export const APPS_PAGE_SIZE = 20
 
-export type AppSettings = Pick<RegisteredApp, 'name' | 'redirectUris' | 'postLogoutRedirectUris' | 'scopes'>
+export type AppSettings = Pick<RegisteredApp, 'name' | 'redirectUris' | 'postLogoutRedirectUris' | 'scopes' | 'idTokenAlg'>
 export type Registration = AppSettings & { clientId: string, type: AppType, sharesHost: boolean }
 
 const call = <T>(path: string, method: 'POST' | 'PATCH', body?: unknown) => api<T>(`/admin/apps${path}`, { method, body, authed: true }).then(({ data }) => data)

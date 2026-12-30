@@ -54,6 +54,7 @@ const appChanges = [['redirectUrisAdded', 'added'], ['postLogoutRedirectUrisAdde
 function describeApp(detail: (key: string) => string | undefined) {
   const changes = appChanges.flatMap(([key, label]) => detail(key) ? [`${label} ${detail(key)!.replaceAll(' ', ', ')}`] : [])
   if(detail('previousName')) changes.unshift(`was called ${detail('previousName')}`)
+  if(detail('previousIdTokenAlg')) changes.push(`ID tokens now signed with ${detail('idTokenAlg')}, was ${detail('previousIdTokenAlg')}`)
   return `${detail('name') ?? 'an app'}${changes.length > 0 ? ` (${changes.join('; ')})` : ''}`
 }
 

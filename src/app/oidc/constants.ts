@@ -10,3 +10,10 @@ export const oauthClientTypes = ['confidential', 'public'] as const
 // disabled revokes everything at once: every check reads this, and disabling also deletes the app's refresh tokens.
 // there is deliberately no third state: no "trusted", no "internal" (rule 27)
 export const oauthClientStatuses = ['active', 'disabled'] as const
+
+// what ckauth can sign an app's id tokens with (docs/specs/09-rs256.md), in the order the key list and discovery give them:
+// rs256 is what a library expects when nobody set anything. the oauth_id_token_alg enum, the admin's models and the
+// discovery document are all made from this. access tokens are es256 whatever an app is set to
+export const idTokenAlgs = ['RS256', 'ES256'] as const
+
+export type IdTokenAlg = (typeof idTokenAlgs)[number]

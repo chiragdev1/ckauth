@@ -34,6 +34,9 @@ process.env.TOTP_ENCRYPTION_KEY = randomBytes(32).toString('hex')
 // sign in with ckauth is on in tests, so its routes are tested; oidc.test.ts also checks the switched-off app
 process.env.OIDC_ENABLED = 'true'
 
-// a throwaway es256 key made per run, so the oidc tests sign and verify with a real key and none is checked in
+// throwaway keys made per run, so the oidc tests sign and verify with real keys and none is checked in
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
 process.env.OIDC_SIGNING_KEY = generateKeyPairSync('ec', {namedCurve: 'P-256'}).privateKey.export({type: 'pkcs8', format: 'pem'}) as string
+// and an rsa key for rs256. one is slow to make, so the runner makes it once and every test process inherits it
+process.env.TEST_OIDC_RSA_KEY ??= generateKeyPairSync('rsa', {modulusLength: 2048}).privateKey.export({type: 'pkcs8', format: 'pem'}) as string
+process.env.OIDC_RSA_SIGNING_KEY = process.env.TEST_OIDC_RSA_KEY

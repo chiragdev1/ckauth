@@ -309,8 +309,9 @@ Paste the sample's contents and fill in each empty value:
 | `EMAIL_FROM` | `CKAuth <no-reply@yourdomain.com>`, using your **Resend-verified** domain |
 | `IMAGEKIT_PRIVATE_KEY` | From ImageKit → Developer → API keys, or leave empty to run without avatars |
 | `OIDC_ENABLED` | Leave `false`. This **kill switch** (a setting that turns a feature off without a code change) keeps Sign in with CKAuth unmounted while it's built; only the exact value `true` turns it on. It changes at the Beta launch ([docs/OIDC.md](OIDC.md)) |
-| `OIDC_SIGNING_KEY` | The private key that signs Sign in with CKAuth's **id tokens** (the signed note that tells another site who signed in). Make it on the VPS with `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \| awk 'NF {printf "%s\\n", $0}'` and paste the single line it prints (the `\n`s are the PEM file's line breaks, which the API restores). ES256 (P-256) only; another curve is refused. Can stay empty while `OIDC_ENABLED` is off |
-| `OIDC_EXTRA_PUBLIC_KEYS` | Leave empty. Used only while [changing the signing key](#changing-the-oidc-signing-key) |
+| `OIDC_SIGNING_KEY` | Sign in with CKAuth's **ES256** private key (ES256 is a signature made with elliptic curves). It signs every access token, and the **id tokens** (the signed note that tells another site who signed in) of apps set to ES256. Make it on the VPS with `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \| awk 'NF {printf "%s\\n", $0}'` and paste the single line it prints (the `\n`s are the PEM file's line breaks, which the API restores). ES256 (P-256) only; another curve is refused. Can stay empty while `OIDC_ENABLED` is off |
+| `OIDC_RSA_SIGNING_KEY` | The second private key, **RS256** (a signature made with RSA), for the id tokens of apps set to RS256, the default for a new app. Make it on the VPS with `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \| awk 'NF {printf "%s\\n", $0}'` and paste the single line. RSA of 2048 to 4096 bits with exponent 65537 (a fixed number inside the key, which this command sets). Sign in with CKAuth needs **both** keys: with either missing or wrong it answers `503`, and the rest of CKAuth works. Can stay empty while `OIDC_ENABLED` is off |
+| `OIDC_EXTRA_PUBLIC_KEYS` | Leave empty. Used only while [changing a signing key](#changing-the-oidc-signing-key) |
 
 **6d. Lock both files** so only the `deploy` group (you and GitHub Actions) can read them. 🖥️ VPS:
 
@@ -548,6 +549,8 @@ This skips the build and deploys the existing image for that SHA. Only that one 
 
 > ⚠️ **Rollbacks don't undo database migrations.** An older API has to work with the newer database. That's why migrations must stay backwards-compatible ([see below](#database-changes-migrations)).
 
+> **RS256 (29 Dec 2026):** this release adds `OIDC_RSA_SIGNING_KEY` and a per-app signing setting. Deploy the API before the web app, whose new form sends a field the old API refuses. To roll back past it: first take any RSA entry out of `OIDC_EXTRA_PUBLIC_KEYS` (the old API refuses the whole list for it) and run `docker compose up -d api`, then roll back the web app, then the API. The old API signs everything with ES256, so an app that accepts only RS256 stops working until this release is back. The new database column and `OIDC_RSA_SIGNING_KEY` can stay.
+
 > **Sessions (2 Nov 2026):** the API before the `sessions` table kept the session in `users.refresh_token`. Deploying the sessions release signs everyone out once, because the old tokens carry no session ID. Rolling back past it signs everyone out once more; nothing else breaks.
 
 Then fix forward: revert or fix the bad commit on `main`, and the next push deploys it normally.
@@ -594,7 +597,7 @@ Change a secret if it may have leaked, or as routine hygiene.
 | `TOTP_ENCRYPTION_KEY` | New value (`openssl rand -hex 32`) in `api.env` → `up -d api` → at once, `manage-users mfa` for every admin ([The second factor of an admin](#the-second-factor-of-an-admin)) | Admins can't sign in until theirs is set up again. Everyone else is unaffected |
 | `RESEND_API_KEY` | Create a new key in Resend → update `api.env` → `up -d api` → delete the old key in Resend | None |
 | `IMAGEKIT_PRIVATE_KEY` | Same pattern | None |
-| `OIDC_SIGNING_KEY` | While `OIDC_ENABLED` is off: a new key (same command as step 6c) in `api.env` → `up -d api`. After launch: [Changing the OIDC signing key](#changing-the-oidc-signing-key) | None when done in steps; swapping it in one go breaks every other site's sign-in until it fetches the key list again |
+| `OIDC_SIGNING_KEY`, `OIDC_RSA_SIGNING_KEY` | While `OIDC_ENABLED` is off: a new key (that setting's command from step 6c) in `api.env` → `up -d api`. After launch: [Changing the OIDC signing key](#changing-the-oidc-signing-key) | None when done in steps; swapping it in one go breaks every other site's sign-in until it fetches the key list again |
 | `POSTGRES_PASSWORD` | See below (two places must change together) | A few seconds of downtime |
 | `API_DB_PASSWORD` | New value (`openssl rand -hex 32`) in `.env` → `docker compose run --rm migrate` (sets it in the database) → `docker compose up -d api` | A few seconds of API errors between the two commands |
 | The GitHub deploy key | [VPS-ACCESS.md, Part 3](VPS-ACCESS.md#part-3-github-actions--vps) with a new key, update `VPS_SSH_KEY`, remove the old line from `/home/deploy/.ssh/authorized_keys` | None |
@@ -610,65 +613,89 @@ docker compose up -d api
 
 ### Changing the OIDC signing key
 
-`OIDC_SIGNING_KEY` signs the tokens that tell other sites who signed in. Those sites check them with the matching **public** key, from the list at `/.well-known/jwks.json`, and keep a copy of that list for a while. So a planned change publishes the new public key **before** using it, and keeps the old one published **after**. Do it once a year, or at once if the key leaks.
+Two private keys sign the tokens that other sites read, one for each **algorithm** (signing method):
 
-Only one private key is ever on the server. The other public keys go in `OIDC_EXTRA_PUBLIC_KEYS`, a one-line list of at most 3.
+| Setting | Algorithm | Signs |
+|---|---|---|
+| `OIDC_RSA_SIGNING_KEY` | RS256 (RSA) | ID tokens of apps set to RS256, the default for a new app |
+| `OIDC_SIGNING_KEY` | ES256 (elliptic curves) | Every access token, and ID tokens of apps set to ES256 |
+
+Sites check them with the matching **public** key, from the list at `/.well-known/jwks.json`, and keep a copy of that list for a while. So a planned change publishes the new public key **before** using it, and keeps the old one published **after**. Change each key once a year, or at once if it leaks.
+
+Only one private key per algorithm is ever on the server. Other public keys, of either kind, go in `OIDC_EXTRA_PUBLIC_KEYS`, a one-line list of at most 3. The steps below change **one key at a time**: do them all for one key before starting on the other.
 
 Every step runs on the 🖥️ VPS, in `/opt/ckauth`. Each `up -d api` interrupts the API for a few seconds.
 
-**The check** (after every restart). It prints the ID (`kid`) of each published key, the one that signs first:
+**The check** (after every restart). It prints each published key's algorithm and ID (`kid`): the RS256 signing key, then the ES256 signing key, then any extras. It prints public information only:
 
 ```bash
-docker exec ckauth-api-1 node -e "fetch('http://localhost:8080/.well-known/jwks.json').then(r => r.json()).then(b => console.log(b.keys ? b.keys.map(k => k.kid) : b))"
+docker exec ckauth-api-1 node -e "fetch('http://localhost:8080/.well-known/jwks.json').then(r => r.json()).then(b => console.log(b.keys ? b.keys.map(k => k.alg + ' ' + k.kid) : b))"
 docker compose logs --since 5m api | grep 'oidc keys unusable'   # should print nothing
 ```
 
-If it prints `Sign in with CKAuth is not available right now`, the log line says what's wrong with which setting. The rest of CKAuth keeps working; put the previous two values back, run `up -d api`, and start the step again.
+If it prints `Sign in with CKAuth is not available right now`, the log line says what's wrong with which setting. The rest of CKAuth keeps working; put the previous two values back (never a leaked key: [see below](#if-the-key-has-leaked)), run `up -d api`, and start the step again.
 
 #### The planned change
 
-**1. Make the new key.** This keeps it out of files and out of the shell's history:
+**1. Make the new key,** of the same kind as the one you're replacing. This keeps it out of files and out of the shell's history. Run **one** of these two commands.
+
+For `OIDC_RSA_SIGNING_KEY` (RS256):
+
+```bash
+NEW_KEY=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 | awk 'NF {printf "%s\\n", $0}')
+```
+
+For `OIDC_SIGNING_KEY` (ES256):
 
 ```bash
 NEW_KEY=$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | awk 'NF {printf "%s\\n", $0}')
+```
+
+Then:
+
+```bash
 printf '%s\n' "$NEW_KEY"                                                                    # the private key
 printf '%s' "$NEW_KEY" | docker exec -i ckauth-api-1 node dist/scripts/oidc-public-key.js   # its public half
 unset NEW_KEY
 ```
 
-Save the first line (the long one with `\n` in it) in your password manager: that's the offline copy, and the only one until step 3. Copy the second line (`{"kty":"EC",…}`), which isn't secret. Then `clear` the terminal.
+Save the first line (the long one with `\n` in it) in your password manager: that's the offline copy, and the only one until step 3. Copy the second line (`{"kty":"RSA",…}` or `{"kty":"EC",…}`), which isn't secret. Then `clear` the terminal.
 
 **2. Publish the new public key.** In `api.env`, put the second line between square brackets, with no quotes around it:
 
 ```
-OIDC_EXTRA_PUBLIC_KEYS=[{"kty":"EC",…}]
+OIDC_EXTRA_PUBLIC_KEYS=[{"kty":"RSA",…}]
 ```
 
-`docker compose up -d api`, then the check: **two** IDs, the old one first. **Wait 24 hours**, so every site has fetched the list again.
+`docker compose up -d api`, then the check: **three** keys, the two signing keys as before and the new one last, with the algorithm you're changing. **Wait 24 hours**, so every site has fetched the list again.
 
-**3. Sign with the new key.** First print the old key's public half:
+**3. Sign with the new key.** First print the old key's public half. Name the setting you're changing (`OIDC_RSA_SIGNING_KEY` or `OIDC_SIGNING_KEY`):
 
 ```bash
-grep '^OIDC_SIGNING_KEY=' api.env | cut -d= -f2- | docker exec -i ckauth-api-1 node dist/scripts/oidc-public-key.js
+SETTING=   # the setting you're changing
+grep "^$SETTING=" api.env | cut -d= -f2- | docker exec -i ckauth-api-1 node dist/scripts/oidc-public-key.js
 ```
 
 Then change **both** settings in `api.env` before restarting:
 
-- `OIDC_SIGNING_KEY=` the new private key, from your password manager
+- that setting (`OIDC_RSA_SIGNING_KEY=` or `OIDC_SIGNING_KEY=`): the new private key, from your password manager
 - `OIDC_EXTRA_PUBLIC_KEYS=[…]` the line just printed, **replacing** the new key's, which would now be listed twice and refused
 
-`docker compose up -d api`, then the check: the same two IDs, the **new** one first. **Wait 24 hours.**
+`docker compose up -d api`, then the check: the same three keys, with the **new** one now in the signing place for its algorithm and the old one last. **Wait 24 hours.**
 
-**4. Retire the old key.** Set `OIDC_EXTRA_PUBLIC_KEYS=` (empty), `docker compose up -d api`, then the check: **one** ID, the new one. Delete the old private key from your password manager.
+**4. Retire the old key.** Set `OIDC_EXTRA_PUBLIC_KEYS=` (empty), `docker compose up -d api`, then the check: **two** keys, the signing keys, one of them the new one. Delete the old private key from your password manager.
 
 #### If the key has leaked
 
-Don't wait and don't keep the old key: whoever has it can sign in to other sites as anyone.
+Don't wait and don't keep the old key. What its thief can do depends on which key it is:
 
-1. **Make a new key** as in step 1 above. The public half isn't needed.
-2. In `api.env`, set `OIDC_SIGNING_KEY=` to it and `OIDC_EXTRA_PUBLIC_KEYS=` to nothing, then `docker compose up -d api`. The check shows **one** ID, the new one. CKAuth refuses every token the old key signed from this moment.
-3. **Tell every app's owner:** fetch the key list again now (usually by restarting the app), since their copy still trusts the old key, and distrust sign-ins since the leak.
-4. **If the whole `api.env` leaked,** or someone got into the server, change every secret in the table above too.
+- **A leaked RSA key** (`OIDC_RSA_SIGNING_KEY`): they can sign in to every app that accepts RS256 as anyone. They can't read `/oauth/userinfo`, which takes ES256 access tokens only.
+- **A leaked ES256 key** (`OIDC_SIGNING_KEY`): both. They can sign in to apps as anyone, and sign access tokens, which `/oauth/userinfo` reads.
+
+1. **Make a new key** of the same kind, as in step 1 above. The public half isn't needed.
+2. In `api.env`, set the leaked key's setting to it and `OIDC_EXTRA_PUBLIC_KEYS=` to nothing, so the old public half isn't listed. Then `docker compose up -d api`. The check shows **two** keys, one for each algorithm, with a new ID for the one you replaced. **If it says not available instead, don't put the leaked key back:** Sign in with CKAuth stays off until the new key is right, and nothing the old key signed is accepted here. Don't wait for that to do step 3: other sites still trust the old key. CKAuth refuses every token the old key signed from this moment.
+3. **Tell every app's owner, whichever key leaked:** fetch the key list again now (usually by restarting the app), since their copy still trusts the old key, and distrust sign-ins since the leak. Owners of apps on the other algorithm too, because a library on its default settings may accept any algorithm CKAuth lists.
+4. **If the whole `api.env` leaked,** or someone got into the server, replace **both** keys, and every secret in the table above too.
 5. Delete the old private key from your password manager.
 
 Sign-ins at apps fail until each app fetches the new list. That's the price of stopping the thief at once.
@@ -1035,7 +1062,7 @@ Choose by date, from **before** the problem: `latest` may be a copy of the damag
 
 | Setting | What an old value does |
 |---|---|
-| `OIDC_SIGNING_KEY` | Signs with a key you've replaced, perhaps the leaked one. Put today's key from your password manager |
+| `OIDC_SIGNING_KEY`, `OIDC_RSA_SIGNING_KEY` | Signs with a key you've replaced, perhaps the leaked one. Put today's keys from your password manager. A copy from before 29 Dec 2026 has no RSA key, and Sign in with CKAuth answers `503` until you add it |
 | `OIDC_EXTRA_PUBLIC_KEYS` | Publishes and accepts a retired or leaked key again. Set what belongs there today, usually nothing |
 | `ACCESS_TOKEN_SECRET_KEY`, `REFRESH_TOKEN_SECRET_KEY`, `TOTP_ENCRYPTION_KEY`, `RESEND_API_KEY`, `IMAGEKIT_PRIVATE_KEY` (in `api.env`), `POSTGRES_PASSWORD`, `API_DB_PASSWORD` (in `.env`) | Brings a replaced secret back. If it was replaced because it leaked, replace it again ([Rotating secrets](#rotating-secrets)) |
 | `OIDC_ENABLED` | Sign in with CKAuth may come back on, or off |

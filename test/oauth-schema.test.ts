@@ -91,8 +91,8 @@ describe('oauth_clients', () => {
   test('has exactly the reviewed columns, none of them an exemption', async () => {
     const columns = await db.execute<{column_name: string}>(sql`select column_name from information_schema.columns where table_name = 'oauth_clients' order by column_name`)
     assert.deepEqual(columns.rows.map(row => row.column_name), [
-      'allowed_origins', 'allowed_scopes', 'created_at', 'id', 'name', 'post_logout_redirect_uris', 'previous_secret_expires_at',
-      'previous_secret_hash', 'redirect_uris', 'registered_by', 'secret_hash', 'sector', 'status', 'type', 'updated_at',
+      'allowed_origins', 'allowed_scopes', 'created_at', 'id', 'id_token_alg', 'name', 'post_logout_redirect_uris',
+      'previous_secret_expires_at', 'previous_secret_hash', 'redirect_uris', 'registered_by', 'secret_hash', 'sector', 'status', 'type', 'updated_at',
     ])
   })
 })

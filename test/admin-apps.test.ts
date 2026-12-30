@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { beforeEach, describe, test } from 'node:test'
 import { and, eq, inArray, sql } from 'drizzle-orm'
+import * as jose from 'jose'
 
 import { db } from '../src/db/index.js'
 import { auditEventsTable, oauthClientsTable, oauthConsentsTable, oauthRefreshTokensTable, oauthRequestsTable } from '../src/db/schema.js'
@@ -12,7 +13,8 @@ import { captureLogs, Client, createAdmin, createUser, freshCode, mailsTo, reset
 import { ALL_SCOPES, assertRefused, heldBy, insertApp, oidcApp, tokensFrom, untilBlocked, type App } from './oidc-app.js'
 
 // registering and changing apps under /admin/apps (docs/specs/04-admin-apps.md). "row n" is the spec's pass-or-fail table.
-// the address rules are in app-addresses.test.ts, the forced races of A19 in oauth-app-locks.test.ts
+// the address rules are in app-addresses.test.ts, the forced races of A19 in oauth-app-locks.test.ts. how an app's id tokens
+// are signed is docs/specs/09-rs256.md, at the end
 const baseUrl = await startApp()
 const {token, refresh, userinfo, authorize, allow, connect, unusedCode, person, assertDead} = oidcApp(baseUrl)
 
@@ -62,7 +64,7 @@ describe('POST /admin/apps', () => {
     const stored = await storedApp(id)
     assert.deepEqual(app, {
       clientId: id, name: 'Corner Shop', type: 'confidential', status: 'active', redirectUris: [CALLBACK], postLogoutRedirectUris: ['https://shop.example/'],
-      allowedOrigins: [], scopes: ['openid', 'email', 'offline_access'], createdAt: stored.createdAt.toISOString(), updatedAt: null, people: 0,
+      allowedOrigins: [], scopes: ['openid', 'email', 'offline_access'], idTokenAlg: 'RS256', createdAt: stored.createdAt.toISOString(), updatedAt: null, people: 0,
       previousSecretEndsAt: null, kind: 'web', host: 'shop.example', version: stored.createdAt.toISOString(),
     })
     assert.equal(stored.secretHash, sha256(clientSecret))
@@ -71,7 +73,7 @@ describe('POST /admin/apps', () => {
     const events = await appEvents()
     assert.equal(events.length, 1)
     assert.deepEqual([events[0]!.action, events[0]!.actorId, events[0]!.targetId, events[0]!.source], ['app_registered', user.id, null, 'api'])
-    assert.deepEqual(events[0]!.details, {clientId: id, name: 'Corner Shop', type: 'confidential', scopes: 'openid email offline_access', redirectUrisAdded: CALLBACK, postLogoutRedirectUrisAdded: 'https://shop.example/'})
+    assert.deepEqual(events[0]!.details, {clientId: id, name: 'Corner Shop', type: 'confidential', scopes: 'openid email offline_access', idTokenAlg: 'RS256', redirectUrisAdded: CALLBACK, postLogoutRedirectUrisAdded: 'https://shop.example/'})
 
     const visitor = await person()
     const tokens = await connect(visitor.browser, {id, redirectUri: CALLBACK, secret: clientSecret}, {scope: 'openid email'})
@@ -742,6 +744,9 @@ describe('being seen', () => {
     const path = `/admin/apps/${app.clientId}`
     const patch = (change: Record<string, unknown>) => browser.patch(path, {version: app.version, ...change})
     app = await told(patch({name: 'Corner Shop'}), null)
+    // how its id tokens are signed gives an app nothing more (spec 09, A4)
+    app = await told(patch({idTokenAlg: 'ES256'}), null)
+    assert.equal(app.idTokenAlg, 'ES256')
     app = await told(patch({scopes: ['openid']}), null)
     app = await told(patch({scopes: ['openid', 'email']}), /new address or permission[\s\S]*Added: email/)
     app = await told(patch({redirectUris: [CALLBACK, 'https://shop.example/two']}), /Added: https:\/\/shop\.example\/two/)
@@ -780,4 +785,83 @@ test('the event of a change made by hand in the same millisecond still moves the
   const changed = ok(await browser.patch(`/admin/apps/${app.id}`, {version: future.toISOString(), name: 'Other'}))
   assert.ok(changed.version > future.toISOString())
   assert.equal((await db.select().from(auditEventsTable).where(and(eq(auditEventsTable.action, 'app_updated')))).length, 1)
+})
+
+describe('spec 09: which algorithm signs an app\'s ID tokens', () => {
+  const algOf = (token: string) => jose.decodeProtectedHeader(token).alg
+
+  test('row 3: an app\'s ID token algorithm is ES256 in a row without one, and RS256 registered without one', async () => {
+    const inserted = await insertApp('Old')
+    assert.equal((await storedApp(inserted.id)).idTokenAlg, 'ES256')
+    const {browser} = await sudoAdmin()
+    const {app} = await register(browser)
+    assert.equal(app.idTokenAlg, 'RS256')
+    assert.equal((await storedApp(app.clientId)).idTokenAlg, 'RS256')
+  })
+
+  test('row 12: registered with either algorithm and changed: one event with both values, and the next refresh follows', async () => {
+    const {user, browser} = await sudoAdmin()
+    const {app: other} = await register(browser, {name: 'Other', redirectUris: ['https://other.example/callback'], idTokenAlg: 'RS256'})
+    assert.equal(other.idTokenAlg, 'RS256')
+    const {app, use} = await register(browser, {idTokenAlg: 'ES256'})
+    assert.equal(app.idTokenAlg, 'ES256')
+    assert.deepEqual((await appEvents()).map(({details}) => details!.idTokenAlg), ['RS256', 'ES256'])
+
+    const visitor = await person()
+    const first = await connect(visitor.browser, use)
+    const [stored] = await db.select().from(oauthRefreshTokensTable)
+
+    let {version} = app
+    let refreshToken = first.refreshToken
+    for(const [idTokenAlg, previousIdTokenAlg] of [['RS256', 'ES256'], ['ES256', 'RS256']] as const) {
+      const next = ok(await browser.patch(`/admin/apps/${app.clientId}`, {version, idTokenAlg}))
+      assert.equal(next.idTokenAlg, idTokenAlg)
+      assert.ok(next.version > version)
+      const events = await appEvents()
+      assert.deepEqual([events.at(-1)!.action, events.at(-1)!.actorId, events.at(-1)!.details], ['app_updated', user.id, {clientId: app.clientId, name: 'Shop', idTokenAlg, previousIdTokenAlg}])
+      // nothing is ended: the same refresh token family, now answered with the other algorithm
+      const answer = await refresh(use, refreshToken)
+      assert.equal(answer.status, 200, JSON.stringify(answer.body))
+      assert.deepEqual([algOf(answer.body.id_token), algOf(answer.body.access_token)], [idTokenAlg, 'ES256'])
+      refreshToken = answer.body.refresh_token
+      // saved again as it is: no change, no event
+      assert.deepEqual(ok(await browser.patch(`/admin/apps/${app.clientId}`, {version: next.version, idTokenAlg})), next)
+      assert.equal((await appEvents()).length, events.length)
+      // the copy from before the change is refused
+      const late = await browser.patch(`/admin/apps/${app.clientId}`, {version, idTokenAlg: previousIdTokenAlg})
+      assert.deepEqual([late.status, late.body.code], [409, 'APP_CHANGED'])
+      version = next.version
+    }
+    const families = new Set((await db.select().from(oauthRefreshTokensTable)).map(({familyId}) => familyId))
+    assert.deepEqual([...families], [stored!.familyId])
+  })
+
+  test('row 12: a code from before the change is redeemed after it, for an ID token signed the new way', async () => {
+    const {browser} = await sudoAdmin()
+    const {app, use} = await register(browser)
+    const visitor = await person()
+    await connect(visitor.browser, use)
+    const code = await unusedCode(visitor.browser, use)
+    ok(await browser.patch(`/admin/apps/${app.clientId}`, {version: app.version, idTokenAlg: 'ES256'}))
+    const answer = await token(use, code)
+    assert.equal(answer.status, 200, JSON.stringify(answer.body))
+    assert.equal(algOf(answer.body.id_token), 'ES256')
+  })
+
+  test('row 12: another value is refused, and so is a change without sudo mode', async () => {
+    const {browser} = await sudoAdmin()
+    const {app} = await register(browser)
+    const before = await storedApp(app.clientId)
+    for(const idTokenAlg of ['PS256', 'HS256', 'none', 'rs256', '', null]) {
+      for(const refused of [await browser.patch(`/admin/apps/${app.clientId}`, {version: app.version, idTokenAlg}), await browser.post('/admin/apps', shop({redirectUris: ['https://new.example/cb'], idTokenAlg}))]) {
+        assert.equal(refused.status, 400, String(idTokenAlg))
+        assert.match(refused.body.message, /^Invalid input fields: idTokenAlg: /)
+      }
+    }
+    const unconfirmed = await signIn(baseUrl, await createAdmin())
+    const result = await unconfirmed.patch(`/admin/apps/${app.clientId}`, {version: app.version, idTokenAlg: 'ES256'})
+    assert.deepEqual([result.status, result.body.code], [403, 'REAUTH_REQUIRED'])
+    assert.deepEqual(await storedApp(app.clientId), before)
+    assert.equal((await appEvents()).length, 1)
+  })
 })

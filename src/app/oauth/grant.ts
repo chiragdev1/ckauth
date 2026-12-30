@@ -7,7 +7,7 @@ import { insertedRow } from '../../utils/inserted-row.js'
 import { createTempToken } from '../auth/utils/tokens.js'
 import type { Executor } from '../auth/utils/sessions.js'
 import { oidcIssuer } from '../oidc/controller.js'
-import { getSigningKey } from '../oidc/keys.js'
+import { getSigningKeys } from '../oidc/keys.js'
 import type { OidcScope, PromptValue } from './authorize-params.js'
 import type { BrowserSession } from './browser.js'
 import { isRegisteredRedirectUri } from './redirect-uri.js'
@@ -116,7 +116,7 @@ export async function holdApp(tx: Executor, request: GrantRequest): Promise<Held
 export async function issueCode(executor: Executor, session: BrowserSession, request: HeldRequest) {
   // a request can wait up to 10 minutes for its person, across a restart that broke the keys: a 503 here rolls back the
   // caller's transaction, rather than handing out a code /token can't redeem
-  await getSigningKey()
+  await getSigningKeys()
   const {token: code, hashedToken} = createTempToken()
   insertedRow(await executor.insert(oauthCodesTable).values({
     codeHash: hashedToken,
