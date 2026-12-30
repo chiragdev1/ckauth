@@ -416,6 +416,22 @@ node scripts/check-live-headers.js https://ckauth.chiragdev.com
 # "0 failed": the headers every deploy checks, including COOP/CORP per path and the /index.html redirect
 ```
 
+💻 laptop: check that rate limits are counted. Every API deploy runs this too.
+
+```bash
+node scripts/check-live-limits.js https://ckauth.chiragdev.com
+# "rate limits: counted": a limited address says how many requests are left (the RateLimit header)
+```
+
+That header is the same whether counts are kept in Redis or, without `REDIS_URL`, in the API's memory. To see that they're in Redis, within a minute of the check above:
+
+🖥️ VPS, in `/opt/ckauth`:
+
+```bash
+docker compose exec redis redis-cli DBSIZE
+# 1 or more: the number of counts Redis holds now
+```
+
 For an outside opinion, run <https://securityheaders.com> and <https://www.ssllabs.com/ssltest/> on the address. Expect an **A** on both.
 
 ---
@@ -1211,7 +1227,7 @@ cd /opt/edge && docker compose up -d --force-recreate caddy
 |---|---|---|
 | A real user gets "Too many requests" | They (or someone guessing their password) hit a limit; see the table in [API.md](API.md#rate-limits) | Wait out the window (15 min for sign-in), or clear it now: `docker compose exec redis redis-cli --scan --pattern 'rl:signin-email*'` lists the keys of the three sign-in counts, then `redis-cli del <key>` |
 | Everyone at one office/school gets 429 on sign-in | They share one public IP, and 100 sign-ins per 15 min is the per-IP limit | Raise `signinPerIp` in `src/app/middlewares/rate-limit.ts` |
-| Limits seem to do nothing; API logs show `redis error` | Redis is down, and limits fail open on purpose so sign-in keeps working | `docker compose ps redis`; `docker compose up -d redis` |
+| Limits seem to do nothing; API logs show `redis error` or `rate limit not counted` | Redis is down, and limits fail open on purpose so sign-in keeps working | `docker compose ps redis`; `docker compose up -d redis` |
 | Every request appears to come from one IP | The API isn't seeing the real client address | It must be reached only through the edge proxy (it trusts exactly one proxy hop) |
 
 ### Deploys (GitHub Actions)
@@ -1225,6 +1241,7 @@ cd /opt/edge && docker compose up -d --force-recreate caddy
 | `--wait` → `container … is unhealthy` | The new version doesn't start | 🖥️ `docker compose logs api`; usually a missing setting in `api.env`. Roll back if needed |
 | `network edge … could not be found` | The edge proxy isn't running | 🖥️ `cd /opt/edge && docker compose up -d` |
 | `caddy validate` fails | A syntax error in `deploy/ckauth.caddy` | Fix it and push; the proxy kept its old, working config |
+| The `Rate limits` step fails | The new API is live but isn't counting requests | Look for `rate limit not counted` or `redis error` in `docker compose logs api`; `docker compose ps redis` |
 | Smoke test fails, everything else passed | The `DOMAIN` variable is missing or wrong in the `production` environment; or, for the API, `/api/health` answers `503` because the new API can't reach its database (check `DATABASE_URL` in `api.env` and `docker compose logs api`) | Step 7d |
 | The deploy job never starts | Required reviewers are on | Approve it in the run |
 | `Refusing to deploy: … would go back` | The run or its image is older than what's live: a re-run, or an older merge approved after a newer one | Start a new run of the workflow on `main` (**Run workflow**, tag empty). If you rolled back and the bad commit isn't fixed or reverted on `main` yet, do that first: any newer run of this service brings it back. If the older merge was the only one to change this service, that run is what deploys it. To go back on purpose, [type the tag](#rolling-back) |

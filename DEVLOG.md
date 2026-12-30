@@ -767,6 +767,17 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 
 ---
 
+## 30 Dec 2026 · Rate limits that start on their own
+**In short:** a rate limit's start no longer depends on the Redis connection, and the limits are now tested with counts in a real Redis. No migration, no new settings, no server step.
+
+- **No script to load:** the limiter counts with a small script that runs inside Redis. It's now sent with every count instead of being loaded once at the start, so Redis can start later than the API, or restart, in any order.
+- **Giving a count back never makes a key:** one whose window had just ended could have left a key with no expiry.
+- **The library's messages go to our log** as `rate limit not counted`, with the limit's name. It used to print them itself.
+- **Tests:** every limit runs twice, counted in memory and in Redis, and a new file starts and stops Redis's connection under a running API (`test/redis-restarts.test.ts`). The suite now needs Redis as well as Postgres; `pnpm db:up` starts both.
+- **API deploys check the live limits** with `scripts/check-live-limits.js`: a limited address must say how many requests are left.
+
+---
+
 ## Lessons
 Mistakes and the rules learned from them are kept topic by topic in [LEARNINGS.md](LEARNINGS.md).
 

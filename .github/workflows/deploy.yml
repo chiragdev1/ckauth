@@ -90,3 +90,7 @@ jobs:
       - name: Security headers
         run: node scripts/check-live-headers.js "https://${{ vars.DOMAIN }}"
 
+      # a limited address says how many requests are left; check the live api really sends it
+      - name: Rate limits
+        if: ${{ inputs.service == 'api' }}
+        run: node scripts/check-live-limits.js "https://${{ vars.DOMAIN }}"
