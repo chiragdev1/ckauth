@@ -39,7 +39,7 @@ async function main() {
 
     // codes a day past their expiry and refresh tokens past their idle expiry, hourly beside the requests
     runEvery(hour, () => pruneExpiredOauthGrants()
-      .then((deleted) => logger.info(deleted, 'expired oauth grants pruned'))
+      .then((deleted) => logger.info({...deleted}, 'expired oauth grants pruned'))
       .catch((error) => logger.error({err: error}, 'oauth grant pruning failed')))
 
     // what the privacy policy promises to delete within the hour: expired sessions and unconfirmed email changes

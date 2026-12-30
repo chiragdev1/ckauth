@@ -18,7 +18,7 @@ const fails = (added, what, alerted) => {
 }
 
 test('letters and spaces, 60 at most, pass', () => {
-  assert.deepEqual(check(`logger.warn('${'a'.repeat(60)}')\nlogger.info(deleted, "Expired grants pruned")\nlogger.debug(\`no substitution\`)`), [])
+  assert.deepEqual(check(`logger.warn('${'a'.repeat(60)}')\nlogger.info({...deleted}, "Expired grants pruned")\nlogger.debug(\`no substitution\`)`), [])
 })
 
 test('punctuation, digits and a message over 60 characters fail', () => {
@@ -30,6 +30,18 @@ test('punctuation, digits and a message over 60 characters fail', () => {
 test('a message that is computed fails', () => {
   for (const call of ['logger.info(message)', 'logger.info({a}, message)', 'logger.info(`port ${port}`)', 'logger.info({a}, `for ${name}`)', 'logger.info({a}, \'for \' + name)', 'logger.info(describe(a))', 'logger.error({err}, broken ? message : \'redis error\')']) {
     fails(call, /must be fixed text/)
+  }
+})
+
+test('with two arguments the first has to be an object: pino takes a text there as the message, and drops the second', () => {
+  for (const first of ['String(error)', '`for ${email}`', '\'for \' + email', 'deleted', '\'fixed text\'', '{a}.a']) {
+    fails(`logger.error(${first}, 'redis error')`, /first argument must be an object written out/)
+  }
+})
+
+test('a level method that is not called directly on its logger fails', () => {
+  for (const use of ['logger[\'error\'](\'bad: 1\')', 'req.log[level](\'x\')', 'logger.error.call(logger, \'bad: 1\')', 'logger.error!(\'bad: 1\')', 'promise.catch(logger.error)', 'const {error} = logger', 'const {error: say} = req.log']) {
+    fails(use, /call its level methods directly/)
   }
 })
 

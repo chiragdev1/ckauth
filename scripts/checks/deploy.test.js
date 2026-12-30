@@ -16,7 +16,7 @@ const NEW = '# the new ckauth site\n'
 const OTHER = '# another site on this server\n'
 
 // validate fails on a file with BROKEN in it; FAIL names what else fails (reload1, reload2, prune); KILL_AT_RELOAD sends
-// deploy.sh a TERM during that reload. it writes down what it was asked and what the files held at the time
+// deploy.sh a TERM during that reload, and restore-killed in FAIL sends one while the old file is put back. it writes down what it was asked and what the files held at the time
 const docker = `#!/usr/bin/env bash
 echo "docker $*" >> "$CALLS"
 case "$*" in
@@ -42,6 +42,7 @@ esac
 `
 const mv = `#!/usr/bin/env bash
 case ",$FAIL," in *",restore,"*) case "$*" in *"/previous "*) exit 1 ;; esac ;; esac
+case ",$FAIL," in *",restore-killed,"*) case "$*" in *"/previous "*) kill -TERM "$PPID" ;; esac ;; esac
 exec /bin/mv "$@"
 `
 
@@ -159,6 +160,15 @@ describe('deploy.sh', () => {
     assert.equal(seen('live-at-reload-1'), NEW)
     assert.equal(read(live), OLD)
     assert.equal(reloads, 2)
+    assert.deepEqual(leftovers(), [])
+  })
+
+  test('killed while the old file is being put back: the clean-up still finishes', () => {
+    const { ok, output, reloads } = deploy({ fail: 'reload1,restore-killed' })
+    assert.ok(!ok)
+    assert.equal(read(live), OLD)
+    assert.equal(reloads, 2)
+    assert.match(output, /the one before is back/)
     assert.deepEqual(leftovers(), [])
   })
 

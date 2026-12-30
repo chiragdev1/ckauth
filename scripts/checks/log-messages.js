@@ -207,6 +207,23 @@ function receiverOf(tokens, at) {
   return last === 'log' && name(at - 4) === 'req' && !isMember(at - 5) ? 'req.log' : null
 }
 
+// an object written out, {…}: the only first argument pino can't take for the message
+const isObject = argument => argument[0].value === '{' && argument.at(-1).value === '}'
+
+// a logger used in a way that hides which message is logged: logger[level], logger.error handed on or called through
+// something else, or its methods taken out of it (const {error} = logger)
+function hidesItsCalls(tokens, at) {
+  const { type, value } = tokens[at]
+  if (type !== 'name') return false
+  if (LEVELS.includes(value) && ['.', '?.'].includes(tokens[at - 1]?.value)) {
+    return RECEIVERS.includes(receiverOf(tokens, at)) && tokens[at + 1]?.value !== '('
+  }
+  // receiverOf reads the name two before the one it is asked about
+  if (!RECEIVERS.includes(receiverOf(tokens, at + 2))) return false
+  const start = value === 'log' && tokens[at - 1]?.value === '.' ? at - 2 : at
+  return tokens[at + 1]?.value === '[' || (tokens[start - 1]?.value === '=' && tokens[start - 2]?.value === '}')
+}
+
 // files: path to source, for everything in src/
 export function checkLogMessages(files, alerted = ALERTED) {
   const failures = []
@@ -222,6 +239,10 @@ export function checkLogMessages(files, alerted = ALERTED) {
       continue
     }
     for (const [at, token] of tokens.entries()) {
+      if (hidesItsCalls(tokens, at)) {
+        failures.push(`${file}:${token.line}: call its level methods directly on a logger, or its messages aren't checked (scripts/checks/log-messages.js)`)
+        continue
+      }
       const isCall = token.type === 'name' && LEVELS.includes(token.value)
         && (tokens[at - 1]?.value === '.' || tokens[at - 1]?.value === '?.') && tokens[at + 1]?.value === '('
       if (!isCall) continue
@@ -235,8 +256,12 @@ export function checkLogMessages(files, alerted = ALERTED) {
       calls[receiver]++
 
       const [first, second] = argumentsAt(tokens, at + 1)
-      // pino takes the message first, or second after an object of fields
-      const texts = (first && fixedTexts(first)) ?? (second && fixedTexts(second))
+      // pino takes the message first, or second after an object of fields. a text in first place is the message whatever follows
+      if (second && !isObject(first)) {
+        failures.push(`${where}: a log call's first argument must be an object written out ({...fields}) when a message follows it`)
+        continue
+      }
+      const texts = first && fixedTexts(second ?? first)
       if (!texts) {
         const missing = !second && (!first || first[0].value === '{')
         failures.push(`${where}: ${missing ? 'a log call with no message' : 'a log message must be fixed text, with the rest as fields'}`)
