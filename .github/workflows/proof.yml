@@ -167,7 +167,6 @@ jobs:
   # the code changed in thousands of small ways, one at a time: a change no test notices is a rule nobody checks (P9)
   mutate:
     needs: mutation-needed
-    if: needs.mutation-needed.outputs.run == 'true'
     if: false
     runs-on: ubuntu-latest
     timeout-minutes: 120
