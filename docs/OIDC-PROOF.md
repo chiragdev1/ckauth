@@ -2,9 +2,9 @@
 
 The evidence behind [Sign in with CKAuth](OIDC.md): 14 **gates** (checks with a pass mark, set before the work began in [spec 07](specs/07-proof.md)), what each one found, and a table for every rule, threat and public checklist. It names what fails and what hasn't been done as plainly as what passes.
 
-> **The launch is not cleared.** 13 of the 14 gates are blockers. One of those fails today (P6), and one hasn't been done (P12), because it needs a **staging** server: a copy of production to practise on. `OIDC_ENABLED` stays off in production until they pass, or until the owner changes a gate in writing.
+> **The launch is not cleared.** 13 of the 14 gates are blockers. One of those fails today (P6), and one hasn't been done (P12), because it needs a **staging** server: a copy of production to practise on. `OIDC_ENABLED` stays off in production until they pass, or until the owner changes a gate in writing. One gate is changed that way, P6: it may stay unmet for our own demo app, with a closed list of reasons, and for no other app ([P6 in two steps](specs/07-proof.md#p6-in-two-steps)).
 
-Results are from 27 Dec 2026; the rows of [spec 09](specs/09-rs256.md) and what [P5](#p5-conformance) says about RS256 are from 29 Dec 2026. The heavy checks run on GitHub (`.github/workflows/proof.yml`): on every pull request that changes the code they cover, every Wednesday, and by hand. The logs are public, so a scanner there says how many problems it has, never which.
+Results are from 27 Dec 2026; the rows of [spec 09](specs/09-rs256.md) and what [P5](#p5-conformance) says about RS256 are from 29 Dec 2026. [P6's lists](#checklists) were read again on 2 Jan 2027, at commit `5d5f77b`. The heavy checks run on GitHub (`.github/workflows/proof.yml`): on every pull request that changes the code they cover, every Wednesday, and by hand. The logs are public, so a scanner there says how many problems it has, never which.
 
 ## The gates
 
@@ -15,7 +15,7 @@ Results are from 27 Dec 2026; the rows of [spec 09](specs/09-rs256.md) and what 
 | P3 | An independent client library | **Passed**, with `openid-client`, as an app with a server and as an app in the browser | `pnpm e2e oauth-server-app oauth-browser-app` |
 | P4 | Browser tests, with two tabs | **Passed:** all 208 tests on GitHub, in Chromium, Firefox, WebKit and a phone size. It found a [real fault](#what-the-proof-found) | `pnpm e2e`, or the `e2e` jobs, one for each browser setup |
 | P5 | The OpenID Foundation's conformance suite | **Passed** (29 Dec 2026). "Config OP" passes, and "Basic OP" fails only for the two causes decision G1 allows: [below](#p5-conformance) | The `conformance` job |
-| P6 | Public checklists | **Failed.** RFC 9700 and RFC 10017 are answered in full. ASVS 10.4.2 is only partly met, and chapters 6 and 7, about ordinary sign-in, aren't met yet: [the lists](#checklists) | Read them again when the code or the standards change |
+| P6 | Public checklists | **Failed.** Read again on 2 Jan 2027. Every item has an answer, and 17 of ASVS aren't fully met: 14 of the 53 in chapters 6 and 7, about ordinary sign-in, and 9.2.1, 10.4.1 and 10.4.2. Eight rows of the two RFCs aren't fully met either: two things they require (RFC 9700 4.11.2 and 4.13) and six they advise. Each has its reason in [the lists](#checklists). What the gate stops is split in two: [our demo app, and any other app](specs/07-proof.md#p6-in-two-steps) | Read them again when the code or the standards change |
 | P7 | Races, 100 rounds each | **Passed:** no survivor and no deadlock, also with the bad order forced. It found one fault | `RACE_ROUNDS=100 pnpm test:only oidc-races oauth-app-locks connected-apps` |
 | P8 | Generated input, 10,000 cases each | **Passed:** no crash, no `500`, nothing wrongly accepted | `FUZZ_CASES=10000 pnpm test:only oidc-generated oauth-authorize-fuzz` |
 | P9 | Mutation testing | **Passed:** 2,095 of 2,187 changes caught (95.8%; 90% is needed), and no survivor without a reason in the files where each must have one | The `mutate` and `mutation-score` jobs: weekly, by hand, and on a pull request that touches `src/app/oauth/`, `src/app/oidc/`, their tests or the mutation setup. **Skipped isn't passed:** before a launch, run `proof.yml` by hand on that commit |
@@ -255,7 +255,7 @@ A **threat model** lists what an attacker could try before asking whether the co
 | S | **An app is hacked**, with its secret and tokens | It holds only what its people allowed. Switching it off ends everything at once | `admin-apps: nothing issued before works, also after switching on` |
 | S | **A signing key leaks** (RS256 or ES256) | Replace it; CKAuth accepts nothing signed with it afterwards. Every app's owner is told, to fetch the key list again. The drill on staging is gate P12 | `oidc-keys: a leaked key: once it's replaced and not listed`<br>`oidc-keys: row 10: changing the RSA key in four steps breaks no sign-in` |
 | S | **Another program on the same device** poses as a mobile or desktop app | The person is asked every time, and told it's an app on this device | `oauth-authorize: consent again, and prompt=none gives consent_required` |
-| I | **A copied access token** works for its last minutes at an app's own server | 10 minutes of life. CKAuth's own `/oauth/userinfo` refuses it at once | **Accepted risk**, looked at again before the first outside app ([G3](specs/README.md#the-four-big-decisions)) |
+| I | **A copied access token** works for its last minutes at an app's own server | 10 minutes of life. CKAuth's own `/oauth/userinfo` refuses it as soon as the permission is withdrawn or the app is switched off | **Accepted risk**, looked at again before the first outside app ([G3](specs/README.md#the-four-big-decisions)) |
 | D | **The whole server is flooded** | The limits above, and nothing in front of the server | **Accepted risk** for the Beta: one small server |
 
 ## Checklists
@@ -280,13 +280,13 @@ Three public lists of what a sign-in provider should do, read from their own sit
 | 2.6, 4.15 | An app can't choose its `client_id` or a claim | `admin-apps: what an admin may not enter`. IDs are random UUIDs, and `sub` is CKAuth's own |
 | 2.6 | No `http` addresses, except loopback | `app-addresses: row 1: at least 60` |
 | 2.6 | No CORS on the authorization endpoint | `oauth-browser-apps: nowhere else: /authorize, /logout, the consent api` |
-| 4.2.4 | No third-party content or `Referer` on the sign-in pages; a code works once, and a second use revokes its tokens (should) | `checks/caddy: COOP is off the sign-in chain only, the other headers stay`<br>`oauth-token: a second redemption is refused`. The access token isn't revoked: see 10.4.2 below |
+| 4.2.4 | No third-party content or `Referer` on the sign-in pages; a code works once, and a second use revokes its tokens (should) | `checks/caddy: COOP is off the sign-in chain only, the other headers stay`<br>`oauth-token: a second redemption is refused`. **Two parts aren't done.** The access token isn't revoked: see 10.4.2 below. And the header of every page, the consent screen included, shows the person's own photo, which comes from ImageKit: the `no-referrer` header keeps the page's address from it |
 | 4.4 | A defence against mix-up: `iss` in the answer | `oauth-consent: cancel: access_denied back to the app with state and iss` |
 | 4.8.2 | No PKCE downgrade | `oidc-generated: pkce: a code is redeemed by its own verifier`. Every code has a challenge: the column can't be empty |
-| 4.11.2 | The person is signed in before being redirected | `oauth-authorize: signed out: login_required`. Before the address is checked, errors stay on our page |
+| 4.11.2 | The person is signed in before being redirected | **Partly met.** Before a code is sent, always. But a faulty request (a wrong scope, say) goes straight back to the app with the error, signed in or not: `oauth-authorize: a bad redirect uri wins over every other error` shows that this happens only for a registered address. **Reason:** the rule is there because a stranger could register an app to send people to a fake page. Here only an admin registers apps and their addresses |
 | 4.12 | Never a 307 redirect | `oauth-authorize: every redirect is a 302, never a 307` |
-| 4.13 | The proxy cleans incoming headers | `oidc: the issuer never comes from the Host`. Caddy drops a visitor's own `X-Forwarded-For` |
-| 4.16 | No clickjacking | `checks/caddy: COOP is off the sign-in chain only, the other headers stay` |
+| 4.13 | The proxy cleans incoming headers, and its link to the server behind it is protected | **Partly met.** `oidc: the issuer never comes from the Host`. Caddy drops a visitor's own `X-Forwarded-For`. The link from Caddy to the API isn't encrypted. **Reason:** it never leaves the one server: it's a Docker network inside that server, shared with its other sites |
+| 4.16 | No clickjacking; an admin can allow an app's own page to frame CKAuth's (should) | `checks/caddy: COOP is off the sign-in chain only, the other headers stay`. The second part isn't done on purpose: no site may frame these pages, which is stricter |
 | 4.3.2 | Access tokens never in an address | `oauth-userinfo: a token in the query string is refused` |
 | 4.4.2, 4.5.3, 4.7.1 | The app checks `iss`, `nonce` and `state` | For the app. A real library does it against CKAuth: `e2e/oauth-server-app: an app with a server, using a real library` |
 | 4.17 | Rules for answers sent between windows | Not applicable: CKAuth answers with redirects only |
@@ -315,8 +315,8 @@ Three public lists of what a sign-in provider should do, read from their own sit
 | 10.3.2 | Scopes decide what is given | `oauth-userinfo: claims follow the token's scopes` |
 | 10.3.3 | The person is found by an ID that's never reassigned | `oauth-userinfo: a sub from another app's sector, or an unknown app, finds no one` |
 | 10.3.4 | Strength of sign-in, if required | Not applicable: `/oauth/userinfo` asks for none |
-| 10.4.1 | Exact return addresses per app | `oauth-authorize: a redirect uri registered to another app is refused` |
-| 10.4.2 | A code works once, and a second use revokes every token it gave | **Partly met.** Refresh tokens end at once: `oauth-token: a second redemption is refused`. The access token lives out its 10 minutes: the price of signed tokens, accepted for the Beta ([G3](specs/README.md#the-four-big-decisions)). The conformance suite says the same, as a warning |
+| 10.4.1 | Exact return addresses per app | **Partly met.** `oauth-authorize: a redirect uri registered to another app is refused`, and an `https` address matches character for character. An app on `127.0.0.1` may use any port. **Reason:** RFC 8252 §7.3 requires that exception, and RFC 9700 2.1 makes it too. The demo app has only an `https` address |
+| 10.4.2 | A code works once, and a second use revokes every token it gave | **Partly met.** Refresh tokens end at once: `oauth-token: a second redemption is refused`. The access token lives out its 10 minutes, at `/oauth/userinfo` too, and no test covers that part yet. Accepted for the Beta ([G3](specs/README.md#the-four-big-decisions)). The conformance suite says the same, as a warning. **Reason:** the price of signed tokens, which apps can check without asking CKAuth; looked at again before the first outside app |
 | 10.4.3 | Codes live 10 minutes at most | `oauth-token: an unknown or expired code is refused`. 60 seconds |
 | 10.4.4 | Only the grants needed | `oauth-token: grant_type is required, and only the two supported ones` |
 | 10.4.5 | Refresh replay is stopped | `oauth-token: presenting a rotated-out token again revokes the whole family` |
@@ -328,7 +328,7 @@ Three public lists of what a sign-in provider should do, read from their own sit
 | 10.4.11 | Only the scopes an app needs | `oauth-authorize: a scope the app is not registered for` |
 | 10.6.1 | No `token` answers | `oauth-authorize: the implicit flow (rule 1)` |
 | 10.6.2 | No forced sign-out | `oauth-logout: row 1: get and post from another site change nothing` |
-| 10.7.1 | Consent, and always when the app isn't sure | `oauth-authorize: consent again, and prompt=none gives consent_required` |
+| 10.7.1 | Consent, and always when the app isn't sure | `oauth-authorize: consent again, and prompt=none gives consent_required`. An earlier Allow counts for the same permissions when the app's identity is sure (an `https` address), as RFC 10017 6.3.3.2 permits |
 | 10.7.2 | The screen says what, for whom and how long | `oauth-consent: the app's name and host (rule 12)`<br>`e2e/connected-apps: allow an app, see it, disconnect it` |
 | 10.7.3 | People can review, change and withdraw | `connected-apps: the person's own apps, newest first`. Changing one means disconnecting and allowing again |
 
@@ -339,35 +339,64 @@ Three public lists of what a sign-in provider should do, read from their own sit
 | 9.1.1 | The signature is checked | `oauth-userinfo: a changed payload breaks the signature`<br>`jwt-token: rejects an access token, an expired, tampered or userless token` |
 | 9.1.2 | A list of algorithms, without `none` | `oauth-userinfo: algorithm confusion` |
 | 9.1.3 | Keys only from our own settings | `oauth-userinfo: a key the token points at (jwk, jku) is never used` |
-| 9.2.1 | Expiry is checked | `oauth-userinfo: expired, from the future, or older than an access token can live` |
+| 9.2.1 | Expiry is checked | **Partly met.** For every token that gives access: `oauth-userinfo: expired, from the future, or older than an access token can live`. An expired ID token is still accepted as a **hint** (`id_token_hint`) of which app and person a request is about. **Reason:** OpenID Connect's sign-out standard advises it, and a hint never signs anyone in: only the session cookie does |
 | 9.2.2 | The right kind of token | `oauth-userinfo: the id token is refused`<br>`session: an access token sent as the refresh token is a 401` |
 | 9.2.3, 9.2.4 | The right audience | `oauth-userinfo: a wrong issuer, a missing typ, or an audience list` |
 
 ### ASVS 5.0, chapters 6 and 7 (signing in, and sessions), level 2
 
-Ordinary sign-in is older than Sign in with CKAuth, and **these two chapters aren't met yet**. Below is what is met, and what [README.md](../README.md#known-limitations) already lists as missing. Items that aren't in the table are still being assessed, and none of them is claimed.
+Read again on 2 Jan 2027 at commit `5d5f77b`: all 53 items of levels 1 and 2 (level 2 includes level 1). **These two chapters aren't met yet:** 30 are met, 14 aren't fully met, and 9 don't apply. Most of the gaps are also in [README.md](../README.md#known-limitations). Where no test exists, the code that shows it is named.
+
+Each of the 14 has a **reason**: why our own demo app may be switched on before it's fixed ([P6 in two steps](specs/07-proof.md#p6-in-two-steps)). A reason doesn't make an item met. The reasons, and those in the other lists, are read again before any other app is let in, and 90 days after the switch at the latest.
+
+**The password reason,** shared by the seven password items (6.1.2, 6.2.1, 6.2.4, 6.2.5, 6.2.8, 6.2.11, 6.2.12): only our demo app will be open to sign-ins, and it keeps nothing, so a guessed password opens nothing new there. Guessing is limited per account and per address. The rules for new passwords are fixed before any other app is registered.
 
 | Item | Asks for | Answer |
 |---|---|---|
-| 6.2.1 | Passwords of 8 characters or more | **Not met:** 6 |
-| 6.2.2, 6.2.3 | Changing a password needs the current one | `password: needs the current password` |
-| 6.2.4, 6.2.12 | New passwords checked against known and leaked ones | **Not met** |
-| 6.2.5 | No rules about kinds of characters | `models: passwords must be 6 to 72 characters`. Length is the only rule |
-| 6.2.8 | The whole password counts | **Not met** beyond 72 bytes |
-| 6.2.9 | 64 characters are allowed | `models: passwords must be 6 to 72 characters` |
-| 6.3.2 | No default accounts | None exists: only `manage-users`, on the server, makes an admin: `models: an invite takes no role and no password` |
-| 6.3.3 | A second factor for everyone | **Not met:** admins only: `second-factor: row 6: an admin without a second factor gets nothing` |
-| 6.4.1 | First passwords are never handed out | `models: an invite takes no role and no password` |
+| 6.1.1 | The limits against password guessing are documented, and don't lock the owner out | Met: [the rate limits](API.md#rate-limits) |
+| 6.1.2 | A written list of words too easy to guess here, such as the product's name | **Not met:** no list. **Reason:** the password reason, above |
+| 6.1.3 | All ways of signing in documented together, with the strength each needs | Met: [the ways to sign in, side by side](API.md#ways-to-sign-in) |
+| 6.2.1 | Passwords of 8 characters or more | **Not met:** the API accepts 6 (`src/app/auth/models.ts`, `newPasswordModel`). The website asks for 8. **Reason:** the password reason, above |
+| 6.2.2, 6.2.3 | People can change their password, and need the current one | `password: needs the current password` |
+| 6.2.4 | New passwords checked against the 3,000 most common | **Not met.** **Reason:** the password reason, above |
+| 6.2.5 | No rules about kinds of characters | **Not met on the website**, which asks for a letter and a number (`frontend/src/lib/validation.ts`, `passwordRequirements`). In the API, length is the only rule. **Reason:** the password reason, above |
+| 6.2.6 | Password fields hide what is typed | Met: `PasswordField` in `frontend/src/components/form.tsx`, with a button to show it |
+| 6.2.7 | Pasting and password managers work | Met: nothing blocks pasting, and each field says what it holds (`autoComplete`) |
+| 6.2.8 | The whole password counts, exactly as typed | **Not met** beyond 72 bytes: the rest is ignored, when a password is set and at sign-in. **Reason:** the password reason, above |
+| 6.2.9 | 64 characters are allowed | `models: passwords must be 6 to 72 characters`. Beyond 72 bytes, see 6.2.8 |
+| 6.2.10 | No forced password changes | Met: nothing makes a password expire |
+| 6.2.11 | The words of 6.1.2 are refused | **Not met.** **Reason:** the password reason, above |
+| 6.2.12 | New passwords checked against leaked ones | **Not met.** **Reason:** the password reason, above |
+| 6.3.1 | The documented limits are built | `sign-in-limits: five wrong passwords from one address leave the owner signing in from another`<br>`sign-in-limits: twenty from many addresses stop unknown browsers`. If Redis is down they let requests through, as documented |
+| 6.3.2 | No default accounts | None exists. Only `manage-users`, on the server, makes an admin: `models: an invite takes no role and no password` |
+| 6.3.3 | A second factor for everyone | **Not met:** admins only: `second-factor: row 6: an admin without a second factor gets nothing`. **Reason:** anyone could be asked for a second factor only once there is a way back for a lost phone. Until then: limits on guessing, an email at a sign-in from a new browser, and a list of devices. Admins must have one |
+| 6.3.4 | No undocumented way in, and the same strength on each | Every session starts in `startSession` (`src/app/auth/utils/sessions.ts`), which refuses an account with a second factor when no code was typed: `second-factor: a sign-in that found no second factor a moment earlier gets no session` |
+| 6.4.1 | First passwords and activation links are random, short-lived and never become the password | `admin: creates an account without a password and emails a link to choose one`<br>`sign-up: stores only the hash of the link token, expiring in 15 minutes`. An invite link lasts 72 hours and works once |
 | 6.4.2 | No hints or secret questions | None exists |
+| 6.4.3 | Resetting a password doesn't get round the second factor | `second-factor: row 10: a password reset keeps the second factor` |
+| 6.4.4 | Replacing a lost second factor takes the same proof as setting it up | Both are one command on the server: `manage-users: run again it replaces the old one` |
 | 6.5.1 | A code works once | `second-factor: row 3: the same code a second time is refused` |
-| 6.5.3, 6.5.4 | Random secrets | `totp: a new secret is 20 random bytes` |
-| 6.5.5 | A code lives 30 seconds at most | `totp: row 4: one step early or late passes`. One step more is accepted each way, for phones whose clock is off (RFC 6238 §5.2 allows it) |
-| 6.6, 6.8 | Codes by phone; other sign-in providers | Not applicable: neither exists |
-| 7.1.2 | How many sessions, and what happens at the limit | `session: an 11th sign-in signs out the device used least recently` |
-| 7.2.1–7.2.3 | Sessions checked on the server, with random IDs | `session: a correctly signed token that is not the stored one`<br>`jwt-token: every token is unique` |
-| 7.2.4 | A new session at each sign-in | `sign-in: replaces that session instead of keeping two` |
-| 7.3.1 | An unused session ends | `session: a session that is over` |
-| 7.3.2 | A session has a longest life | **Not met:** one in regular use goes on |
+| 6.5.2, 6.5.4 | How recovery codes are stored, and how random they are | Not applicable: there are none |
+| 6.5.3 | The secret behind the codes is random | `totp: a new secret is 20 random bytes` |
+| 6.5.5 | A code lives 30 seconds at most | **Partly met:** a new one every 30 seconds, but one step early or late is accepted, so a code passes for up to 90 seconds in all: `totp: row 4: one step early or late passes`. The item also caps requests confirmed through another channel at 10 minutes. CKAuth's emailed links last longer (15 minutes, an email change 60, an invitation 72 hours), and none of them starts a session by itself. A reset link lets its holder choose a new password; an account with a second factor is still asked for its code at sign-in. **Reason:** phone clocks are off by some seconds, and RFC 6238 §5.2 allows one step each way. A code works once, and five wrong ones in a row lock it |
+| 6.6.1–6.6.3 | Codes by phone, text message or push | Not applicable: CKAuth sends none. An emailed link never starts a session by itself and never replaces the code; a reset link lets its holder choose a new password |
+| 6.8.1–6.8.4 | Signing in through another provider | Not applicable: CKAuth uses none. That leaves out only 6.7, which is level 3 |
+| 7.1.1 | How long a session lasts, unused and at most, is written down with reasons | **Partly met:** the 7 days without use are written down with their reason ([API.md](API.md#how-long-a-session-lasts)). A longest life isn't, because there is none yet. **Reason:** as 7.3.2 |
+| 7.1.2 | How many sessions, and what happens at the limit | [API.md](API.md#authentication): ten. `session: an 11th sign-in signs out the device used least recently` |
+| 7.1.3 | How CKAuth's sessions and the apps' work together is documented | [OIDC.md](OIDC.md#security-requirements), rules 18 and 22, and [signing out](API.md#get-oauthlogout) |
+| 7.2.1 | Sessions are checked on the server | `session: a tampered, expired or wrongly signed access token is a 401` |
+| 7.2.2 | Session tokens are made fresh, not fixed keys | `jwt-token: every token is unique` |
+| 7.2.3 | Tokens that only point to a session can't be guessed | Session cookies are signed tokens, so a guessed ID is no use without the signature: `session: a correctly signed token that is not the stored one` |
+| 7.2.4 | A new session token at each sign-in and each time the person proves who they are again | **Partly met.** Signing in, changing the password and an admin's confirmation each start a new session and end the one before: `sign-in: replaces that session instead of keeping two`<br>`admin-confirm: ends the session before: its cookies open nothing`, and `handleChangePassword` in `src/app/auth/controller.ts`. Asking to change the email also takes the password (and the code), and keeps the session. **Reason:** that answer counts for the one request only, and the session can do nothing more afterwards than before |
+| 7.3.1 | An unused session ends, as documented | `session: a session that is over`. The 7 days and the reason for them: [API.md](API.md#how-long-a-session-lasts) |
+| 7.3.2 | A session has a longest life | **Not met:** one in regular use goes on. **Reason:** it ends after 7 days without use, at a password change, and from the device list. An app can ask for a recent password itself (`max_age`) |
 | 7.4.1 | Signing out ends the session on the server | `session: clears both cookies and revokes the refresh token` |
-| 7.4.2 | Deleting an account ends its sessions | `session: a valid token for a deleted user is a 401` |
-| 7.6.1, 7.6.2 | Sessions at CKAuth and at apps behave as written, and none starts by itself | `oauth-logout: row 7: sign out ends this device only`<br>`oauth-authorize: max_age is measured from auth_time` |
+| 7.4.2 | Deleting an account ends its sessions | `admin: deletes a user, ends their sessions and tells them by email` |
+| 7.4.3 | Other sessions can be ended after a change of password or second factor | They always are: `password: sets the new password once and signs out every session`<br>`session: a change of password signs out every other device`<br>`manage-users: sets up a second factor` |
+| 7.4.4 | Signing out is easy to find on every signed-in page | Met: the menu in the header of every page (`UserMenu` in `frontend/src/components/layout.tsx`) |
+| 7.4.5 | Admins can end someone's sessions | **Not met:** an admin can only delete the account. **Reason:** the person can end every session, from the device list or by resetting the password. An admin can switch off an app, or delete an ordinary account |
+| 7.5.1 | Proving who you are again before changing what sign-in depends on, such as the email | `account: needs the right password, a session, and an address that isn't the current one`<br>`second-factor: without a code nothing changes, nothing is counted and no cookie is set`. A second factor is set up or replaced only on the server |
+| 7.5.2 | People can see their sessions and end them, after proving who they are again | **Partly met:** `session: signs that device out at once`<br>`session: signs out every other device and keeps this one`. Neither asks for the password. **Reason:** ending a session gives nobody access. Asking would slow down someone who is throwing an intruder out |
+| 7.6.1 | Sessions at CKAuth and at apps end, and ask again, as documented | `oauth-authorize: max_age is measured from auth_time`<br>`oauth-logout: row 7: sign out ends this device only` |
+| 7.6.2 | No session starts without consent or an action | A first sign-in to an app needs Allow, and later ones rest on that consent: `oauth-authorize: signed in without consent: consent_required` |
+

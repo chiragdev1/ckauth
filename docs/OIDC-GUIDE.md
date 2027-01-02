@@ -136,7 +136,7 @@ Most need no setting for an RS256 app. For an ES256 app, look for a setting name
 This is a whole small app: sign in, show the email, sign out. It uses Node.js 24 and `openid-client` version 6, and follows CKAuth's own browser test (`e2e/oauth-server-app.spec.ts`).
 
 1. Register a **confidential** app with the redirect URI `https://shop.example/callback` and the after sign-out address `https://shop.example/` (with your own host).
-2. To try it on your own machine, register a second app with `http://127.0.0.1:3000/callback` and `http://127.0.0.1:3000/`, and use `APP_ORIGIN=http://127.0.0.1:3000`. After sign-out addresses have no free port, so give the port.
+2. To try it on your own machine (for now on staging or your own copy of CKAuth), register a second app with `http://127.0.0.1:3000/callback` and `http://127.0.0.1:3000/`, and use `APP_ORIGIN=http://127.0.0.1:3000`. After sign-out addresses have no free port, so give the port.
 3. `npm init -y && npm install openid-client@6`
 4. Save this as `app.mjs`:
 
@@ -253,7 +253,7 @@ For a single-page app with no server of its own. It follows CKAuth's browser tes
 **Consider a server first.** In a browser app, any script that runs on your page can read the tokens. If you have a server, let it do the sign-in (the quickstart above) and give the page only a cookie.
 
 1. Register a **public** app with the redirect URI `https://notes.example/callback`. CKAuth lets pages on **the origin of your redirect URIs** (scheme, host and port) call it from the browser. This is called **CORS**.
-2. For development, register a second public app with `http://127.0.0.1:5173/callback`, and open your app at `http://127.0.0.1:5173`, not `localhost`. The port must be in the registered address for CORS to work.
+2. For development (for now on staging or your own copy of CKAuth), register a second public app with `http://127.0.0.1:5173/callback`, and open your app at `http://127.0.0.1:5173`, not `localhost`. The port must be in the registered address for CORS to work.
 3. `npm install openid-client@6`, and use it with your bundler:
 
 ```js

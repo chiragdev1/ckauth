@@ -88,6 +88,24 @@ What this means for a browser client:
 - **Every device has its own session.** Signing in on a phone doesn't sign out the laptop. A user can have up to **10** sessions; an 11th sign-in ends the one used least recently. [`GET /auth/sessions`](#get-authsessions) lists them.
 - **"Signed out" takes effect at once.** Each access token names its session, and every protected request checks that the session still exists. When a session ends (logout, signing out a device, a password reset or change, a deleted account), both of its tokens stop working on the next request.
 
+#### How long a session lasts
+
+**7 days without use** in production (`REFRESH_TOKEN_EXPIRY`). Each renewal starts the 7 days again. That is long enough that someone who comes back within a week isn't asked for the password, and short enough that a forgotten device doesn't stay signed in for long. There is **no longest life** yet, so a session in regular use doesn't end by itself ([known limitations](../README.md#known-limitations)).
+
+#### Ways to sign in
+
+Every way that proves who someone is with a password or an emailed link, side by side. "Code" is the six digits from an authenticator app, asked only of an account with a **second factor** (every admin, nobody else today).
+
+| Way | What is asked | Limits on guessing | Starts a session? |
+|---|---|---|---|
+| [Sign in](#post-authsign-in) | Email and password, and the code | 5 failed tries in 15 minutes for a known browser, or for an email and IP address together; 20 for an email from all new browsers, and 20 from all known ones. 100 tries of any kind in 15 minutes per IP address. 5 wrong codes in a row lock the codes for 15 minutes | Yes, in place of the one this browser had |
+| [First confirmation of the email](#post-authverify-emailtoken) | The emailed link (15 minutes, works once) and the password chosen at sign-up. No code: an account can't have a second factor before this | A wrong password cancels the link; 20 tries in 15 minutes per IP address | Yes, in place of the one this browser had |
+| [Changing the password](#post-authchange-password) | A session, the current password, and the code | 5 tries in 15 minutes per person. Wrong codes share sign-in's count | Yes: every session ends, and a new one starts on this device |
+| [Resetting the password](#post-authreset-passwordtoken), or accepting an invitation | The emailed link (15 minutes, an invitation 72 hours; works once) and a new password | 20 tries in 15 minutes per IP address. The link is a random value of 64 characters | No. Every session ends, and the person signs in, where an account with a second factor is asked for the code |
+| [An admin's confirmation](#post-adminreauth) | An admin's session, the password and the code | 5 wrong passwords in 15 minutes per admin. Wrong codes share sign-in's count | Yes, in place of the one that confirmed |
+
+Signing in to an app through [Sign in with CKAuth](#sign-in-with-ckauth-beta) uses these same ways. [Changing the email](#post-authchange-email) and [deleting the account](#delete-authme) also ask for the password (and, for the email, the code), for that one request: they start no session. All the limits, with what each one counts: [Rate limits](#rate-limits).
+
 Endpoints marked **🔒 Auth required** need a valid `access_token` cookie, and the user's email must be verified.
 
 ### Validation errors
@@ -1444,7 +1462,7 @@ Deletes a user and their profile picture. Their sessions end at once: the next r
 
 ### Apps
 
-The sites and apps that may use [Sign in with CKAuth](#sign-in-with-ckauth-beta). Only admins register them. These endpoints work while Sign in with CKAuth is switched off (`OIDC_ENABLED`), so apps can be prepared before it opens, and switched off after it closes.
+The sites and apps that may use [Sign in with CKAuth](#sign-in-with-ckauth-beta). Only admins register them. These endpoints work while Sign in with CKAuth is switched off (`OIDC_ENABLED`), so apps can be prepared before it opens (every app that is on starts working the moment it does), and switched off after it closes.
 
 - **Every write needs a recent confirmation** (🔑, `REAUTH_REQUIRED`), records one event in the same transaction, and shares one [rate limit](#rate-limits).
 - **Every verified admin gets an email** when an app is registered, gains an address or scope, gets a new secret or is switched on.

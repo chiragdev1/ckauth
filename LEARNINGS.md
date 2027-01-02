@@ -291,6 +291,7 @@ Every real mistake made while building CKAuth, grouped by topic, with the rule i
 - **A test helper's extra header changed what the browser did.** The fixtures add `X-Forwarded-For` to every request; Chromium treated it as a custom header and sent a preflight no real visitor would, so discovery looked broken in one browser only.
   → The test clears the header before the app's page loads. The browser's own console message, in the trace, showed the cause.
   **Rule:** a cross-origin test must send only what a real browser sends.
+- **A checklist row was marked met from the API's test alone.** "No rules about kinds of characters" named a test of the API's model, which passes, while the website's own form refused a password without a number. → Corrected on 2 Jan 2027. → **Rule:** before calling a requirement met, check every place a person meets it: the page as well as the API.
 
 - **A mock timer that never fired.** Each test switched on its own mock clock (`mock.timers`). The Postgres client cleared a timer left from the clock before, and Node (seen in 24.22) then takes *another* timer out of the current clock's queue, because it goes by position. The retry under test never came, and only when the timing was a little different.
   **Rule:** a test clock ignores timers it didn't make (`clock()` in `test/failed-emails.test.ts`). When a deliberate break also fails a test that has nothing to do with it, find out why: that's how this was found.

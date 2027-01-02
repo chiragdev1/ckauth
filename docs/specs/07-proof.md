@@ -10,7 +10,7 @@ Evidence, not opinion, that the 33 rules hold and that ordinary client software 
 
 ## The gates
 
-**A blocker that fails stops the launch.** Everything else is written down with a reason and a date.
+**A blocker that fails stops the launch.** One exception, for P6 and for our demo app only: [P6 in two steps](#p6-in-two-steps). Everything else is written down with a reason and a date.
 
 | # | Gate | Passes when | Blocker |
 |---|---|---|---|
@@ -29,6 +29,19 @@ Evidence, not opinion, that the 33 rules hold and that ordinary client software 
 | P13 | **Load** on `/oauth/token`, on staging | No errors at 20 a second for 5 minutes, 95% under 300 ms, ordinary sign-in not slowed by more than 20% | no |
 | P14 | **Nothing leaks** | After the whole test run, a search of every log line finds no code, token, secret, hint or email | yes |
 
+## P6 in two steps
+
+**In force with the owner's written yes, kept in the pull request that added this section.** P6 asks for every item, and some fixes come after the switch. So what it stops is split by who is at risk. **The gate says "Failed" until every item is met.**
+
+| Before | What P6 needs |
+|---|---|
+| the switch, **for the demo app only** | Every item is met, doesn't apply, or is one of these 17, each with its reason in [OIDC-PROOF.md](../OIDC-PROOF.md#checklists): 6.1.2, 6.2.1, 6.2.4, 6.2.5, 6.2.8, 6.2.11, 6.2.12, 6.3.3, 6.5.5, 7.1.1, 7.2.4, 7.3.2, 7.4.5, 7.5.2, 9.2.1, 10.4.1, 10.4.2. Eight rows of the RFCs count as answered by their reason, for the part named here. Two are required: signing the person in before a faulty request goes back to the app (RFC 9700 4.11.2), and encrypting the link from the proxy to the API (4.13). Six are advised: noticing a constant challenge (2.1.1), tokens bound to one sender (2.2.1, 4.9.3, 4.10), `private_key_jwt` (2.5), ending the access token of a code used twice and no third-party photo on the consent screen (4.2.4), letting an app's page frame CKAuth's (4.16), and ending refresh tokens with the session (RFC 10017 6.3.2.3). The rest of those rows must be met. Any other item that isn't met stops the switch |
+| **any other app** | The seven password items (6.1.2 and the six of 6.2) are fixed and **seen working on the live site**. For 6.2.8 that means new passwords: what is typed after 72 bytes is still ignored at sign-in. The other reasons are read again with an outside site in mind: each must still hold there, and the owner says yes in writing. An item whose reason no longer holds is fixed first. This holds for registering an app and for switching one on again |
+
+**The demo app** is one app, run by us, at one `https` address, which keeps nothing about a person once they sign out. Any other app is an outside app: a trial, a friend's, another site of ours, and any on `127.0.0.1` or a private scheme.
+
+The list is closed: adding an item takes the owner's written yes and a security review. The reasons are read again 90 days after the switch at the latest. No other gate is split.
+
 ## It must not
 
 - Count a test that was never seen to fail, or loosen a rule to make a tool pass.
@@ -41,7 +54,7 @@ P1, P7, P8 and P14 grow with each spec rather than at the end. Then P3 and P4, P
 
 ## Fails as a whole if
 
-any blocker is red, any blocker was skipped, or a result can't be reproduced from a written command.
+any blocker is red (P6: [except as written here](#p6-in-two-steps)), any blocker was skipped, or a result can't be reproduced from a written command.
 
 ## What building it taught
 

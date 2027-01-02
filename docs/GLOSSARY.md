@@ -259,7 +259,7 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 
 **OpenID conformance suite.** The OpenID Foundation's free test tool that checks a provider against the standard. Passing it is how providers show they're compliant (and is required for OpenID certification).
 
-**Gate.** A check with a pass mark that is set before the work begins. A gate that is a "blocker" stops the launch until it passes. The 14 for Sign in with CKAuth are in [OIDC-PROOF.md](OIDC-PROOF.md#the-gates).
+**Gate.** A check with a pass mark that is set before the work begins. A gate that is a "blocker" stops the launch until it passes, or until the owner changes it in writing. The 14 for Sign in with CKAuth are in [OIDC-PROOF.md](OIDC-PROOF.md#the-gates).
 
 **Threat model.** A list of what an attacker could try, made before asking whether the code stops it. **STRIDE** is a way to be thorough: six kinds of attack (spoofing, tampering, repudiation, information disclosure, denial of service, elevation of privilege), each asked of every part.
 
