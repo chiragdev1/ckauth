@@ -214,7 +214,38 @@ test('a sign-out request that can\'t be read gets its own message', async ({page
   await expect(page.getByRole('heading', {name: 'This sign-out link doesn\'t work'})).toBeVisible()
 })
 
-test('two tabs opening after the access token expired: nobody clicked, so both stay signed in', async ({page, context, verifiedUser}) => {
+test('two tabs opening after the access token expired take turns to renew, and both stay signed in', async ({page, context, verifiedUser}) => {
+  await signIn(page, verifiedUser)
+  await context.clearCookies({name: 'access_token'})
+  // the first renewal is held until both tabs have been refused, so the other tab needs one while it is under way
+  const codes: (string | undefined)[] = []
+  let renewals = 0
+  let letGo = () => {}
+  const released = new Promise<void>((resolve) => { letGo = resolve })
+  await context.route('**/api/auth/refresh', async (route) => {
+    if(++renewals === 1) await released
+    const response = await route.fetch()
+    codes.push((await response.json()).code)
+    await route.fulfill({response})
+  })
+  const other = await context.newPage()
+  const refused = [page, other].map((tab) => tab.waitForResponse((response) => response.url().endsWith('/api/auth/me') && response.status() === 401))
+  await Promise.all([page.goto('/dashboard'), other.goto('/dashboard'), ...refused])
+  // time for a second renewal to be sent, if it weren't waiting
+  await page.waitForTimeout(500)
+  expect(renewals).toBe(1)
+  letGo()
+
+  for(const tab of [page, other]) {
+    await expect(tab.getByRole('heading', {name: `Hi, ${verifiedUser.firstName}`})).toBeVisible()
+  }
+  // the second one carried the first one's new cookie
+  expect(codes).toEqual([undefined, undefined])
+  expect(await signedIn(page)).toBe(true)
+})
+
+test('two tabs opening after the access token expired, in a browser without web locks: both renew at once, nobody clicked, so both stay signed in', async ({page, context, verifiedUser}) => {
+  await context.addInitScript(`Object.defineProperty(Navigator.prototype, 'locks', {configurable: true, value: undefined})`)
   await signIn(page, verifiedUser)
   await context.clearCookies({name: 'access_token'})
   // hold both renewals until each tab has sent one, so they carry the same refresh token, and the winner's answer until the
