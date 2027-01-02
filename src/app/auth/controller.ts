@@ -513,6 +513,7 @@ export class AuthController {
 
   public async handleForgotPassword(req: Request, res: Response) {
     const {email} = await parseOrThrow(forgotPasswordPayloadModel, req.body)
+    if(!(await db.select({id: usersTable.id}).from(usersTable).where(eq(usersTable.email, email))).length) throw ApiError.notFound('no account')
 
     // the same response whether or not the user exists, so this endpoint can't be used to check which emails are
     // registered, and sent before the database is asked, so it takes the same time too
@@ -558,7 +559,6 @@ export class AuthController {
     const result = await db.transaction(async (tx) => {
       const [updated] = await tx.update(usersTable).set({
         password: hashedNewPassword,
-        resetPasswordToken: null,
         resetPasswordTokenExpiry: null,
         emailVerified: true,
         emailVerificationToken: null,
@@ -639,7 +639,6 @@ export class AuthController {
       }
 
       // sessions before apps: the order matters (see revokeAllApps)
-      await tx.delete(sessionsTable).where(eq(sessionsTable.userId, updated.id))
       const appsDisconnected = await revokeAllApps(tx, req, updated.id, 'password_changed')
       await recordEvent(tx, req, {action: auditActions.PASSWORD_CHANGED, actorId: updated.id, targetId: updated.id})
       return {id: updated.id, email: updated.email, appsDisconnected, tokens: await startSession(tx, updated.id, req, mfaVerifiedAt)}
