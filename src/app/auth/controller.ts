@@ -8,7 +8,7 @@ import { db } from '../../db/index.js';
 import { oauthClientsTable, oauthConsentsTable, sessionsTable, usersTable } from '../../db/schema.js';
 import { and, asc, desc, eq, gt, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
 import { generateAccessToken, generateRefreshToken, getTokenExpiry, verifyRefreshToken } from './utils/jwt-token.js';
-import { clearSessionCookies, describeClient, endBrowserSession, endReusedSession, type Executor, sessionOfCookie, setSessionCookies, startSession } from './utils/sessions.js';
+import { clearSessionCookies, describeClient, endBrowserSession, type Executor, sessionOfCookie, setSessionCookies, startSession } from './utils/sessions.js';
 import { createTempToken, hashToken } from './utils/tokens.js';
 import { safeUserColumns } from './utils/user-columns.js';
 import { ApiError } from '../../utils/api-error.js';
@@ -16,6 +16,7 @@ import { ApiResponse } from '../../utils/api-response.js';
 import { parseOrThrow } from '../../utils/validate.js';
 import { auditActions, EMAIL_CHANGE_LINK_MS, getFrontendUrl, PASSWORD_HASH_ROUNDS, userRolesEnum } from './utils/constants.js';
 import { recordEvent } from './utils/audit.js';
+import { endIfReused, tellOfReuse } from './utils/session-reuse.js';
 import { checkCode, PasswordReplaced, withFactor } from './utils/second-factor.js';
 import { isMarkOf, readBrowserCookie, rememberBrowser } from './utils/known-browser.js';
 import { placeOfApp } from '../oauth/app-addresses.js';
@@ -52,28 +53,6 @@ function sessionEndedIfReplaced(error: unknown): never {
     throw ApiError.unauthorized('Session has ended')
   }
   throw error
-}
-
-// ends the session a replaced refresh token belongs to, if it is one (sessions.ts), and records it in the same transaction
-async function endIfReused(tx: Executor, req: Request, refreshToken: string) {
-  const ended = await endReusedSession(tx, refreshToken)
-  if(!ended) {
-    return null
-  }
-  // the same browser at the same address is most likely a renewal whose answer never arrived, not someone else
-  const client = describeClient(req)
-  const sameBrowser = client.userAgent === ended.userAgent && client.ipAddress !== null && client.ipAddress === ended.ipAddress
-  await recordEvent(tx, req, {action: auditActions.SESSION_REUSE_DETECTED, actorId: null, targetId: ended.userId, details: {sameBrowser}})
-  const [owner] = await tx.select({email: usersTable.email, firstName: usersTable.firstName}).from(usersTable).where(eq(usersTable.id, ended.userId))
-  return {...ended, ...owner!, sameBrowser}
-}
-
-// after the commit. nothing is sent for the same browser; the session ended and the event is recorded either way
-function tellOfReuse(req: Request, reuse: Awaited<ReturnType<typeof endIfReused>>) {
-  if(!reuse || reuse.sameBrowser) {
-    return
-  }
-  deliver(req.log, {kind: 'session-reuse', to: reuse.email, userId: reuse.userId, details: {firstName: reuse.firstName, device: describeDevice(reuse.userAgent), ipAddress: reuse.ipAddress}})
 }
 
 // the session this browser already had makes way for the one being started, instead of staying in the device list. its

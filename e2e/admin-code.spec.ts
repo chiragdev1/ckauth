@@ -114,6 +114,49 @@ test('a session from before the code can only sign in again, and going back from
   await expect(page.getByText('Total users')).toBeVisible()
 })
 
+test('confirming in one tab leaves the other signed in and confirmed', async ({page: first, context, verifiedUser}) => {
+  await manageUsers(['role', verifiedUser.email, 'admin'])
+  const secret = await enrol(verifiedUser)
+  await forgetUsedCodes(verifiedUser)
+  await first.goto('/sign-in')
+  await typePassword(first, verifiedUser)
+  await codeBox(first).fill(codeNow(secret))
+  await signInButton(first).click()
+  await expect(first.getByRole('heading', {name: `Hi, ${verifiedUser.firstName}`})).toBeVisible()
+  await first.goto('/admin')
+  await expect(first.getByText('Total users')).toBeVisible()
+  const second = await context.newPage()
+  await second.goto('/admin')
+  await expect(second.getByText('Total users')).toBeVisible()
+
+  async function invite(page: Page, email: string) {
+    await page.getByRole('button', {name: 'Invite a user'}).click()
+    await page.getByLabel('First name').fill('Nia')
+    await page.getByLabel('Email', {exact: true}).fill(email)
+    await page.getByRole('button', {name: 'Send invite'}).click()
+  }
+
+  await invite(first, `first-${verifiedUser.email}`)
+  const dialog = first.getByRole('dialog')
+  await dialog.getByLabel('Your password').fill(verifiedUser.password)
+  await forgetUsedCodes(verifiedUser)
+  await dialog.getByLabel('Code from your authenticator app').fill(codeNow(secret))
+  await dialog.getByRole('button', {name: 'Confirm'}).click()
+  await expect(first.getByText('Invite sent to')).toBeVisible()
+
+  // the second tab was open all along: it reads, and writes without being asked again
+  await second.getByPlaceholder('Search name or email').fill(`first-${verifiedUser.email}`)
+  await expect(second.getByText('Nia', {exact: true}).first()).toBeVisible()
+  await invite(second, `second-${verifiedUser.email}`)
+  await expect(second.getByText('Invite sent to')).toBeVisible()
+  await expect(second.getByRole('dialog')).toHaveCount(0)
+
+  for(const tab of [first, second]) {
+    await tab.reload()
+    await expect(tab.getByText('Total users')).toBeVisible()
+  }
+})
+
 // the dashboard's two forms, from the button that opens each to the one that sends it
 async function fillNewPassword(page: Page, current: string, next: string) {
   await page.getByLabel('Current password', {exact: true}).fill(current)

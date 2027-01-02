@@ -60,33 +60,33 @@ Controller line = where `handleX` starts. "Audit" is the `auditActions` key writ
 
 | Endpoint | Handler (line) | Limiters (`rateLimits.`) | Model (`models.ts`) | Audit | Mail sent | Frontend caller | Test | API.md |
 |---|---|---|---|---|---|---|---|---|
-| POST /auth/sign-up | handleSignup (102) | signupPerIp, signupPerEmailFrom | signupPayloadModel | none (dropped 6 Nov) | EmailVerification / AccountExists | pages/sign-up.tsx | sign-up | 190 |
-| POST /auth/sign-in | handleSignin (189) | signinPerIp, signinPerEmailFrom, signinPerEmail, signinPerEmailKnown (the last three failures only) | signinPayloadModel | SIGN_IN_FAILED db (in the background), SIGN_IN tx, SESSION_REUSE_DETECTED tx | EmailVerification (unverified), NewSignIn (unknown browser), SessionReuse | pages/sign-in.tsx | sign-in | 256 |
-| POST /auth/verify-email/:token | handleVerifyEmail (286) | verifyEmailPerIp | verifyEmailPayloadModel | EMAIL_VERIFIED tx, SESSION_REUSE_DETECTED tx | Welcome, SessionReuse | pages/verify-email.tsx | verify-email | 222 |
-| POST /auth/logout | handleLogout (345) | none | none | none | none | lib/auth.tsx | session | 326 |
-| GET /auth/me | handleMe (352) | none | none | none | none | lib/auth.tsx | session | 340 |
-| POST /auth/refresh | handleRefresh (452) | refreshPerIp | none (cookie) | SESSION_REUSE_DETECTED tx (a replaced token) | SessionReuse (other browser or address) | lib/api.ts (auto) | session, session-reuse | 296 |
-| GET /auth/sessions | handleListSessions (357) | none | none | none | none | dashboard.tsx useSessions | session | 488 |
-| DELETE /auth/sessions/:id | handleRevokeSession (375) | none | sessionIdParamsModel | SESSIONS_REVOKED tx `{count:1,current}` | none | dashboard.tsx SessionsCard | session | 516 |
-| DELETE /auth/sessions | handleRevokeOtherSessions (401) | none | none | SESSIONS_REVOKED tx `{count}` (only if ≥ 1) | none | dashboard.tsx SessionsCard | session | 535 |
+| POST /auth/sign-up | handleSignup (86) | signupPerIp, signupPerEmailFrom | signupPayloadModel | none (dropped 6 Nov) | EmailVerification / AccountExists | pages/sign-up.tsx | sign-up | 190 |
+| POST /auth/sign-in | handleSignin (168) | signinPerIp, signinPerEmailFrom, signinPerEmail, signinPerEmailKnown (the last three failures only) | signinPayloadModel | SIGN_IN_FAILED db (in the background), SIGN_IN tx, SESSION_REUSE_DETECTED tx | EmailVerification (unverified), NewSignIn (unknown browser), SessionReuse | pages/sign-in.tsx | sign-in | 256 |
+| POST /auth/verify-email/:token | handleVerifyEmail (261) | verifyEmailPerIp | verifyEmailPayloadModel | EMAIL_VERIFIED tx, SESSION_REUSE_DETECTED tx | Welcome, SessionReuse | pages/verify-email.tsx | verify-email | 222 |
+| POST /auth/logout | handleLogout (318) | none | none | none | none | lib/auth.tsx | session | 326 |
+| GET /auth/me | handleMe (325) | none | none | none | none | lib/auth.tsx | session | 340 |
+| POST /auth/refresh | handleRefresh (425) | refreshPerIp | none (cookie) | SESSION_REUSE_DETECTED tx (a replaced token) | SessionReuse (other browser or address) | lib/api.ts (auto) | session, session-reuse | 296 |
+| GET /auth/sessions | handleListSessions (330) | none | none | none | none | dashboard.tsx useSessions | session | 488 |
+| DELETE /auth/sessions/:id | handleRevokeSession (348) | none | sessionIdParamsModel | SESSIONS_REVOKED tx `{count:1,current}` | none | dashboard.tsx SessionsCard | session | 516 |
+| DELETE /auth/sessions | handleRevokeOtherSessions (374) | none | none | SESSIONS_REVOKED tx `{count}` (only if ≥ 1) | none | dashboard.tsx SessionsCard | session | 535 |
 | GET /auth/apps | handleListApps | none | none | none | none | lib/oauth.ts `getConnectedApps` (components/oauth-connected-apps.tsx) | connected-apps | yes |
 | DELETE /auth/apps/:clientId | handleDisconnectApp → `disconnectApp` (oauth/revoke.ts) | disconnectAppPerUser | clientIdParamsModel | CONSENT_REVOKED tx `{clientId, reason: 'user'}` (only if there was a consent) | none | lib/oauth.ts `disconnectApp` | connected-apps, e2e connected-apps | yes |
-| POST /auth/forgot-password | handleForgotPassword (540) | forgotPasswordPerIp, forgotPasswordPerEmailFrom, forgotPasswordPerEmail | forgotPasswordPayloadModel | none | ResetPassword | pages/forgot-password.tsx | password | 687 |
-| POST /auth/reset-password/:token | handleResetPassword (563) | resetPasswordPerIp | resetPasswordPayloadModel | PASSWORD_RESET tx | none | pages/reset-password.tsx | password | 709 |
-| POST /auth/change-password | handleChangePassword (638) | changePasswordPerUser | changePasswordPayloadModel (+ `code` for a second factor) | PASSWORD_CHANGED tx, MFA_FAILED / MFA_LOCKED db | PasswordChanged | dashboard.tsx ChangePasswordCard | password, second-factor, password-races | 747 |
-| POST /auth/upload-avatar | handleUploadAvatar (689) | uploadAvatarPerUser (+ multer `uploadAvatar`) | none (file) | AVATAR_CHANGED tx `{removed:false}` | none | dashboard.tsx ProfileCard | upload-avatar | 606 |
-| DELETE /auth/avatar | handleDeleteAvatar (738) | uploadAvatarPerUser | none | AVATAR_CHANGED tx `{removed:true}` (only if a photo existed) | none | dashboard.tsx ProfileCard | account | 647 |
-| PATCH /auth/me | handleUpdateProfile (769) | none | updateProfilePayloadModel | PROFILE_UPDATED tx (`profileChangeDetails`) | none | dashboard.tsx EditProfileForm | account | 377 |
-| DELETE /auth/me | handleDeleteAccount (801) | deleteAccountPerUser (failures only) | deleteAccountPayloadModel | ACCOUNT_DELETED tx | AccountDeleted('user') | dashboard.tsx DeleteAccountCard | account | 406 |
-| POST /auth/change-email | handleChangeEmail (877) | changeEmailPerUser | changeEmailPayloadModel (+ `code` for a second factor) | EMAIL_CHANGE_REQUESTED tx (the same for a taken address), MFA_FAILED / MFA_LOCKED db | ConfirmEmailChange (new) + EmailChangeRequested (old), or EmailTaken | dashboard.tsx ChangeEmailForm | account, second-factor, password-races | 434 |
-| POST /auth/confirm-email/:token | handleConfirmEmailChange (937) | confirmEmailChangePerIp | confirmEmailChangePayloadModel | EMAIL_CHANGED tx | EmailChanged (old address) | pages/confirm-email.tsx | account | 464 |
-| POST /auth/resend-verification | handleResendVerification (996) | resendVerificationPerIp, resendVerificationPerEmailFrom, resendVerificationPerEmail | resendVerificationPayloadModel | none | EmailVerification | components/resend-email.tsx | account | 661 |
-| GET /admin/stats | handleStats (admin 61) | none | none | none | none | lib/admin.ts useAdminData | admin, metrics | 1193 |
-| GET /admin/users | handleListUsers (104) | none | listUsersQueryModel | none | none | lib/admin.ts useAdminData | admin | 1219 |
-| GET /admin/activity | handleListActivity (253) | none | listActivityQueryModel | none | none | lib/admin.ts useActivity | activity | 1264 |
-| POST /admin/reauth | handleReauth (124) | adminReauthPerUser (failures only) | reauthPayloadModel (password + code) | ADMIN_REAUTH tx, ADMIN_REAUTH_FAILED / MFA_FAILED / MFA_LOCKED db | MfaLocked (fifth wrong code) | admin.tsx ReauthDialog | admin | 1344 |
-| POST /admin/users | handleInviteUser (164) | adminWritePerUser + requireRecentReauth | inviteUserPayloadModel (.strict) | USER_INVITED tx | Invite | admin.tsx InviteUserForm | admin | 1372 |
-| DELETE /admin/users/:id | handleDeleteUser (202) | adminWritePerUser + requireRecentReauth | userIdParamsModel | USER_DELETED tx | AccountDeleted (verified only) | admin.tsx DeleteUserButton | admin | 1401 |
+| POST /auth/forgot-password | handleForgotPassword (514) | forgotPasswordPerIp, forgotPasswordPerEmailFrom, forgotPasswordPerEmail | forgotPasswordPayloadModel | none | ResetPassword | pages/forgot-password.tsx | password | 687 |
+| POST /auth/reset-password/:token | handleResetPassword (535) | resetPasswordPerIp | resetPasswordPayloadModel | PASSWORD_RESET tx | none | pages/reset-password.tsx | password | 709 |
+| POST /auth/change-password | handleChangePassword (598) | changePasswordPerUser | changePasswordPayloadModel (+ `code` for a second factor) | PASSWORD_CHANGED tx, MFA_FAILED / MFA_LOCKED db | PasswordChanged | dashboard.tsx ChangePasswordCard | password, second-factor, password-races | 747 |
+| POST /auth/upload-avatar | handleUploadAvatar (659) | uploadAvatarPerUser (+ multer `uploadAvatar`) | none (file) | AVATAR_CHANGED tx `{removed:false}` | none | dashboard.tsx ProfileCard | upload-avatar | 606 |
+| DELETE /auth/avatar | handleDeleteAvatar (702) | uploadAvatarPerUser | none | AVATAR_CHANGED tx `{removed:true}` (only if a photo existed) | none | dashboard.tsx ProfileCard | account | 647 |
+| PATCH /auth/me | handleUpdateProfile (729) | none | updateProfilePayloadModel | PROFILE_UPDATED tx (`profileChangeDetails`) | none | dashboard.tsx EditProfileForm | account | 377 |
+| DELETE /auth/me | handleDeleteAccount (761) | deleteAccountPerUser (failures only) | deleteAccountPayloadModel | ACCOUNT_DELETED tx | AccountDeleted('user') | dashboard.tsx DeleteAccountCard | account | 406 |
+| POST /auth/change-email | handleChangeEmail (819) | changeEmailPerUser | changeEmailPayloadModel (+ `code` for a second factor) | EMAIL_CHANGE_REQUESTED tx (the same for a taken address), MFA_FAILED / MFA_LOCKED db | ConfirmEmailChange (new) + EmailChangeRequested (old), or EmailTaken | dashboard.tsx ChangeEmailForm | account, second-factor, password-races | 434 |
+| POST /auth/confirm-email/:token | handleConfirmEmailChange (889) | confirmEmailChangePerIp | confirmEmailChangePayloadModel | EMAIL_CHANGED tx | EmailChanged (old address) | pages/confirm-email.tsx | account | 464 |
+| POST /auth/resend-verification | handleResendVerification (946) | resendVerificationPerIp, resendVerificationPerEmailFrom, resendVerificationPerEmail | resendVerificationPayloadModel | none | EmailVerification | components/resend-email.tsx | account | 661 |
+| GET /admin/stats | handleStats (admin 64) | none | none | none | none | lib/admin.ts useAdminData | admin, metrics | 1193 |
+| GET /admin/users | handleListUsers (107) | none | listUsersQueryModel | none | none | lib/admin.ts useAdminData | admin | 1219 |
+| GET /admin/activity | handleListActivity (263) | none | listActivityQueryModel | none | none | lib/admin.ts useActivity | activity | 1264 |
+| POST /admin/reauth | handleReauth (127) | adminReauthPerUser (failures only) | reauthPayloadModel (password + code) | ADMIN_REAUTH tx (+ SESSION_REUSE_DETECTED), ADMIN_REAUTH_FAILED / MFA_FAILED / MFA_LOCKED db. Starts a new session and sets its cookies | MfaLocked (fifth wrong code), SessionReuse | admin-frame.tsx ReauthDialog | admin, admin-confirm | 1344 |
+| POST /admin/users | handleInviteUser (182) | adminWritePerUser + requireRecentReauth | inviteUserPayloadModel (.strict) | USER_INVITED tx | Invite | admin.tsx InviteUserForm | admin | 1372 |
+| DELETE /admin/users/:id | handleDeleteUser (218) | adminWritePerUser + requireRecentReauth | userIdParamsModel | USER_DELETED tx | AccountDeleted (verified only) | admin.tsx DeleteUserButton | admin | 1401 |
 | GET /admin/apps, GET /admin/apps/:id | `AdminAppsController` (admin/apps-controller.ts) handleList, handleShow | none | listAppsQueryModel, appIdParamsModel | none | none | lib/oauth-apps.ts `useApps` (pages/oauth-apps.tsx) | admin-apps | yes |
 | POST /admin/apps | handleRegister | adminWritePerUser + requireRecentReauth | registerAppPayloadModel (.strict), then appAddressesModel | APP_REGISTERED tx | AppChanged (every verified admin) | admin-app-forms.tsx RegisterAppForm | admin-apps, app-addresses | yes |
 | PATCH /admin/apps/:id | handleUpdate | same | updateAppPayloadModel (.strict, `version`) | APP_UPDATED tx (only a real change) | AppChanged (gained address or scope) | admin-app-forms.tsx EditAppForm | admin-apps, oauth-app-locks | yes |
@@ -117,10 +117,10 @@ No event, on purpose: sign-up (dropped 6 Nov 2026, kept in a git stash), logout,
 Lines in brackets are file sizes, so you know whether to read the whole file.
 
 **`src/app/auth/`**
-- `controller.ts` [1035]: `AuthController`. Top-of-file constants: `DUMMY_PASSWORD_HASH` (timing-safe "no such user"),
+- `controller.ts` [983]: `AuthController`. Top-of-file constants: `DUMMY_PASSWORD_HASH` (timing-safe "no such user"),
   `VERIFICATION_LINK_MS`, `RESET_LINK_MS` (15 min), `ACCOUNT_EXISTS_MAIL_COOLDOWN_MS`, `EMAIL_CHANGE_LINK_MS` (60 min),
-  `RESEND_COOLDOWN_MS` (60 s), `verificationUrl()`, `profileChangeDetails()` (what `profile_updated` keeps), `endIfReused()` / `tellOfReuse()` / `replaceBrowserSession()`
-  (a replaced refresh token coming back; the session a sign-in or verify replaces). Handler lines in §2.
+  `RESEND_COOLDOWN_MS` (60 s), `verificationUrl()`, `profileChangeDetails()` (what `profile_updated` keeps), `replaceBrowserSession()`
+  (the session a sign-in or verify replaces). Handler lines in §2.
 - `routes.ts` [34]: every `/auth` route on one line each; the order of middleware there is the contract.
 - `models.ts` [108]: shared field models `emailModel` (7), `firstNameModel` (15), `lastNameModel` (16),
   `existingPasswordModel` (21); payload models from 27 on; `reqUserModel` (48) is what `authenticateToken` builds.
@@ -131,7 +131,10 @@ Lines in brackets are file sizes, so you know whether to read the whole file.
   `PasswordReplaced`), then uses the code up in the transaction that does `work`.
   `utils/totp.ts` [61] (RFC 6238 with node:crypto: `totpCode`, `matchingStep`, `base32`, `otpauthUrl`), `utils/totp-secret.ts` [71] (AES-256-GCM, `loadTotpKey` once
   per process, `sealTotpSecret`, `openTotpSecret`), `utils/enrol-second-factor.ts` [30] (only `manage-users.ts` may import it: check-repo).
-- `utils/sessions.ts` [131]: `MAX_SESSIONS_PER_USER` 10, `Executor` type (db or tx), `describeClient`, `startSession(tx, userId, req, mfaVerifiedAt)`, `hasSecondFactor`,
+- `utils/session-reuse.ts` [31]: `endIfReused(tx, req, token)` (a replaced refresh token coming back: ends its session, writes the event) and `tellOfReuse(req, reuse)` (the mail, after the commit). Used by
+  sign-in, verify, refresh and the admin's confirmation.
+- `utils/sessions.ts` [150]: `MAX_SESSIONS_PER_USER` 10, `Executor` type (db or tx), `describeClient`, `startSession(tx, userId, req, mfaVerifiedAt)`, `replaceConfirmedSession` (sudo mode: ends the
+  request's session, starts a new one and marks it; null when the session had ended; the only writer of `reauthenticatedAt`: check-repo), `hasSecondFactor`,
   `setSessionCookies`, `clearSessionCookies`, `sessionOfCookie` (by hash or signed `sid`), `endReusedSession` (one conditional delete).
 - `utils/known-browser.ts`: `knownBrowserCookieName`, `rememberBrowser(res, email, passwordHash)`, `readBrowserCookie(req, email)` (`{id, passwordMark}` or null), `isMarkOf(mark, passwordHash)`: a signed
   cookie (key derived from the refresh secret) that only picks which rate limit counts a sign-in; never proof of identity. It counts only while its mark
@@ -147,7 +150,7 @@ Lines in brackets are file sizes, so you know whether to read the whole file.
 
 **`src/app/admin/`**: `controller.ts` [261] (`adminUserFields` adds `lastActiveAt`, `deviceCount` subqueries;
 `activityFields` joins users twice as `actor_users`/`target_users`; `likePattern` escapes LIKE wildcards),
-`models.ts` [36] (`pageQueryModel` base), `middleware.ts` [46] (`requireSecondFactor` on every route: `MFA_ENROLL_REQUIRED` / `MFA_REQUIRED`; `requireRecentReauth` on writes: `REAUTH_REQUIRED`),
+`models.ts` [36] (`pageQueryModel` base), `middleware.ts` [48] (`requireSecondFactor` on every route: `MFA_ENROLL_REQUIRED` / `MFA_REQUIRED`; `requireRecentReauth` on writes: `REAUTH_REQUIRED`; a session row that is gone: `401` from both),
 `routes.ts` [25].
 
 **`src/app/metrics/`**: `sources.ts` (`referralSources = ['x']`, `normalizeRefSource`), `models.ts` (`refModel`,
@@ -393,6 +396,7 @@ commit the PNGs (check-dist compares the embedded SHA-256) → `docs/BRAND.md` "
 | Area | File |
 |---|---|
 | sign-up, sign-in, verify | sign-up, sign-in, verify-email |
+| an admin's confirmation (sudo mode): the new session, its races | admin-confirm; the page's turns between tabs: `frontend/test/api.test.ts` |
 | sessions, refresh, devices | session; a replaced token coming back: session-reuse |
 | profile, avatar removal, self-delete, resend, change email | account |
 | forgot/reset/change password | password |
@@ -589,7 +593,7 @@ Moved here from CLAUDE.md on 11 Nov 2026, word for word, so the file loaded ever
 - `src/app/auth/controller.ts`: `AuthController` class, one `handleX` method per endpoint
 - `src/app/auth/models.ts`: Zod schemas named `<thing>PayloadModel`
 - `src/app/auth/middleware.ts`: `authenticateToken` (sets `req.user`, including `role`, and `req.sessionId`, read from the database on every request; 401 once the token's session row is gone; rejects unverified users) and `authorizeRoles(...roles)` (403 unless `req.user.role` is listed; always after `authenticateToken`)
-- `src/app/auth/utils/sessions.ts`: `startSession(executor, userId, req, mfaVerifiedAt)` is the only way to start a session (one `sessions` row per device, max 10 per user, the access token carries its `sid`); `setSessionCookies`/`clearSessionCookies`; `endBrowserSession` is the one sign-out (by token hash **or** the refresh token's signed `sid`, so a cookie another tab just replaced still signs out). A replaced token coming back to `/refresh`, sign-in or verify ends its session (`endReusedSession`), except the previous one for 60 s. Ending a session = deleting its row. `user-columns.ts`'s `safeUserColumns` is the one list of user fields a client may see (`req.user`, profile edits, the admin list); select through it, never by hand. `users.refresh_token`/`reauthenticated_at` are unused leftovers kept for rollbacks; sudo mode lives on `sessions.reauthenticated_at`
+- `src/app/auth/utils/sessions.ts`: `startSession(executor, userId, req, mfaVerifiedAt)` is the only way to start a session (one `sessions` row per device, max 10 per user, the access token carries its `sid`); `setSessionCookies`/`clearSessionCookies`; `endBrowserSession` is the one sign-out (by token hash **or** the refresh token's signed `sid`, so a cookie another tab just replaced still signs out). A replaced token coming back to `/refresh`, sign-in, verify or an admin's confirmation ends its session (`endReusedSession`), except the previous one for 60 s. Ending a session = deleting its row. `user-columns.ts`'s `safeUserColumns` is the one list of user fields a client may see (`req.user`, profile edits, the admin list); select through it, never by hand. `users.refresh_token`/`reauthenticated_at` are unused leftovers kept for rollbacks; sudo mode lives on `sessions.reauthenticated_at`
 - `src/app/auth/utils/constants.ts`: `userRolesEnum` (`user`, `admin`) is the single source of the role values; `schema.ts`'s `user_role` Postgres enum and the Zod models are built from it. `PASSWORD_HASH_ROUNDS` lives here too
 - `src/app/admin/`: same layout as `auth/` (routes, controller, models, `middleware.ts` with `requireRecentReauth`), mounted at `/admin`; `router.use(authenticateToken, authorizeRoles('admin'), requireSecondFactor)` guards every route, reads included. Endpoints: stats, users (paged, `?search=`), `reauth` (sudo mode), invite (`POST /users`, a 72-hour set-password link through the reset flow) and delete (emails a verified user). Admins can't delete themselves or other admins through the API. `GET /activity` reads the audit log (filters `?action=`, `?userId=`; never returns IPs)
 - `src/app/metrics/`: `POST /metrics/visit` (no auth) counts visits from our own tagged links (`?ref=x`) in `referral_visits`, one counter per tag per day, with no IP, cookie or user. `sources.ts`'s `referralSources` is the only list of tags and `normalizeRefSource` the only way in: unknown tags are dropped, never stored. Sign-up's optional `ref` sets `users.signup_source` on insert only. The frontend half is `frontend/src/lib/referral.ts` (`captureReferral()` in `main.tsx`)
@@ -602,7 +606,7 @@ Moved here from CLAUDE.md on 11 Nov 2026, word for word, so the file loaded ever
 - `src/app/dev/routes.ts`: development-only routes (email previews, and `/dev/outbox` for the browser tests), mounted only when `NODE_ENV` isn't `production`; `frontend/src/pages/dev-emails.tsx` (`/dev/emails`) shows them. `check-dist.js` fails a build that ships it, and `check-repo.js` leaves `/dev/` routes out of the Caddyfile comparison
 - `frontend/src/components/oauth-consent.tsx`: the Sign in with CKAuth consent screen (`docs/OIDC.md`, step 4), drawn in `AuthShell` with its `badge` prop. The card design, picked 25 Nov 2026 over a two-tile "handshake" and a one-sentence "Continue as …" (both deleted). Every name can be at its database maximum without breaking a 320 px screen: the title takes `AuthShell`'s `titleClassName="wrap-anywhere"`, scope values wrap instead of truncating, and app and person names are isolated (`\u2068…\u2069` / `<bdi>`) for right-to-left scripts. The preview's three "Stress:" samples are those cases. `lib/oauth-scopes.ts`'s `describeScopes` turns scopes into rows (fixed order, throws on an unknown scope). `beta-badge.tsx` (`BetaBadge` + `BetaNote`, the explaining line) goes on every OIDC page and nowhere else. `pages/dev-oauth-consent.tsx` (`/dev/oauth-consent`, beside `/dev/emails`) previews it with sample apps until the `/oauth` endpoints exist; `check-dist.js` fails a build that ships it
 - `src/db/schema.ts` → migrations in `drizzle/`; `src/db/migrate.ts` applies them in production
-- `frontend/src/lib/api.ts`: the only place that calls `fetch`; `/api` prefix, `credentials: 'include'`, single-flight refresh on 401 for `authed` requests
+- `frontend/src/lib/api.ts`: the only place that calls `fetch`; `/api` prefix, `credentials: 'include'`, single-flight refresh on 401 for `authed` requests. Requests whose answer changes the session's cookies (`COOKIE_CHANGES`) take turns between tabs (`inTurn`, the Web Locks API, 5 s at most); a new endpoint that sets or clears them is added there
 - `frontend/src/components/resend-email.tsx`: "resend the verification email" (sign-up's inbox screen, unverified sign-in, expired verify link), with the API's 60 s cooldown as a countdown. `avatar-cropper.tsx`: crops a picked photo (up to 15 MB) to a 512 px JPEG in the browser before upload, behind a round mask (the corners are still saved, dimmed, for the square full-size viewer). `lib/time.ts` (`timeAgo`) for relative times
 - `frontend/src/lib/api.ts`'s `onSessionEnded`: fires when a refresh fails for a browser that had a session (anything but `"code": "NO_SESSION"`; `SESSION_RENEWED`, another tab won the race, is retried first, and a failed refresh never calls `/auth/logout`); `auth.tsx` turns it into `sessionEnded`, which the sign-in page explains
 - `frontend/src/components/avatar-lightbox.tsx`: every avatar that may have a photo (dashboard, `/admin`); with a photo it's a button opening a Radix `Dialog` that grows the photo into a big rounded square (tap anywhere or Escape closes it)

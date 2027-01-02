@@ -56,6 +56,25 @@ export async function startSession(executor: Executor, userId: string, req: Requ
   return {sessionId: session.id, accessToken: generateAccessToken({userId, sid: session.id}), refreshToken}
 }
 
+// an admin confirmed their password and a code: the session the request came with makes way for a new one, and only the new
+// one carries the confirmation. the delete decides between requests arriving together: null when that session had already
+// ended, and then nothing is started. it goes first, or an account with the most sessions allowed would lose another device's.
+// alreadyEnded: this same transaction has just ended it (endIfReused). the only place that writes reauthenticated_at
+export async function replaceConfirmedSession(tx: Executor, req: Request, {userId, sessionId, alreadyEnded}: {userId: string, sessionId: string, alreadyEnded: boolean}, confirmedAt: Date, mfaVerifiedAt: Date | null) {
+  if(!alreadyEnded) {
+    const [ended] = await tx.delete(sessionsTable).where(and(eq(sessionsTable.id, sessionId), eq(sessionsTable.userId, userId))).returning({id: sessionsTable.id})
+    if(!ended) {
+      return null
+    }
+  }
+  const tokens = await startSession(tx, userId, req, mfaVerifiedAt)
+  const [confirmed] = await tx.update(sessionsTable).set({reauthenticatedAt: confirmedAt}).where(eq(sessionsTable.id, tokens.sessionId)).returning({id: sessionsTable.id})
+  if(!confirmed) {
+    throw new Error('Could not confirm the new session')
+  }
+  return tokens
+}
+
 // an admin's second factor (docs/specs/06-admin-mfa.md)
 export async function hasSecondFactor(executor: Executor, userId: string) {
   const [factor] = await executor.select({userId: userTotpTable.userId}).from(userTotpTable).where(eq(userTotpTable.userId, userId))

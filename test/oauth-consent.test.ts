@@ -8,7 +8,7 @@ import { db } from '../src/db/index.js'
 import { auditEventsTable, oauthClientsTable, oauthCodesTable, oauthConsentsTable, oauthRequestsTable, sessionsTable } from '../src/db/schema.js'
 import { sessionOf } from '../src/app/oauth/browser.js'
 import { holdApp, issueCode } from '../src/app/oauth/grant.js'
-import { allowRequest, Client, createUser, resetDatabase, sha256, signIn, startApp } from './helpers.js'
+import { allowRequest, Client, createAdmin, createUser, freshCode, resetDatabase, sha256, signIn, startApp } from './helpers.js'
 
 // the pending /authorize request after sign-in: GET /oauth/requests/:id, POST …/continue and POST …/consent
 // (docs/OIDC.md, steps 3–5, rules 10, 11, 20–22, 24, 29). the negative cases come first, and each checks what was left
@@ -267,6 +267,23 @@ describe('POST /oauth/requests/:id/consent', () => {
     assert.equal(events[0]?.actorId, user.id)
     assert.equal(events[0]?.targetId, user.id)
     assert.deepEqual(events[0]?.details, {clientId, scopes: 'openid profile email'})
+  })
+
+  test('a request opened before an admin confirmed is allowed after it, and auth_time is that moment', async () => {
+    const admin = await createAdmin()
+    const browser = await signIn(baseUrl, admin)
+    const [before] = await db.select().from(sessionsTable).where(eq(sessionsTable.userId, admin.id))
+    const started = await browser.navigate(authorizePath(await registerApp()))
+    const id = started.location!.searchParams.get('request')!
+
+    assert.equal((await browser.post('/admin/reauth', {password: admin.password, code: await freshCode(admin)})).status, 200)
+    assert.equal((await allowRequest(browser, id)).status, 200)
+
+    const [session] = await db.select().from(sessionsTable).where(eq(sessionsTable.userId, admin.id))
+    assert.notEqual(session!.id, before!.id)
+    // both are set by the confirmation, milliseconds apart
+    const later = Math.max(session!.createdAt.getTime(), session!.reauthenticatedAt!.getTime())
+    assert.equal((await rows()).codes[0]?.authTime.getTime(), later)
   })
 
   test('works once: a second answer, either way, finds nothing', async () => {

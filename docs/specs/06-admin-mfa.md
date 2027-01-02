@@ -18,7 +18,7 @@ A stolen admin password must not be enough to register an app that collects peop
 | M6 | Count tries **in the database, before checking the code**: one conditional update takes a try or is refused, and a right code sets the count back to 0. Counting afterwards would let a thousand guesses sent at once all pass as "the first". After 5 wrong in a row, refuse codes for 15 minutes, record it and email the account once: whoever did this knows the password. (Redis limits let requests through when Redis is down, which is too weak for six digits.) Every place that asks for a code shares the count. Record each wrong code as `mfa_failed`. The way out is to wait, or M1 |
 | M7 | Mark the session with the time the code was accepted (`sessions.mfa_verified_at`). A password change replaces the session, and the new one is marked with the code typed for the change (M13) |
 | M8 | Refuse everything under `/admin`, reads included, unless the session has that mark (`403`: `MFA_ENROLL_REQUIRED` if none is set up, `MFA_REQUIRED` if the session is older: sign in again). The check reads the mark, never guesses from when a session started |
-| M9 | Ask for a code as well as the password to enter sudo mode |
+| M9 | Ask for a code as well as the password to enter sudo mode. Confirming starts a new session on that device |
 | M10 | End all the account's sessions and email it when a second factor is set up or replaced. Record `mfa_enrolled` |
 | M11 | Remove it when an admin is made an ordinary user |
 | M12 | Keep it through a password reset or change |

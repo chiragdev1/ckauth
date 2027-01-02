@@ -13,6 +13,9 @@ import { parseOrThrow } from '../../utils/validate.js';
 import { ADMIN_REAUTH_WINDOW_MS, auditActions, getFrontendUrl, INVITE_LINK_LIFETIME_MS, userRolesEnum } from '../auth/utils/constants.js';
 import { recordEvent } from '../auth/utils/audit.js';
 import { checkCode, PasswordReplaced, withFactor } from '../auth/utils/second-factor.js';
+import { sessionOfRefreshToken } from '../auth/utils/jwt-token.js';
+import { endIfReused, tellOfReuse } from '../auth/utils/session-reuse.js';
+import { replaceConfirmedSession, setSessionCookies } from '../auth/utils/sessions.js';
 import { createTempToken } from '../auth/utils/tokens.js';
 import { safeUserColumns } from '../auth/utils/user-columns.js';
 import { deletePhotoSoon, queuePhotoDeletion } from '../photos/deletions.js';
@@ -144,10 +147,22 @@ export class AdminController {
     }
 
     const now = new Date()
+    const sessionId = req.sessionId!
+    let confirmed
     try {
-      await withFactor(checkedCode, {id: userId, password: hash}, async (tx) => {
-        await tx.update(sessionsTable).set({reauthenticatedAt: now}).where(eq(sessionsTable.id, req.sessionId!))
+      confirmed = await withFactor(checkedCode, {id: userId, password: hash}, async (tx, mfaVerifiedAt) => {
+        // the session is about to go, and with it the only way to tell that its refresh token was used twice: look first
+        const refreshToken: unknown = req.cookies?.refresh_token
+        const owner = typeof refreshToken === 'string' ? sessionOfRefreshToken(refreshToken) : null
+        const reuse = owner?.sid === sessionId && owner.userId === userId ? await endIfReused(tx, req, refreshToken as string) : null
+
+        const tokens = await replaceConfirmedSession(tx, req, {userId, sessionId, alreadyEnded: reuse !== null}, now, mfaVerifiedAt)
+        // signed out, or confirmed in another tab, meanwhile. thrown in here, so the code isn't used up
+        if(!tokens) {
+          throw ApiError.unauthorized('Session has ended')
+        }
         await recordEvent(tx, req, {action: auditActions.ADMIN_REAUTH, actorId: userId, targetId: userId})
+        return {tokens, reuse}
       })
     } catch(error) {
       if(!(error instanceof PasswordReplaced)) {
@@ -157,6 +172,9 @@ export class AdminController {
       res.locals.passwordAccepted = false
       throw await refusePassword()
     }
+
+    setSessionCookies(res, confirmed.tokens)
+    tellOfReuse(req, confirmed.reuse)
 
     return ApiResponse.ok(res, 'Password and code confirmed', {expiresAt: new Date(now.getTime() + ADMIN_REAUTH_WINDOW_MS)})
   }

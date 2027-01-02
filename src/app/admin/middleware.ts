@@ -15,7 +15,11 @@ export async function requireSecondFactor(req: Request, res: Response, next: Nex
     .leftJoin(userTotpTable, eq(userTotpTable.userId, sessionsTable.userId))
     .where(eq(sessionsTable.id, req.sessionId!))
 
-  if(!session?.enrolled) {
+  // signed out, or replaced by a confirmation in another tab, since authenticateToken looked
+  if(!session) {
+    throw ApiError.unauthorized('Session has ended')
+  }
+  if(!session.enrolled) {
     throw new ApiError(403, 'Admin pages need a second factor, and this account has none yet. It is set up on the server', 'MFA_ENROLL_REQUIRED')
   }
   if(!session.verifiedAt) {
@@ -31,7 +35,10 @@ export async function requireRecentReauth(req: Request, res: Response, next: Nex
   // per session, so confirming the password on one device doesn't unlock admin writes on another
   const [session] = await db.select({reauthenticatedAt: sessionsTable.reauthenticatedAt}).from(sessionsTable).where(eq(sessionsTable.id, req.sessionId!))
 
-  const confirmedAt = session?.reauthenticatedAt?.getTime() ?? 0
+  if(!session) {
+    throw ApiError.unauthorized('Session has ended')
+  }
+  const confirmedAt = session.reauthenticatedAt?.getTime() ?? 0
   if(Date.now() - confirmedAt > ADMIN_REAUTH_WINDOW_MS) {
     // the code tells the frontend to ask for the password and retry, rather than show an error
     throw new ApiError(403, 'Confirm your password to continue', 'REAUTH_REQUIRED')
