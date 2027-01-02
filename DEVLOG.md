@@ -856,6 +856,15 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **A time limit.** Resend's client waits for ever; a try now ends after 20 seconds.
 - Rows are deleted once sent, and within 8 days otherwise.
 
+## 2 Jan 2027 · Confirming in the admin pages starts a new session
+**In short:** confirming in the admin pages now starts a new session on that device, as signing in does. No new table, no new settings.
+
+- **`POST /admin/reauth` starts a new session.** It ends the session the request came with, starts a new one and sets new cookies, all in one transaction (database changes that all happen or none do).
+- **Tabs take turns.** The page's requests that change the session's cookies wait for one another between tabs, for at most 5 seconds. This uses Web Locks (a browser feature that lets the tabs of one site queue for a turn); a browser without it sends them as usual.
+- **Both admin checks answer `401 Session has ended`** when the session is gone.
+- **`check-repo.js` allows one writer** of the time of a confirmation: `sessions.ts`.
+- **The home page's JavaScript budget went from 124.65 to 125.05 KiB.** The turns are needed before the first refresh, so they can't load on demand.
+
 ---
 
 ## Lessons

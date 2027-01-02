@@ -87,7 +87,7 @@ Plain definitions of the terms used across CKAuth's docs ([README](../README.md)
 
 **RBAC (role-based access control).** Granting permissions to roles rather than to individual people, then checking the role on each request. CKAuth's `authorizeRoles('admin')` middleware is a small example.
 
-**Re-authentication / sudo mode.** Asking for the password again before a dangerous action, even in a valid session, and trusting it for a short while afterwards. CKAuth's admins confirm their password and a code before inviting or deleting users, and it stays confirmed for 15 minutes. GitHub uses the same pattern.
+**Re-authentication / sudo mode.** Asking for the password again before a dangerous action, even in a valid session, and trusting it for a short while afterwards. CKAuth's admins confirm their password and a code before inviting or deleting users, and it stays confirmed for 15 minutes. Confirming also starts a new session on that device, as signing in does. GitHub uses the same pattern.
 
 **Invite.** Creating an account for someone else without choosing their password: they get a link to set it themselves, so only they ever know it.
 
@@ -430,6 +430,8 @@ Terms from the [OIDC design](OIDC.md), the planned feature that lets other apps 
 **Error boundary.** A component that catches a crash in the pages below it and shows a friendly screen instead of a blank or raw error page. CKAuth's is `pages/route-error.tsx`, set as the router's `errorElement`.
 
 **Stale chunk.** A lazy-loaded file that no longer exists on the server. Each deploy replaces the hashed files, so a tab opened before it can't load the next page; CKAuth reloads once to fetch the new build (`main.tsx`).
+
+**Web Locks.** A browser feature that lets the tabs of one site take turns: a tab asks for a named lock, and the others wait until it's done. CKAuth's pages use it for the requests that change the session's cookies.
 
 **Scroll restoration.** Starting each new page at the top, and returning to the old position on Back. A full page load does this by itself; an SPA has to do it on purpose (React Router's `<ScrollRestoration />`).
 

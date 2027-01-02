@@ -31,7 +31,9 @@ const kib = bytes => (bytes / 1024).toFixed(1)
 // 4 Dec 2026: react-router 8.5.0 → 8.5.3 for two high-severity advisories (prototype pollution), approved by the owner.
 // home JS 123.8 → 124.4 (8.5.1, the lowest patched version, was 123.94: inside the warning, and the next update would
 // hit the same wall). a quarter KiB above: initialJs 124.0 → 124.65
-const budgets = { initialJs: 124.65, lazyChunk: 30, homeHtml: 19.35 }
+// 2 Jan 2027: requests that change the session's cookies take turns between tabs (lib/api.ts, inTurn), 200 bytes. it is needed
+// before the first refresh, so it can't load on demand. home JS 124.6 → 124.8. a quarter KiB above: initialJs 124.65 → 125.05
+const budgets = { initialJs: 125.05, lazyChunk: 30, homeHtml: 19.35 }
 // with tight budgets the warning has to come early: 0.1 KiB is about one new section's worth of classes
 const warnWhenLeft = 0.1
 

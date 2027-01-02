@@ -37,15 +37,48 @@ type RequestOptions = {
   authed?: boolean
 }
 
+// the requests whose answer changes the session's cookies. tabs share one set of cookies and a browser keeps whichever answer
+// arrives last, so a refresh crossing a confirmation in another tab could leave cookies that no longer work
+const COOKIE_CHANGES = new Set(['POST /auth/refresh', 'POST /admin/reauth', 'POST /auth/logout', 'POST /auth/change-password', 'POST /oauth/logout/confirm'])
+
+// a request that hangs in one tab must not freeze the others: after this long, go ahead without a turn
+const TURN_WAIT_MS = 5000
+
+// runs send while no other tab runs one of these. the lock is held for this one request and never around api(): a 401 on a
+// confirmation refreshes, which would wait for ever for a turn its own caller holds
+async function inTurn<T>(send: () => Promise<T>): Promise<T> {
+  // missing in an old browser or on plain http. the worst case is one more sign-in
+  const locks = globalThis.navigator?.locks
+  if(!locks) return send()
+
+  const waiting = new AbortController()
+  const timer = setTimeout(() => waiting.abort(), TURN_WAIT_MS)
+  // only the waiting can be given up. a flag and not the error's name: the request's own failure must never send it twice
+  let started = false
+  try {
+    return await locks.request('ckauth-session', { signal: waiting.signal }, () => {
+      started = true
+      clearTimeout(timer)
+      return send()
+    })
+  } catch (error) {
+    if(started) throw error
+    return send()
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function rawRequest<T>(path: string, { method = 'GET', body }: RequestOptions): Promise<ApiEnvelope<T>> {
   const isForm = body instanceof FormData
-  const response = await fetch(`/api${path}`, {
+  const send = () => fetch(`/api${path}`, {
     method,
     credentials: 'include',
     // the browser sets the multipart boundary itself, so FormData must not get a Content-Type
     headers: body === undefined || isForm ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
   })
+  const response = await (COOKIE_CHANGES.has(`${method} ${path}`) ? inTurn(send) : send())
 
   // caddy or a crashed api can return html or nothing, so don't assume json
   const payload = await response.json().catch(() => null) as ApiEnvelope<T> | null

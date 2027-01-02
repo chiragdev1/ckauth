@@ -516,7 +516,7 @@ The user signs in with the new address from then on. Sessions stay signed in. Th
 }
 ```
 
-`current` marks the device making the request. `userAgent` is whatever the browser sent, so treat it as a hint ("Chrome on Windows"), not proof. `userAgent` and `ipAddress` can be `null`. The browser and IP are updated each time the session is refreshed.
+`current` marks the device making the request. `userAgent` is whatever the browser sent, so treat it as a hint ("Chrome on Windows"), not proof. `userAgent` and `ipAddress` can be `null`. The browser and IP are updated each time the session is refreshed. `createdAt` is when the session started: at sign-in, or later when a password change or an admin's [confirmation](#post-adminreauth) started a new one on that device.
 
 ---
 
@@ -1363,6 +1363,10 @@ The log is **append-only**: the database refuses to edit any event, and refuses 
 
 Confirms the signed-in admin's password and a new code from their authenticator app, which allows invites and deletes for the next **15 minutes**, **on this device only**: it's stored on the session, so another signed-in device has to confirm its own. Signing out, or changing or resetting the password, ends it early.
 
+Confirming **starts a new session** on this device in place of the one the request came with, as signing in does. The response sets new `access_token` and `refresh_token` cookies, and tokens of the session before are refused (`401`). A browser stores them by itself; a client that keeps cookies by hand must use the new ones from then on, and shouldn't refresh while this request is under way. In the [device list](#get-authsessions), this device gets a new `id`.
+
+If the request's refresh token belongs to this same session and had already been replaced, the same rule as at [refresh](#post-authrefresh) applies. When that rule finds reuse, `session_reuse_detected` is recorded, and the account is emailed unless this request comes from the same browser and IP address as the session's last refresh. The confirmation itself still succeeds.
+
 **Body**
 
 | Field | Type | Rules |
@@ -1381,6 +1385,7 @@ Confirms the signed-in admin's password and a new code from their authenticator 
 | Status | Message |
 |---|---|
 | `400` | `Incorrect password` (a `400`, not a `401`: the session is fine, so a client shouldn't try to refresh it) |
+| `401` | `Session has ended`: it was signed out, or confirmed in another tab, while this request was being checked. The code isn't used up, no cookie is set, and it doesn't count as a wrong password. If another tab confirmed, the browser already has the new cookies: refresh, then send this again |
 | `403` | `"code": "MFA_INVALID"`: a wrong or already used code |
 | `429` | 5 wrong passwords in 15 minutes. See [Rate limits](#rate-limits). Or, with `"code": "MFA_LOCKED"`, 5 wrong codes in a row |
 | `503` | `"code": "MFA_UNAVAILABLE"`: the server can't check codes, as at [sign-in](#post-authsign-in) |
