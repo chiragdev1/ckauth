@@ -549,6 +549,8 @@ This skips the build and deploys the existing image for that SHA. Only that one 
 
 > ⚠️ **Rollbacks don't undo database migrations.** An older API has to work with the newer database. That's why migrations must stay backwards-compatible ([see below](#database-changes-migrations)).
 
+> **While an app other than our demo is on, don't go back to an API from before the new password rules** (stricter rules for new passwords, not built yet): switch those apps off on `/admin/apps` first. Before one goes on again, do the checks in [step 4 of the launch](OIDC-LAUNCH.md#4-the-first-outside-app-and-every-one-after).
+
 > **RS256 (29 Dec 2026):** this release adds `OIDC_RSA_SIGNING_KEY` and a per-app signing setting. Deploy the API before the web app, whose new form sends a field the old API refuses. To roll back past it: first take any RSA entry out of `OIDC_EXTRA_PUBLIC_KEYS` (the old API refuses the whole list for it) and run `docker compose up -d api`, then roll back the web app, then the API. The old API signs everything with ES256, so an app that accepts only RS256 stops working until this release is back. The new database column and `OIDC_RSA_SIGNING_KEY` can stay.
 
 > **Sessions (2 Nov 2026):** the API before the `sessions` table kept the session in `users.refresh_token`. Deploying the sessions release signs everyone out once, because the old tokens carry no session ID. Rolling back past it signs everyone out once more; nothing else breaks.
@@ -748,7 +750,7 @@ done                                                                            
 curl -s -o /dev/null -w '%{http_code}\n' https://ckauth.chiragdev.com/api/health   # 200: the rest still works
 ```
 
-To switch it on again, set the line back to `OIDC_ENABLED=true` and run `docker compose up -d api`.
+To switch it on again: first look at `/admin/apps`, since every app that is on there starts working. Then set the line back to `OIDC_ENABLED=true` and run `docker compose up -d api`.
 
 #### Switch one app off
 
@@ -776,7 +778,7 @@ A **client secret** is the password an app's server uses with CKAuth. On its own
 1. Save the logs.
 2. **If the app's server itself was broken into,** [switch the app off](#switch-one-app-off) first. That cancels every token it holds.
 3. On `/admin/apps`, choose **New secret**, then **Not at all** (the old secret stops immediately), then **Renew the secret**. Give the new one to the app's owner privately, not in a ticket or a chat others can read. It's shown once.
-4. If you switched the app off, switch it on once its owner has fixed the server.
+4. If you switched the app off, switch it on once its owner has fixed the server, after the checks in [step 4 of the launch](OIDC-LAUNCH.md#4-the-first-outside-app-and-every-one-after).
 
 **What still works:** CKAuth and every other app. This app can't sign anyone in or renew tokens until it has the new secret.
 
@@ -1030,6 +1032,8 @@ The first count, **events found since the backup**, is how much of the activity 
 Otherwise read the counts, copy the list somewhere, and type `commit;` to keep the changes, or `rollback;` to undo them. Then `\q`. Once committed, don't run the file again: the list's `was` column would show the file's own switch-off instead of how each app stood.
 
 **If the events are lost** (you skipped step 3), nobody can tell which permissions were withdrawn. Copy and run `after-restore-oidc-no-events.sql` instead, without the `set` line. It withdraws **every** permission and switches **every** app off: people are asked once more, which is better than sharing against their wishes. A secret replaced after the backup is back too, so **every app that has a secret needs a new one** before it's switched on (step 8).
+
+> **Is the restored API from before the new password rules** (stricter rules for new passwords, not built yet)? Then set `OIDC_ENABLED=false` in `api.env` before step 7, and leave it off until every app but our demo is switched off on `/admin/apps`. Whatever the version, before an app other than the demo goes on in step 8, do the checks in [step 4 of the launch](OIDC-LAUNCH.md#4-the-first-outside-app-and-every-one-after).
 
 **7. Back online:**
 

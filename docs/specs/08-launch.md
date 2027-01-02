@@ -12,7 +12,7 @@ Turn `OIDC_ENABLED` on in production, safely and reversibly, with words that mat
 
 | # | Must be true |
 |---|---|
-| B1 | Every blocker in [spec 07](07-proof.md) is green on the exact commit being deployed. On 27 Dec 2026 three weren't: P5 (no RS256: the owner decides), P6 (ordinary sign-in against ASVS chapters 6 and 7) and P12 (the drills). A green `proof.yml` isn't enough: it doesn't know about those |
+| B1 | Every blocker in [spec 07](07-proof.md) is green on the exact commit being deployed; for P6, [its first step](07-proof.md#p6-in-two-steps) is enough, for the demo app only. On 27 Dec 2026 three weren't: P5 (no RS256: the owner decides), P6 (ordinary sign-in against ASVS chapters 6 and 7) and P12 (the drills). A green `proof.yml` isn't enough: it doesn't know about those |
 | B2 | The owner's accounts have a strong second factor: inbox, registrar, GitHub, hosting panel, mail, backups. Branch protection is on |
 | B3 | The signing key and the encryption key are in an offline copy, and neither matches staging's |
 | B4 | **Privacy Policy and Terms** say what each scope shares, name every registered app, how to disconnect, that apps keep what they received, and how long things are kept. Their date is new |
@@ -31,9 +31,9 @@ Turn `OIDC_ENABLED` on in production, safely and reversibly, with words that mat
 | Step | What | Go on when | Go back if |
 |---|---|---|---|
 | 1 | Deploy with the switch **off**. API first, then web | Both services run the commit that was merged, all seven paths are `404`, the site is normal | anything changed for users |
-| 2 | Switch on, and read the first log lines: bad keys are reported once, at start. Register **only the demo app**, already named in the policy. No announcement | Sign-in, refresh, disconnect and logout work from outside, and the live header check passes | any blocker test fails live |
+| 2 | On `/admin/apps`, no app is on before the switch, except the demo and apps that have been through step 4. Switch on, and read the first log lines: bad keys are reported once, at start. Register **only the demo app**, already named in the policy: it's now the only app that is on. No announcement | Sign-in, refresh, disconnect and logout work from outside, and the live header check passes | any blocker test fails live |
 | 3 | Leave it for 7 days | No severe incident, no unexplained `5xx`, no false reuse alarms | one data exposure, or sign-in down for 10 minutes |
-| 4 | First outside app, with written terms | Decision G3 (access-token format) has had its second look, the app is in the policy, its owner integrated from the docs | the owner needed undocumented help: fix the docs first |
+| 4 | First outside app, and every one after, with written terms | P6's [second step](07-proof.md#p6-in-two-steps) is done, decision G3 (access-token format) has had its second look, the app is in the policy, its owner integrated from the docs | the owner needed undocumented help: fix the docs first |
 | 5 | Announce: home page, search text, articles | A week of step 4 without trouble | |
 
 **Switching off:** set `OIDC_ENABLED=false`, then `docker compose up -d api`. Apps can't sign anyone in, refresh or read profiles; people already inside an app stay until its own session ends. CKAuth's own sign-in is untouched. People can still see and disconnect their apps on the dashboard. Nothing is deleted, so switching on again resumes.
@@ -98,13 +98,13 @@ A run started before this change has its own old workflow file, so re-running it
 
 - Claim certification, "secure" without saying how, or anything not live yet.
 - Go live on a Friday, or on a day nobody can watch it.
-- Let an outside app in before step 3 ends.
+- Let an outside app in before step 3 ends and P6's [second step](07-proof.md#p6-in-two-steps) is done.
 
 ## Pass or fail
 
 | Passes when | Fails if |
 |---|---|
-| B1–B11 ticked, each with a link to its proof | one is ticked from memory |
+| B1–B11 ticked, each with a link to its proof; B1 may rest on P6's first step, for the demo only | one is ticked from memory |
 | Switch-off practised in production in step 2, under 2 minutes from deciding to `404` | slower, or CKAuth's own sign-in is affected |
 | A restore on staging leaves **no** old token or session, withdrawn consent, replaced secret or disabled app working | one works |
 | Someone new to CKAuth integrates from the docs alone in under an hour | they had to ask |

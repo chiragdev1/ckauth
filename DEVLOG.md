@@ -865,6 +865,15 @@ A review of the new events against OWASP's logging guidance, NIST SP 800-92 and 
 - **`check-repo.js` allows one writer** of the time of a confirmation: `sessions.ts`.
 - **The home page's JavaScript budget went from 124.65 to 125.05 KiB.** The turns are needed before the first refresh, so they can't load on demand.
 
+## 2 Jan 2027 · Ordinary sign-in read against the ASVS checklist, and what gate P6 stops
+**In short:** gate P6 still fails. What it stops is now split in two: our own demo app, and every other app. Docs only, no code changed.
+
+- **Every item has an answer now:** all 53 of ASVS chapters 6 and 7 at levels 1 and 2, read against the live sign-in code: 30 met, 14 not fully met, 9 that don't apply ([the list](docs/OIDC-PROOF.md#asvs-50-chapters-6-and-7-signing-in-and-sessions-level-2)).
+- **P6 in two steps:** Sign in with CKAuth may be switched on for our demo app while 17 named items of ASVS and eight of the RFCs are open, each with a written reason. Any other app waits until the password rules are fixed and seen working on the live site ([the words](docs/specs/07-proof.md#p6-in-two-steps)).
+- **Written down:** the ways to sign in side by side, and why an unused session ends after 7 days ([API.md](docs/API.md#ways-to-sign-in)).
+- **The launch plan, and the steps for rolling back and restoring,** say when an app other than the demo may be on.
+- **Corrected:** the old list said length is the only password rule, but the website also asks for a letter and a number. Four rows about Sign in with CKAuth counted as met and are now "partly met", read against the standards' own words: RFC 9700 4.11.2 and 4.13, and ASVS 9.2.1 and 10.4.1. RFC 9700 4.2.4 now also names the person's photo on the consent screen, which comes from ImageKit.
+
 ---
 
 ## Lessons
